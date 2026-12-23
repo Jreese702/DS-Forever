@@ -57,7 +57,7 @@ object BottomTiles {
     const val FIGURE = "figure"
     /** its band's second line, while it is On (Settings.characterArt, [FigureNet]) */
     const val FIGURE_ART = "figureart"
-    const val FIGURE_SAYS = "Updates after you close the game. Missing art: Wi-Fi only, about 2 MB per outfit"
+    const val FIGURE_SAYS = "Updates the next time you start the game. Missing art: Wi-Fi only, about 2 MB per outfit"
 
     /** what the tiles read besides the settings: Spells' D-pad state (the DS WoW toolbar; null = an older add-on), the character */
     data class Env(val dpad: PadMapModel.Dpad?, val who: String?)
@@ -191,7 +191,7 @@ object BottomTiles {
     fun status(id: String, env: Env): String? = when {
         id == TOOLBAR && env.dpad?.colOn == null -> "Needs the newer Spells add-on"
         id == TALK && env.who == null -> "Waiting for the game"
-        id == FIGURE && Settings.characterPicture -> FIGURE_SAYS
+        id == FIGURE && Settings.characterPicture -> FigureSays.setting ?: FIGURE_SAYS
         id == COMBAT -> TopCombatBar.status(HomeSettings.layout, env.dpad?.ct,
             env.dpad?.let { CharKey.of(it.name, it.realm) != null } == true)     // the 1514 merge: no key = PadMap m181 sends no `ct` (not an older add-on)
         else -> null

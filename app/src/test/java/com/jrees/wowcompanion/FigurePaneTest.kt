@@ -46,7 +46,7 @@ class FigurePaneTest {
     @After fun clean() { FigureStep.resetForTest(); pane.end(); dir.deleteRecursively() }
 
     private fun who(name: String = "Sample") = CharWho(name, "", 34, "", "Druid", "DRUID", "Night Elf", "", "", 4, 3, true, true)
-    private fun gear(chest: Int, look: Int? = chest * 10) = JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 5).put("id", chest).also { if (look != null) it.put("look", look) }))
+    private fun gear(chest: Int, look: Int? = chest * 10) = JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 5).put("id", chest).put("item", "Vest $chest").also { if (look != null) it.put("look", look) }))
     /** time goes by: the pane's own thread too */
     private fun later(ms: Long) { for (i in 0..7) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (i < 4) ms / 4 else 0L)); Thread.sleep(40) }; shadowOf(Looper.getMainLooper()).idle() }
     private fun red(): FigureMaker.Made {
@@ -72,15 +72,16 @@ class FigurePaneTest {
     @Test fun fromTheEmblemToTheFigure() {
         pane.note(me, who(), gear(1), false)
         assertNull("not before the gear has settled", store.wish(me))
-        assertFalse("nothing yet: the emblem", draw())
+        assertEquals("The game has not told race and gear yet", FigureSays.line)
         later(4_000)
         assertEquals(1, store.wish(me)!!.worn.getValue(5).first)
-        assertFalse(draw())
+        assertFalse("what is there is still being read: the emblem alone", draw()); later(20)
+        assertTrue(draw("figure_noted")); assertEquals("the emblem, and why", "Comes the next time you start the game", FigureSays.line)
         make(); later(20)
         emblems = 0
         assertTrue(draw()); assertEquals("it fades in over the emblem", 1, emblems)
         later(400); emblems = 0
-        assertTrue(draw("figure")); assertEquals(0, emblems)
+        assertTrue(draw("figure")); assertEquals(0, emblems); assertNull(FigureSays.line)
         if (System.getenv("FIGURE_SHOTS_PICTURE") == null) {
             assertTrue("the figure in the middle", redAt(210, 300)); assertFalse("its ground around it", redAt(40, 300))
             assertTrue("the whole height", redAt(210, 600))
@@ -91,8 +92,8 @@ class FigurePaneTest {
         pane.note(me, who(), gear(2), false); later(4_000)
         assertTrue(draw("figure_old")); if (System.getenv("FIGURE_SHOTS_PICTURE") == null) assertFalse("room for the line", redAt(210, 605))
         // it cannot be drawn: the emblem
-        store.failed(store.due("").single(), "no", emptyList(), again = false); later(20)
-        assertFalse(draw())
+        store.failed(store.due("").single(), "item 2 (slot 5): a texture is not in the game's tables", emptyList(), again = false); later(20)
+        emblems = 0; assertTrue(draw("figure_cannot")); assertEquals(1, emblems); assertEquals("Cannot be drawn: Vest 2", FigureSays.line)
         // the old gear again: its picture is still there
         pane.note(me, who(), gear(1), false); later(4_000)
         assertTrue(draw())
@@ -162,6 +163,6 @@ class FigurePaneTest {
         pane.note(me, who(), gear(1, null), false); later(10_000)
         assertNull(store.wish(me))
         later(12_000); assertEquals(null, store.wish(me)!!.worn.getValue(5).second)
-        pane.end(); assertFalse(draw())
+        pane.end(); assertFalse(draw()); assertNull(FigureSays.line)
     }
 }

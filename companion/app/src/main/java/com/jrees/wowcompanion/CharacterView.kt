@@ -123,6 +123,8 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         figure = if (Settings.characterPicture) FigurePane(context, FigureStore.of(context)) { invalidate() }.also { it.onChooseLook = ::openLook } else null
         figureNote(); invalidate()
     }
+    /** the character became known: the documents may have come before its name and realm did */
+    fun figureWho() { figureNote() }
     private fun figureNote() { figure?.note(GameUi.character, model.who, equipped, model.combat) }
     /** the doll's middle with no piece chosen */
     private fun emblem(c: Canvas, r: RectF) {

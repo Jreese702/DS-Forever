@@ -32,7 +32,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
     class NoTable(why: String) : Low(why)
 
     private val packed = HashMap<Int, ByteArray?>()
-    /** a table was not here: the app's cache was cleared, not the outfit's fault, so never a no for good */
+    /** a table was not here (a game update, a cleared cache): not the outfit's fault, so never a no for good */
     private var noTable = false
     private fun noMemory(said: String) = said == "out of memory" || said == "std::bad_alloc"
     /** a file as it is on the device (a body: cut down), read once; null = not here */
@@ -46,10 +46,13 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
     }
     private fun pause() { checkpoint(); freeMb()?.let { if (it < GO_ON_MB) throw Low("low memory ($it MB)") } }
 
+    /** a game update brings its changed tables with the game only: all that lack are named at once, so one download run is enough */
+    private fun tablesNotHere(): List<FigureNeed> = FigureTable.entries.filter { pause(); readTable(it.file) == null }.map { FigureNeed(it.file, FigureKind.TABLE) }
+
     /** [options] is told what the player may choose for this race, sex and class, also when no picture comes of it */
     fun make(outfit: FigureOutfit, choices: List<Int>, w: Int = W, h: Int = H, options: (List<FigureRules.Option>) -> Unit = {}): Result = try {
         when (val a = dress(outfit, choices, options)) {
-            is FigureRules.Refused -> No(a.why, a.missing, again = noTable || a.missing.isNotEmpty())
+            is FigureRules.Refused -> (a.missing + if (noTable) tablesNotHere() else emptyList()).let { No(a.why, it, again = noTable || it.isNotEmpty()) }
             is FigureRules.Figure -> paint(a, w, h)
         }
     } catch (e: Low) { No(e.message!!, later = true) } finally { packed.clear() }

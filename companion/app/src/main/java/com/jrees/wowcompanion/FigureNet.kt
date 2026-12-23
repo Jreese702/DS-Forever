@@ -34,6 +34,11 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
         /** base URLs; empty = the game's .build.info names none */
         val servers: List<String>
         val path: String
+        /** a table as it came, checked but still packed, put where the game file reader looks for it (parts of some are locked, so it is
+         *  never unpacked here) */
+        fun keepPacked(encoded: String, b: ByteArray): Unit = throw IOException("no place for a table")
+        /** it came before: asked for again only by a reader that cannot read it */
+        fun hasPacked(encoded: String): Boolean = false
     }
 
     sealed interface Answer
@@ -43,7 +48,7 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
     /** [lost]: the servers were asked and did not deliver */
     class No(val why: String, val lost: Boolean = false) : Answer
 
-    private class Item(val file: Int, val keys: Keys, val hit: CdnArchives.Hit)
+    private class Item(val file: Int, val keys: Keys, val hit: CdnArchives.Hit, val table: Boolean)
     private class Stopped : IOException("stopped")
 
     private val f = File(dir, "state.json")
@@ -82,18 +87,22 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
         if (since <= clock() && o.optLong("at") < since || clock() - o.optLong("at") !in 0 until REST_MS) o.put("fails", 0)
         if (o.optInt("fails") >= FAILS) return No("rests after $FAILS failures")
         val files = need.map { it.file }.distinct()
-        if (o.optInt("files") + files.size > OUTFIT_FILES) return No("more than $OUTFIT_FILES files for one outfit")
+        val tables = need.filter { it.kind == FigureKind.TABLE }.map { it.file }.toSet()
+        val most = if (tables.size == files.size) TABLES_BYTES else OUTFIT_BYTES
+        val many = if (most == TABLES_BYTES) TABLES_FILES else OUTFIT_FILES
+        if (o.optInt("files") + files.size > many) return No("more than $many files for one outfit")
         if (src.servers.isEmpty()) return No("the game's .build.info names no servers")
         val items = LinkedHashMap<String, Item>()
         for (n in files) {
             checkpoint()
             val k = src.keys(n) ?: return No("file $n is not known to the servers' index")
             if (k.encoded in bad()) return No("file $n is locked")
+            if (n in tables && src.hasPacked(k.encoded)) return No("table $n is here and does not read")
             val h = src.where(k.encoded) ?: return No("file $n is in none of the archives known here")
-            items[k.content] = Item(n, k, h)
+            items[k.content] = Item(n, k, h, n in tables)
         }
         val bytes = items.values.sumOf { it.hit.size.toLong() }
-        if (o.optLong("bytes") + bytes > OUTFIT_BYTES) return No("more than ${OUTFIT_BYTES shr 20} MB for one outfit")
+        if (o.optLong("bytes") + bytes > most) return No("more than ${most shr 20} MB for one outfit")
         if (today() + bytes > DAY_BYTES) return No("more than ${DAY_BYTES shr 20} MB in one day")
 
         val servers = ArrayList(src.servers.take(SERVERS))
@@ -107,12 +116,13 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
                 if (!wifi()) return Waits
                 // a second server costs the same again: the limits hold for what is asked for, whatever comes of it
                 val n = i.hit.size.toLong()
-                if (o.optLong("bytes") + n > OUTFIT_BYTES || today() + n > DAY_BYTES) { why = "the limit is reached"; break }
+                if (o.optLong("bytes") + n > most || today() + n > DAY_BYTES) { why = "the limit is reached"; break }
                 val day = today() + n
                 o.put("bytes", o.optLong("bytes") + n).put("at", clock()); s.put("day", day()).put("dayBytes", day)
                 note(outfit, o)
                 try {
-                    data = unpack(ask(server, src.path, i.hit, letGo), i.keys)
+                    val b = ask(server, src.path, i.hit, letGo)
+                    data = if (i.table) b.also { blocks(it, i.keys) } else unpack(b, i.keys)
                     break
                 } catch (e: Locked) {
                     s.put("bad", JSONArray((bad() + i.keys.encoded).takeLast(100))); save()
@@ -124,7 +134,7 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
                     servers.remove(server); servers.add(server)        // the other one first from now on
                 }
             }
-            if (data != null) { store(i.keys.content, data); got++; continue }
+            if (data != null) { if (i.table) src.keepPacked(i.keys.encoded, data) else store(i.keys.content, data); got++; continue }
             if (!wifi()) return Waits                                   // the network went, not the file
             lost = "file ${i.file}: $why"
             o.put("fails", o.optInt("fails") + 1).put("at", clock()); note(outfit, o)
@@ -164,17 +174,8 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
 
     /** the range, asked for on a thread of its own: a silent server never holds the run's worker, which lets go within 50 ms */
     private fun ask(server: String, path: String, hit: CdnArchives.Hit, letGo: () -> Boolean): ByteArray {
-        val done = AtomicReference<Any?>(); val drop = AtomicBoolean()
-        val t = Thread({ done.set(try { range(server, path, hit, drop) } catch (e: Throwable) { e }) }, "figure-net").apply { isDaemon = true; start() }
-        val end = System.nanoTime() + patience * 3_000_000L
-        try {
-            while (done.get() == null) {
-                t.join(50)
-                if (letGo()) throw Stopped()
-                if (System.nanoTime() > end && done.get() == null) throw java.net.SocketTimeoutException()
-            }
-        } finally { drop.set(true) }
-        return when (val r = done.get()) { is ByteArray -> r; is IOException -> throw r; else -> throw IOException("$r") }
+        val drop = AtomicBoolean()
+        try { return apart(patience * 3L, letGo) { range(server, path, hit, drop) } } finally { drop.set(true) }
     }
 
     private fun range(server: String, path: String, hit: CdnArchives.Hit, drop: AtomicBoolean): ByteArray {
@@ -207,6 +208,9 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
         const val OUTFIT_FILES = 40
         const val OUTFIT_BYTES = 5L shl 20
         const val DAY_BYTES = 25L shl 20
+        /** the tables of one game build, all together (about 5 MB) */
+        const val TABLES_BYTES = 10L shl 20
+        const val TABLES_FILES = 80
         const val FAILS = 3
         const val REST_MS = 24 * 3_600_000L
         /** all brought files together */
@@ -227,14 +231,20 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
          * MD5 of each block (without a header: the MD5 of it all), and the file itself must hash to its content key. IOException = wrong.
          */
         internal fun unpack(b: ByteArray, keys: Keys): ByteArray {
+            val out = java.io.ByteArrayOutputStream()
+            blocks(b, keys) { at, n, size -> block(b, at, n, size, out) }
+            return out.toByteArray().also { if (md5(it) != keys.content) throw IOException("a damaged file (content)") }
+        }
+
+        /** the packed form's own hashes, then each block to [take] (where, length, size unpacked or -1) */
+        internal fun blocks(b: ByteArray, keys: Keys, take: (Int, Int, Long) -> Unit = { _, _, _ -> }) {
             fun u32(at: Int) = (0..3).fold(0L) { v, i -> (v shl 8) or (b[at + i].toLong() and 0xff) }
             fun need(ok: Boolean, what: String) { if (!ok) throw IOException("a damaged file ($what)") }
             need(b.size > 8 && String(b, 0, 4, Charsets.ISO_8859_1) == "BLTE", "not BLTE")
             val head = u32(4)
             need(head == 0L || head in 12..b.size.toLong(), "header")
             need(md5(b, 0, if (head == 0L) b.size else head.toInt()) == keys.encoded, "key")
-            val out = java.io.ByteArrayOutputStream()
-            if (head == 0L) block(b, 8, b.size - 8, -1L, out)
+            if (head == 0L) take(8, b.size - 8, -1L)
             else {
                 val n = (u32(8) and 0xFFFFFF).toInt()
                 need(b[8].toInt() == 0x0F && n > 0 && head == 12L + 24L * n, "header")
@@ -244,11 +254,10 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
                 for (i in 0 until n) {
                     val e = 12 + 24 * i; val packed = u32(e).toInt()
                     need(md5(b, at, packed) == hex(b.copyOfRange(e + 8, e + 24)), "block ${i + 1}")
-                    block(b, at, packed, u32(e + 4), out)
+                    take(at, packed, u32(e + 4))
                     at += packed
                 }
             }
-            return out.toByteArray().also { need(md5(it) == keys.content, "content") }
         }
 
         /** one block; [size] unpacked, -1 = not said */
@@ -283,16 +292,62 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
             return CdnHttps.usable(CdnHttps.servers(s, h))
         }
 
+        private fun apart(ms: Long, letGo: () -> Boolean, work: () -> ByteArray): ByteArray {
+            val done = AtomicReference<Any?>()
+            val t = Thread({ done.set(try { work() } catch (e: Throwable) { e }) }, "figure-net").apply { isDaemon = true; start() }
+            val end = System.nanoTime() + ms * 1_000_000L
+            while (done.get() == null) {
+                t.join(50)
+                if (letGo()) throw Stopped()
+                if (System.nanoTime() > end && done.get() == null) throw java.net.SocketTimeoutException()
+            }
+            return when (val r = done.get()) { is ByteArray -> r; is IOException -> throw r; else -> throw IOException("$r") }
+        }
+
         /** [g]'s own answers; the archives' indexes are the ones the game or the other art has here already */
-        fun source(ctx: Context, g: GameFiles): Source = object : Source {
+        fun source(ctx: Context, g: GameFiles, letGo: () -> Boolean = { false }): Source = object : Source {
             private val row = GameFiles.buildRow(g.root)
             private val cache = File(ctx.cacheDir, "casc")
             override val servers = Companion.servers(row)
             override val path = row?.get("CDN Path").orEmpty()
             override fun keys(file: Int) = g.missingKeys(file)?.let { Keys(it.first, it.second) }
             override fun where(encoded: String) = CdnArchives.locate(g.root, cache, row?.get("CDN Key").orEmpty(),
-                encoded.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), { _, _ -> false })
+                encoded.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), { rel, to -> list(servers, path, rel, to, letGo) })
+            private fun packed(encoded: String) = File(cache, "data/${encoded.take(2)}/${encoded.substring(2, 4)}/$encoded")
+            override fun keepPacked(encoded: String, b: ByteArray) = whole(packed(encoded), b)
+            override fun hasPacked(encoded: String) = packed(encoded).isFile
         }
+
+        private fun whole(to: File, b: ByteArray) {
+            to.parentFile?.mkdirs()
+            val t = File(to.path + ".part")
+            try { t.writeBytes(b); if (!t.renameTo(to)) { to.delete(); if (!t.renameTo(to)) throw IOException("could not save") } } finally { t.delete() }
+        }
+
+        /** the list of the archives ([rel] = "config/..", some 100 KB, once per game build): a folder copied from a PC has none, and without it
+         *  no gear art is ever found. Its name is its hash. The archives' own indexes (many MB) are still never fetched for a picture */
+        internal fun list(servers: List<String>, path: String, rel: String, to: File, letGo: () -> Boolean = { false }, patience: Int = PATIENCE_MS): Boolean {
+            if (!rel.startsWith("config/")) return false
+            for (server in servers.take(SERVERS)) try {
+                val b = apart(patience * 2L, letGo) { small("$server/${path.trim('/')}/$rel", patience) }
+                if (md5(b) != rel.substringAfterLast('/')) throw IOException("a damaged file")
+                whole(to, b)
+                return true
+            } catch (e: Stopped) { return false } catch (e: IOException) { CdnHttps.note(server, e) }
+            return false
+        }
+        private fun small(url: String, patience: Int): ByteArray {
+            val c = URL(url).openConnection() as HttpURLConnection
+            try {
+                c.instanceFollowRedirects = false; c.useCaches = false; c.connectTimeout = patience; c.readTimeout = patience
+                c.setRequestProperty("User-Agent", AGENT); c.setRequestProperty("Accept-Encoding", "identity")
+                if (c.responseCode != 200) throw IOException("HTTP ${c.responseCode}")
+                val out = java.io.ByteArrayOutputStream(); val buf = ByteArray(1 shl 14)
+                c.inputStream.use { i -> while (true) { val k = i.read(buf); if (k < 0) break; out.write(buf, 0, k); if (out.size() > LIST_MAX) throw IOException("too long") } }
+                return out.toByteArray()
+            } finally { c.disconnect() }
+        }
+        private const val LIST_MAX = 2 shl 20
 
         /** a network that costs nothing and reaches the internet (a hotel's sign-in page does not); not sure = no */
         fun wifi(ctx: Context): Boolean = runCatching {

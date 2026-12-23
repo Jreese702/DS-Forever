@@ -400,6 +400,11 @@ fun WoWForeverScreen(
                     PluviaApp.events.emit(AndroidEvent.ClearBootingSplash)
                     return@launch
                 }
+                // a character picture on its way (the setting on) gets a few seconds before the art must let go; twice for one picture at most
+                if (by != SEED_RUN) withContext(Dispatchers.IO) { com.jrees.wowcompanion.ArtHarvest.pictureBeforePlay(context) }?.let { going ->
+                    statusText = "Making your character picture..."
+                    while (withContext(Dispatchers.IO) { going() }) delay(200)
+                }
                 // PLAY'S HARD STOP (test build 1489, the user's approval 2026-11-18, #361 / #56): the art before Play is done; from here
                 // every art step (the background art, a required icon, the indoor maps) lets go of the game files and waits for the game
                 // to close (PlayGate.held until the launch's first step takes over; the launch window and the game screen after it)

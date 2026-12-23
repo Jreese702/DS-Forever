@@ -174,7 +174,7 @@ class FigureStoreTest {
         fun ask(busy: () -> Boolean = { false }) = FigureStep.waitToOpen({ held > 0 }, { held <= 0 && free <= 0 }, busy) { naps++; if (held > 0) held-- else free-- }
         assertNull(ask()); assertEquals("first the builder's copy, then the memory", 14, naps)
         naps = 0; held = 1000; assertTrue(ask()!!.contains("indoor maps")); assertTrue("$naps", naps in 60..90)
-        naps = 0; held = 0; free = 1000; assertEquals("low memory", ask()); assertTrue("$naps", naps in 20..40)
+        naps = 0; held = 0; free = 1000; assertEquals("low memory", ask()); assertTrue("$naps", naps in 80..100)
         naps = 0; held = 1000; ask { true }; assertEquals("the game's files are being written: at once", 0, naps)
         // opening costs up to 630 MB: with less than this an open could only be for nothing
         assertTrue(FigureMaker.START_MB - 630 >= FigureMaker.OPEN_MB)
@@ -342,8 +342,9 @@ class FigureStoreTest {
 
     @Test fun aTableThatIsNotHereIsNoNoForGood() {
         fun no(table: (Int) -> ByteArray?) = FigureMaker(table, { null }, Pen(), { 2000 }, {}).make(bare, emptyList()) as FigureMaker.No
-        assertTrue("the app's cache was cleared", no { null }.again)
-        assertFalse("a table this version cannot read", no { ByteArray(64) }.again)
+        no { null }.let { r -> assertTrue("a game update, a cleared cache", r.again)
+            assertEquals("named, all at once, so they can be brought", FigureTable.entries.map { FigureNeed(it.file, FigureKind.TABLE) }, r.missing) }
+        no { ByteArray(64) }.let { assertFalse("a table this version cannot read", it.again); assertTrue(it.missing.isEmpty()) }
     }
 
     @Test fun theSmallHeads() {
@@ -397,5 +398,45 @@ class FigureStoreTest {
             assertTrue((of().make(bare, emptyList()) as FigureMaker.No).again)
             try { of().heads(bare, emptyList(), listOf(FigureRules.Option(31, listOf(41, 42), 41, listOf(0, 0)))); throw AssertionError("no heads for good") } catch (_: FigureMaker.Low) { }
         }
+    }
+
+    /** the owner saw the emblem and no reason: every state has one */
+    @Test fun whyThereIsNoPicture() {
+        val s = store(); val need = listOf(FigureNeed(7, FigureKind.TEXTURE), FigureNeed(8, FigureKind.MODEL))
+        fun why(art: Boolean = false, since: Long = 1) = s.why("A", "1", art, since)
+        assertEquals(FigureSays.Code.GAME, why().code)
+        s.wish("A", a); assertEquals(FigureSays.Code.NOTED, why().code)
+        // Play took the turn: said, also after a restart, until another outfit is noted
+        now++; s.ran(FigureSays.Code.PLAY, "Play came first"); assertEquals(FigureSays.Code.PLAY, why().code)
+        assertEquals(FigureSays.Code.PLAY, store().why("A", "1", false, 1).code)
+        now++; s.wish("A", b); assertEquals(FigureSays.Code.NOTED, why().code)
+        now++; s.wish("A", a)
+        s.failed(s.due("1").single(), "2 files", need, again = true)
+        assertEquals(FigureSays.Why(FigureSays.Code.MISSING, 2), why())
+        assertEquals("switched on since: its turn comes", FigureSays.Code.NOTED, why(art = true, since = now + 0).let { now++; s.why("A", "1", true, now) }.code)
+        val on = now; now++
+        s.failed(s.due("1", on).single(), "2 files", need, again = true, wifi = true); assertEquals(FigureSays.Code.WIFI, why(true, on).code)
+        s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "2 files", need, again = true, lost = true); assertEquals(FigureSays.Code.SERVERS, why(true, on).code)
+        s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "item 9 has no look in the game's tables", emptyList(), again = false)
+        assertEquals(FigureSays.Why(FigureSays.Code.CANNOT, piece = "item 9 has no look in the game's tables"), why())
+        s.wish("A", b); s.made(s.due("1").single(), ::picture); assertEquals(FigureSays.Code.FINE, why().code)
+    }
+
+    /** Play waits for one picture twice at most, over restarts too */
+    @Test fun playWaitsTwiceForAPicture() {
+        assertTrue(store().grace("k")); assertTrue(store().grace("k")); assertFalse(store().grace("k")); assertTrue("another picture", store().grace("other"))
+        assertTrue(ArtHarvest.graceOn(time = true, alive = true, resting = false, settled = false))
+        assertFalse("20 seconds", ArtHarvest.graceOn(false, true, false, false)); assertFalse("the run ended", ArtHarvest.graceOn(true, false, false, false))
+        assertFalse("it gave up", ArtHarvest.graceOn(true, true, true, false)); assertFalse("made", ArtHarvest.graceOn(true, true, false, true))
+        val s = store(); s.wish("A", a); val j = s.due("1").single(); assertFalse(s.settled(j.key)); s.made(j, ::picture); assertTrue(s.settled(j.key))
+    }
+
+    @Test fun theReportTellsWhenAndWhyButNotWho() {
+        val s = store(); assertEquals("Last outfit noted: none", s.report("1", false, 1) { "T" }.first())
+        s.wish("Sample-Realm", a); s.ran(FigureSays.Code.PLAY, "Play came first")
+        s.failed(s.due("1").single(), "2 files", listOf(FigureNeed(7, FigureKind.TABLE)), again = true)
+        val t = s.report("1", false, 1) { "T" }.joinToString("\n")
+        for (x in listOf("2 pieces, 1 looks told", "none (missing)", "try 1: 2 files; 1 files missing: 7 table", "Last run: T: Play came first")) assertTrue("$x in $t", x in t)
+        assertFalse("Sample" in t || "Realm" in t)
     }
 }

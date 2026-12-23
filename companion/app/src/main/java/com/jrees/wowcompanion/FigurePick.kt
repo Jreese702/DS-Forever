@@ -254,7 +254,7 @@ class FigurePick(options: List<FigureRules.Option>, chosen: List<Int>, private v
     private val pBmp = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
     companion object {
-        const val LATER = "Pictures come after you close the game"
+        const val LATER = "Pictures come the next time you start the game"
         private const val SLOP = 14f
         private const val MIN_ROW = 50f
     }

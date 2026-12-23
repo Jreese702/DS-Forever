@@ -252,13 +252,77 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
     /** the saved picture of [key] cannot be read (cut by a power loss): it is made again */
     @Synchronized fun broken(key: String) { file(key).delete() }
 
+    // ---- why there is no picture (the room, the setting, the problem report)
+
+    /** how the last run ended, in [FigureSays]' code and the log's words; kept, or the reason goes with the short system log */
+    fun ran(code: FigureSays.Code, why: String) {
+        synchronized(this) { s.put("run", JSONObject().put("at", clock()).put("code", code.name).put("why", why.take(300))); save() }
+        tell()
+    }
+
+    /** [art] / [since]: downloads, as in [due] */
+    @Synchronized fun why(who: String, build: String, art: Boolean, since: Long): FigureSays.Why = whyOf(hash(who), build, art, since)
+    private fun whyOf(h: String, build: String, art: Boolean, since: Long): FigureSays.Why {
+        val o = wishOf(h) ?: return FigureSays.Why(FigureSays.Code.GAME)
+        val k = key(build, o, faceKey(o, faceOf(h)))
+        if (file(k).isFile) return FigureSays.Why(FigureSays.Code.FINE)
+        if (crashes(k)) return FigureSays.Why(FigureSays.Code.CRASHED)
+        val run = s.optJSONObject("run"); val e = part("failed").optJSONObject(k)
+        if (e != null) {
+            val n = e.optJSONArray("miss")?.length() ?: 0; val why = e.optString("why")
+            val spent = e.optInt("n") > RETRY_MS.size
+            return when {
+                n > 0 && !art -> FigureSays.Why(FigureSays.Code.MISSING, n)
+                n > 0 && since <= clock() && e.optLong("at") < since -> FigureSays.Why(FigureSays.Code.NOTED)      // switched on since: its turn comes
+                n > 0 && e.optBoolean("wifi") -> FigureSays.Why(FigureSays.Code.WIFI)
+                !e.optBoolean("again") || spent -> FigureSays.Why(FigureSays.Code.CANNOT, piece = why)
+                n > 0 -> FigureSays.Why(if (e.optBoolean("lost")) FigureSays.Code.SERVERS else FigureSays.Code.UNHAD, n)
+                else -> FigureSays.Why(FigureSays.codeOf(why))
+            }
+        }
+        // a run's own trouble counts until the outfit it did not get to is another one
+        val code = run?.takeIf { it.optLong("at") >= (part("wish").optJSONObject(h)?.optLong("at") ?: 0L) }?.let { r -> FigureSays.Code.entries.firstOrNull { it.name == r.optString("code") } }
+        return FigureSays.Why(code?.takeIf { it != FigureSays.Code.FINE } ?: FigureSays.Code.NOTED)
+    }
+
+    /** the picture of [key] is made, or known not to come now */
+    @Synchronized fun settled(key: String): Boolean = file(key).isFile || part("failed").has(key) || crashes(key)
+
+    /** may Play wait for [key]'s picture? At most twice for one, so one that takes too long never holds every start */
+    @Synchronized fun grace(key: String): Boolean {
+        val n = part("grace").optJSONObject(key)?.optInt("n") ?: 0
+        if (n >= GRACES) return false
+        part("grace").put(key, JSONObject().put("at", clock()).put("n", n + 1)); keep("grace", WISHES)
+        return runCatching { save() }.isSuccess
+    }
+
+    /** the problem report's lines: when and why, never who */
+    @Synchronized fun report(build: String, art: Boolean, since: Long, at: (Long) -> String): List<String> {
+        val out = ArrayList<String>(); val p = part("wish")
+        val h = p.keys().asSequence().toList().maxByOrNull { p.getJSONObject(it).optLong("at") }
+        if (h == null) out += "Last outfit noted: none"
+        else {
+            val o = wishOf(h); val k = o?.let { key(build, it, faceKey(it, faceOf(h))) }
+            out += "Last outfit noted: ${at(p.getJSONObject(h).optLong("at"))}, ${o?.worn?.size ?: 0} pieces, ${o?.worn?.values?.count { it.second != null } ?: 0} looks told"
+            out += "Its picture: " + whyOf(h, build, art, since).let { w -> if (w.code == FigureSays.Code.FINE) "made ${at(file(k!!).lastModified())}" else "none (${w.code.name.lowercase()})" }
+            k?.let { part("failed").optJSONObject(it) }?.let { e ->
+                val miss = e.optJSONArray("miss")
+                out += "Its last failure: ${at(e.optLong("at"))}, try ${e.optInt("n")}: ${e.optString("why")}" + (if ((miss?.length() ?: 0) == 0) "" else
+                    "; ${miss!!.length()} files missing: " + (0 until minOf(miss.length(), 12)).joinToString(" ") { i -> miss.getJSONArray(i).let { "${it.getInt(0)} ${it.getString(1).lowercase()}" } })
+            }
+        }
+        out += "Last run: " + (s.optJSONObject("run")?.let { "${at(it.optLong("at"))}: ${it.optString("why")}" } ?: "none yet")
+        out += "Outfits noted ${p.length()}, pictures kept ${dir.listFiles { x -> x.name.endsWith(".webp") }?.size ?: 0}"
+        return out
+    }
+
     /** remembered, so it is not tried at every close: [again] = it may work another day ([missing] files, no answer), else never for this key;
-     *  [wifi] = it only waits for a network */
-    fun failed(job: Job, why: String, missing: List<FigureNeed>, again: Boolean, wifi: Boolean = false) {
+     *  [wifi] = it only waits for a network; [lost] = the servers were asked and did not deliver */
+    fun failed(job: Job, why: String, missing: List<FigureNeed>, again: Boolean, wifi: Boolean = false, lost: Boolean = false) {
         synchronized(this) {
             val p = part("failed")
             p.put(job.key, JSONObject().put("at", clock()).put("n", (p.optJSONObject(job.key)?.optInt("n") ?: 0) + if (wifi) 0 else 1).put("why", why)
-                .put("again", again).put("wifi", wifi)
+                .put("again", again).put("wifi", wifi).put("lost", lost)
                 .put("miss", JSONArray().also { a -> missing.forEach { a.put(JSONArray().put(it.file).put(it.kind.name)) } }))
             keep("failed", 40); save()
         }
@@ -267,7 +331,7 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
 
     companion object {
         /** bump when the drawing or the dressing changes what comes out, or when it can read what it refused before (a new table layout) */
-        const val RENDERER = 2
+        const val RENDERER = 3
         const val PICTURES = 20
         /** fewer than [PICTURES]: a shown picture is never the one that goes */
         const val WISHES = 12
@@ -275,6 +339,7 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         /** a sheet of heads is some fifty small pictures */
         const val HEADS_PER_RUN = 2
         private const val CRASHES = 2
+        private const val GRACES = 2
         private const val MARK_MS = 24 * 3_600_000L
         private val RETRY_MS = longArrayOf(20 * 60_000L, 24 * 3_600_000L, 72 * 3_600_000L, 7 * 24 * 3_600_000L)
 
@@ -287,6 +352,8 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
 
         @Volatile private var one: FigureStore? = null
         fun of(ctx: Context): FigureStore = one ?: synchronized(this) { one ?: FigureStore(File(ctx.applicationContext.noBackupFilesDir, "figure")).also { one = it } }
+        /** the one in use, if any: a run's outcome is told to it */
+        fun known(): FigureStore? = one
         fun useForTest(s: FigureStore?) { one = s }
     }
 }

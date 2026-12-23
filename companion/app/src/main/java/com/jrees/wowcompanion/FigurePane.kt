@@ -42,18 +42,25 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     private var can = false                         // what may be chosen is known
     /** the open face picker */
     var pick: FigurePick? = null; private set
-    private val off = store.onChange { ui.post { if (asked) load() } }
+    private val off = store.onChange { ui.post { load() } }
+    private var art = Settings.characterArt
+    /** the game build, read once: a game that runs cannot be updated, and its folder is not touched again */
+    @Volatile private var build = ""
+    private val offSet = Settings.onChange { ui.post { val a = Settings.characterArt; if (a != art) { art = a; load() } } }      // it changes what is said
+    private var why: FigureSays.Why? = null
+    init { tellWhy(FigureSays.Why(FigureSays.Code.GAME)) }
 
-    fun end() { ended = true; off(); ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
+    fun end() { ended = true; off(); offSet(); FigureSays.line = null; FigureSays.setting = null; ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
 
     /** the character's and the worn gear's documents as last told ([character] = "Name-Realm") */
     fun note(character: String?, whoDoc: CharWho?, equipped: JSONObject?, inFight: Boolean) {
         // two documents, two moments: at a character change the one of the character before says nothing about this one
         val mine = character != null && whoDoc != null && (character == whoDoc.name || character.startsWith(whoDoc.name + "-"))
-        if (mine && character != who) { who = character; pick = null; if (asked) load() }
+        if (mine && character != who) { who = character; pick = null; why = null; load() }
         if (!mine) outfit = null
         else if (whoDoc != lastDoc || equipped !== lastGear || outfit == null) outfit = FigureOutfit.of(whoDoc, equipped)
         lastDoc = whoDoc; lastGear = equipped
+        if (why?.code == FigureSays.Code.CANNOT && whyPiece == null) tellWhy(why!!)      // the gear's names may have come since
         fight = inFight
         settle()
     }
@@ -63,7 +70,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         if (ended) return
         val w = who
         val o = wish.step(w, outfit, fight, SystemClock.uptimeMillis())
-        if (o != null && w != null) { if (told != w to o) { told = w to o; io.execute { runCatching { store.wish(w, o) } } } }
+        if (o != null && w != null) { if (told != w to o) { told = w to o; val now = store.wish(w) != o; io.execute { runCatching { store.wish(w, o); if (now) FigureStep.say("outfit noted, ${o.worn.size} pieces, ${o.worn.values.count { it.second != null }} looks told") } } } }
         else wish.waitMs(SystemClock.uptimeMillis(), fight)?.let { ui.postDelayed(tick, it + 20L) }
     }
     private var told: Pair<String, FigureOutfit>? = null
@@ -72,18 +79,39 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         val w = who ?: return
         if (ended) return
         val had = view?.key.takeIf { shownWho == w && picture != null }
+        val pictures = asked
         io.execute {
-            val v = runCatching { store.view(w, GameFiles.activeBuild(GameFiles.gameRoot(context))?.second ?: "") }.getOrNull()
+            if (build.isEmpty()) build = runCatching { GameFiles.activeBuild(GameFiles.gameRoot(context))?.second }.getOrNull() ?: ""
+            val say = runCatching { store.why(w, build, Settings.characterArt, Settings.characterArtSince) }.getOrNull()
+            if (!pictures) { ui.post { if (!ended && w == who && say != null) tellWhy(say) }; return@execute }
+            val v = runCatching { store.view(w, build) }.getOrNull()
             val b = if (v?.file == null || v.key == had) null else runCatching {
                 BitmapFactory.decodeFile(v.file.path).also { if (it == null && v.key != null) store.broken(v.key) } }.getOrNull()
             val known = runCatching { store.wish(w)?.let { store.options(it.race, it.sex, it.cls).any { o -> o.choices.size > 1 } } }.getOrNull() == true
             ui.post {
                 if (ended || w != who) return@post
-                can = known
+                can = known; if (say != null) tellWhy(say)
                 if (v?.key == null || v.key != had) { picture = b; fadeFrom = if (b != null) SystemClock.uptimeMillis() else 0L }
                 shownWho = w; view = v; redraw()
             }
         }
+    }
+
+    private var whyPiece: String? = null
+    private fun tellWhy(w: FigureSays.Why) {
+        why = w
+        whyPiece = w.piece?.let { FigureSays.piece(it, ::nameOf) }
+        val l = FigureSays.words(w.copy(piece = whyPiece))
+        FigureSays.setting = FigureSays.settingWords(w, l)
+        if (l == FigureSays.line) return
+        FigureSays.line = l; redraw()
+        io.execute { runCatching { DiagLog.event("figure", "the room says: ${w.code.name.lowercase()}") } }      // the code: a piece's name stays out of the log
+    }
+    /** a worn piece's name as the game told it, by its slot or its item */
+    private fun nameOf(slot: Int?, item: Int?): String? {
+        val a = lastGear?.optJSONArray("slots") ?: return null
+        for (i in 0 until a.length()) a.optJSONObject(i)?.let { if (it.optInt("slot") == slot || item != null && it.optInt("id") == item) return it.optString("item").takeIf { n -> n.isNotEmpty() } }
+        return null
     }
 
     /** the face picker comes over the room, once its choices and small pictures are read; [open] is told on the UI thread. [may] is
@@ -113,14 +141,19 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
      *  button that opens it while the controller is here */
     fun draw(c: Canvas, r: RectF, emblem: () -> Unit, glyph: String? = null, hit: (RectF, () -> Unit) -> Unit): Boolean {
         if (!asked) { asked = true; load() }
-        val v = view ?: return false
-        if (shownWho != who) return false
+        val v = view.takeIf { shownWho == who }
         val pick = onChooseLook.takeIf { can }
         val b = picture
-        if (b == null) {
+        if (v == null || b == null) {
+            // the emblem and, small under it, why there is nothing else
+            val say = FigureSays.line.takeIf { v != null || who == null }
             // a chosen face that cannot be drawn must not lock its own door
-            if (v.unchosen || pick == null) return false
-            emblem(); look(c, r, r.bottom - LINE - 8f, CHANGE, glyph, pick, hit)
+            val door = v != null && !v.unchosen && pick != null
+            if (say == null && !door) return false
+            emblem()
+            var y = r.bottom - LINE - 8f
+            if (say != null) { c.drawRect(r.left + 1f, y - 2f, r.right - 1f, r.bottom - 6f, pUnder); line(c, r, y, say, null); y -= LINE }
+            if (door) look(c, r, y, CHANGE, glyph, pick!!, hit)
             return true
         }
         val t = if (fadeFrom == 0L) 1f else ((SystemClock.uptimeMillis() - fadeFrom) / FADE_MS).coerceIn(0f, 1f)
@@ -148,7 +181,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     }
     private fun line(c: Canvas, r: RectF, y: Float, l: String, glyph: String?) {
         val s = Tr.t(l)
-        val p = UiKit.bodyPaint(26f, if (l == CHOOSE) Theme.gold else Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        val p = UiKit.bodyPaint(if (l == CHANGE || l == CHOOSE || l == UPDATES) 26f else 24f, if (l == CHOOSE) Theme.gold else Theme.dim).apply { textAlign = Paint.Align.CENTER }
         val g = if (glyph != null) 46f else 0f
         val room = r.width() - 20f - g
         if (p.measureText(s) > room) p.textSize = p.textSize * room / p.measureText(s)
@@ -166,11 +199,12 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     }
 
     companion object {
-        const val UPDATES = "Updates after you close the game"
+        const val UPDATES = "Updates the next time you start the game"
         const val CHOOSE = "Choose your look"
         const val CHANGE = "Change your look"
         private const val FADE_MS = 250f
         private const val LINE = 40f
+        private val pUnder = Paint().apply { color = 0xB0100D0A.toInt() }
         private val pBmp = Paint(Paint.FILTER_BITMAP_FLAG)
         private val pFrame = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f; color = android.graphics.Color.rgb(60, 48, 26) }
     }
