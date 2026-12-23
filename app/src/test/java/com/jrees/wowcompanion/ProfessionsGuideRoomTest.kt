@@ -85,6 +85,7 @@ class ProfessionsGuideRoomTest {
     @After fun clean() {
         Tr.setChoice(app, "en")
         for (f in listOf("guide", "guideJson")) ProfessionsStore::class.java.getDeclaredField(f).apply { isAccessible = true }.set(ProfessionsStore, null)
+        ProfessionsStore::class.java.getDeclaredField("shop").apply { isAccessible = true }.set(ProfessionsStore, null)
     }
 
     /** Up until the card (it sits above the first recipe); the room's cursor starts on the chosen / remembered recipe */
@@ -259,5 +260,162 @@ class ProfessionsGuideRoomTest {
         assertEquals("a grey step: chosen, the count left alone", 2165, chosen(v))
         assertEquals(null, count(v, 2165))
         draw(v, "5-guide-tab-grey")
+    }
+
+    // ---- the Guide tab's buttons (add-on p32's keys; LevelSmith's choices, its own panel being off the top screen)
+
+    private val keys = listOf("opt:1", "opt:2", "opt:3", "opt:7", "adv:1", "adv:0", "trainer", "picker", "shop:1", "shop:0", "scope:rank", "scope:all")
+    private fun colOf(k: String) = 27 + keys.indexOf(k)
+
+    /** the room with an add-on that has the keys ([gkeys]) and a guide with choices; [picked] = the recipe the step uses now */
+    private fun withButtons(gkeys: Boolean = true, picked: Int = 2152, spot: Boolean = true, optKeys: List<Int> = listOf(1, 2, 3)) {
+        val ov = JSONObject().put("type", "prof").put("v", "p32").put("list", JSONArray().put(JSONObject().put("pos", 1).put("id", 165)
+            .put("name", "Leatherworking").put("rank", 92).put("max", 150).put("main", true).put("craft", true)))
+            .put("open", 165).put("openListed", true).put("held", true).put("mode", "page").put("tabs", true)
+            .put("ctl", JSONObject().put("page", 31).put("make:1", 5))
+            .put("pad", JSONObject().put("rows", JSONObject().put(M.ROW_CTL, 1).put(M.ROW_SEL, 2).put(M.ROW_OPEN, 3)))
+        if (gkeys) ov.put("gkeys", JSONObject().apply { for (k in keys) put(k, colOf(k)) })
+        ProfessionsStore.onProf(ov, System.currentTimeMillis())
+        fun opt(i: Int, id: Int, tag: String?) = JSONObject().put("k", optKeys[i]).put("id", id).put("name", recipes.first { it.first == id }.second).put("cur", id == picked)
+            .apply { if (tag != null) put("tag", tag) else put("guide", true) }
+        val train = JSONObject().put("rank", "Expert").put("st", "ready").put("who", "Telonis").put("zone", "Darnassus").put("more", true)
+        if (spot) train.put("pos", JSONObject().put("c", 1).put("wx", 9950.5).put("wy", 2280.25).put("m", 1457).put("x", 0.64).put("y", 0.21))
+        val p = JSONObject().put("prof", "Leatherworking").put("skill", 92).put("total", 300).put("done", false).put("n", 6).put("of", 31)
+            .put("step", JSONObject().put("n", if (picked == 2152) 8 else 12).put("from", 90).put("to", 100).put("learned", true).put("rid", picked)
+                .put("name", recipes.first { it.first == picked }.second))
+            .put("mats", JSONArray().put(JSONObject().put("id", 2318).put("name", "Light Leather").put("need", 8).put("have", 3)))
+            .put("train", train).put("adv", false)
+            .put("opts", JSONArray().put(opt(0, 2152, null)).put(opt(1, 2160, "Guaranteed \u00b7 you can make 3 now")).put(opt(2, 7126, "Yellow \u00b7 usually a point \u00b7 about 3s 20c a craft to buy")))
+        ProfessionsStore.onGuide(JSONObject().put("type", "lsguide").put("v", "lsds1").put("who", "").put("p", p))
+    }
+    private fun shop(rows: Int, off: Boolean = false, scope: String = "all") {
+        val names = listOf("Light Leather", "Coarse Thread", "Medium Leather", "Fine Thread", "Cured Medium Hide", "Heavy Leather", "Silken Thread", "Gray Dye", "Thick Leather")
+        val a = JSONArray()
+        for (i in 0 until rows) a.put(JSONObject().put("id", 100 + i).put("name", names[i % names.size]).put("n", 12 * (i + 1)).put("vendor", names[i % names.size].contains("Thread")).put("cost", 1250))
+        val p = if (off) JSONObject().put("off", true) else JSONObject().put("prof", "Leatherworking").put("scope", scope).put("until", if (scope == "rank") 150 else 300)
+            .put("cost", 123456).put("unp", 2).put("rows", a)
+        ProfessionsStore.onShop(JSONObject().put("type", "lsshop").put("v", "lsds1").put("who", "").put("p", p), android.os.SystemClock.uptimeMillis())
+    }
+    /** Down until the cursor is on [k] */
+    private fun walkTo(v: ProfessionsView, k: String) {
+        repeat(30) { if (focus(v) != "GuideKey(k=$k)") press(v, "PADDDOWN") }
+        assertEquals("GuideKey(k=$k)", focus(v))
+    }
+    private fun answered(v: ProfessionsView, key: String, ok: Boolean = true) {
+        v.onAck(JSONObject().put("type", "profack").put("op", "guide").put("key", key).put("ok", ok).apply { if (!ok) put("why", "that recipe is gone") })
+        draw(v)
+    }
+
+    @Test fun anOlderAddonShowsOnlyThePin() {
+        withButtons(gkeys = false)
+        val v = room(landing = true)
+        walkTo(v, "pin")
+        press(v, "PADDDOWN")
+        assertTrue("nothing under it but the foot (${focus(v)})", !focus(v).contains("GuideKey"))
+    }
+
+    @Test fun thePinGoesToTheMapAndNothingToTheGame() {
+        withButtons()
+        val v = room(landing = true)
+        var got: Pair<ProfessionsModel.GuideSpot, String>? = null
+        v.onGuidePin = { s, w -> got = s to w }
+        walkTo(v, "pin"); taps.clear()
+        draw(v, "6-guide-buttons")
+        press(v, "PAD1")
+        assertEquals("Telonis, Darnassus", got?.second); assertEquals(1, got?.first?.cont); assertEquals(9950.5, got!!.first.wx, 0.0)
+        assertEquals(2280.25, got!!.first.wy, 0.0); assertEquals(1457, got!!.first.map)
+        assertTrue("no tap ($taps)", taps.isEmpty())
+    }
+
+    /** the list can change between LevelSmith's sending it and the press: a recipe is named by its own key, not by its place here */
+    @Test fun aRecipeIsPressedByItsOwnKey() {
+        withButtons(optKeys = listOf(1, 7, 2))
+        val v = room(landing = true)
+        walkTo(v, "opt:7"); taps.clear()
+        press(v, "PAD1")
+        assertEquals(listOf(M.ROW_OPEN to colOf("opt:7")), taps.filter { it.first == M.ROW_OPEN })
+        assertEquals(2160, chosen(v))
+        for (l in listOf("es", "fr")) for (w in listOf("that recipe is gone", "needs a newer LevelSmith", "the add-on refused"))
+            assertTrue("$l: $w", Tr.t(w, l) != w)
+    }
+
+    @Test fun chooseAProfessionOpensLevelSmithsPicker() {
+        withButtons()
+        val v = room(landing = true)
+        walkTo(v, "picker"); draw(v, "11-guide-picker"); taps.clear()
+        press(v, "PAD1")
+        assertEquals(listOf(M.ROW_OPEN to colOf("picker")), taps.filter { it.first == M.ROW_OPEN })
+        assertEquals("the tab stays", M.GUIDE, shown(v))
+    }
+
+    @Test fun anotherRecipeIsOneTapAndTheRoomChoosesItToo() {
+        withButtons()
+        val v = room(landing = true)
+        walkTo(v, "opt:2"); draw(v, "7-guide-recipes"); taps.clear()
+        press(v, "PAD1")
+        assertEquals("LevelSmith's key, once", 1, taps.count { it == M.ROW_OPEN to colOf("opt:2") })
+        assertEquals("the tab stays", M.GUIDE, shown(v)); assertEquals("its recipe chosen for Create", 2160, chosen(v))
+        press(v, "PAD1")
+        assertEquals("a second press waits for the answer", 1, taps.count { it.first == M.ROW_OPEN })
+        withButtons(picked = 2160)
+        answered(v, "opt:2")
+        assertEquals("the count box at what the step needs of it", 12, count(v, 2160))
+        taps.clear(); press(v, "PAD1")
+        assertTrue("already the step's: nothing sent ($taps)", taps.none { it.first == M.ROW_OPEN })
+    }
+
+    @Test fun aRefusalIsSaidAtTheFoot() {
+        withButtons()
+        val v = room(landing = true)
+        walkTo(v, "trainer"); taps.clear(); press(v, "PAD1")
+        assertEquals(listOf(M.ROW_OPEN to colOf("trainer")), taps.toList())
+        answered(v, "trainer", ok = false)
+        assertEquals("that recipe is gone", field("message").get(v))
+    }
+
+    @Test fun theChecksSayWhatTheyWant() {
+        withButtons()
+        val v = room(landing = true)
+        walkTo(v, "box:adv:1"); taps.clear(); press(v, "PAD1")
+        assertEquals("off: on is asked for", listOf(M.ROW_OPEN to colOf("adv:1")), taps.toList())
+        answered(v, "adv:1")
+        shop(3, scope = "rank")
+        draw(v)
+        walkTo(v, "box:scope:rank"); taps.clear(); press(v, "PAD1")
+        assertEquals("on: off is asked for", listOf(M.ROW_OPEN to colOf("scope:all")), taps.toList())
+    }
+
+    @Test fun theShoppingListOpensAndCloses() {
+        withButtons()
+        val v = room(landing = true)
+        walkTo(v, "shop:1"); taps.clear(); press(v, "PAD1")
+        assertEquals(listOf(M.ROW_OPEN to colOf("shop:1")), taps.toList())
+        shop(9); answered(v, "shop:1")
+        walkTo(v, "row:0"); draw(v, "8-guide-shopping")
+        taps.clear(); press(v, "PAD1")
+        assertTrue("a row is only a stop ($taps)", taps.isEmpty())
+        walkTo(v, "shop:0"); draw(v, "9-guide-shopping-end"); press(v, "PAD1")
+        assertEquals(listOf(M.ROW_OPEN to colOf("shop:0")), taps.toList())
+        shop(0, off = true); answered(v, "shop:0")
+        assertEquals("closed", null, ProfessionsStore.guideShop(android.os.SystemClock.uptimeMillis()))
+    }
+
+    @Test fun aListNotHeardAnyMoreIsClosed() {
+        shop(3)
+        val now = android.os.SystemClock.uptimeMillis()
+        assertTrue(ProfessionsStore.guideShop(now + 60_000L) != null)
+        assertEquals(null, ProfessionsStore.guideShop(now + ProfessionsStore.SHOP_MS))
+    }
+
+    @Test fun theButtonsInSpanishAndFrench() {
+        withButtons(); shop(5)
+        for (lang in listOf("es", "fr")) {
+            Tr.setChoice(app, lang)
+            val v = room(landing = true)
+            walkTo(v, "opt:3"); draw(v, "10-guide-buttons-$lang")
+        }
+        // LevelSmith's note, phrase by phrase (never "you can make 3 maintenant")
+        assertEquals("%s réalisables maintenant".replace("%s", "3"), Tr.t("you can make 3 now", "fr"))
+        assertEquals("~3s 20c de compra", Tr.t("about 3s 20c a craft to buy", "es"))
     }
 }

@@ -120,6 +120,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         object GuideMats : Fk(); object GuideTrain : Fk()
         /** the Guide tab's "Track guide" box ([TrackedTasks]): A turns it */
         object GuideTrack : Fk()
+        /** a row or button of the Guide tab under the training: [k] = "pin", LevelSmith's key ("trainer", "opt:2", ...), or "row:n" (a
+         *  stretch of the shopping list, a stop for scrolling only) */
+        data class GuideKey(val k: String) : Fk()
         /** add-on p31 (a player's report on 1.0.60, "profession tooltips dont appear"): the made item's header and each reagent row
          *  ([i]: its place in the recipe's reagents) - the cursor on one (or a finger on it) shows the game's tooltip in a card */
         object Made : Fk()
@@ -128,7 +131,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     /** a stop of the detail pane that shows a tooltip card (p31) */
     private fun isTipStop(k: Fk?) = k == Fk.Made || k is Fk.Reag
     /** a stop in the list at the right: a recipe, the guide card, or a block of the Guide tab */
-    private fun isRow(k: Fk?) = k == Fk.Guide || k is Fk.Rec || k == Fk.GuideMats || k == Fk.GuideTrain || k == Fk.GuideTrack
+    private fun isRow(k: Fk?) = k == Fk.Guide || k is Fk.Rec || k == Fk.GuideMats || k == Fk.GuideTrain || k == Fk.GuideTrack || k is Fk.GuideKey
     private var focus: Fk? = null
     private var lastRow: Fk? = null
     private var lastPadN = -1
@@ -140,6 +143,11 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * controller go without its close: the pick is the enchant's own)
      */
     var onPickItem: () -> Boolean = { false }
+    /** the Guide tab's "Pin on the map": the host pins the trainer's place, under these words, and shows the Map room */
+    var onGuidePin: (M.GuideSpot, String) -> Unit = { _, _ -> }
+    /** a Guide tab press on its way (LevelSmith's key), until its answer (the ack `guide`) or [GUIDE_WAIT] */
+    private var guideKey: String? = null
+    private var guideKeyAt = 0L
     /**
      * p29 MAKE SPACE'S DISENCHANT BUTTON (the user, 2026-12-07: "an optional button at the top of it to swap to disenchant if its
      * available on the charactor"): the host shows the Bags room's Disenchant grid; the game's window stays open behind (the pick's
@@ -351,6 +359,14 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         if (live && spaceAfter && op == "page" && msg.optBoolean("ok")) { spaceAfter = false; send(M.spaceTap(ProfessionsStore.overview)) }
         if (op == "open") { openAnsweredAt = SystemClock.uptimeMillis(); if (!msg.optBoolean("ok")) opening = 0 }
         if (op == "close") closingAt = 0L
+        if (op == "guide") {                                         // p32: LevelSmith answered (a refusal shows at the foot, below)
+            guideKey = null
+            // another recipe picked: its guide came just before this answer, so the count box starts at what the step needs of it
+            val book = ProfessionsStore.book(viewed)
+            val g = book?.let { guideOf(it) }
+            if (g != null && msg.optString("key").startsWith("opt:") && !g.grey && g.crafts > 0)
+                M.guideRecipe(g, book)?.takeIf { it.id == chosen[book.id] }?.let { count[it.id] = minOf(g.crafts, M.MAKE_MAX) }
+        }
         if (op == "gather") {                                        // p28: the tracking tap answered; a refusal shows in the header
             gathering = null
             if (!msg.optBoolean("ok")) { gatherWhy = msg.optString("why").takeIf { it.isNotEmpty() && it[0].code > 3 }; gatherWhyAt = SystemClock.uptimeMillis() }
@@ -640,7 +656,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             when (f) {
                 is Fk.Btn -> {}                                        // professionButton(chosen) draws the game's own glow
                 is Fk.Tab -> {}                                        // LATER 19: the tab draws its own cursor (sideTab cursor)
-                is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain, Fk.GuideTrack -> { c.save(); c.clipRect(listBox); UiKit.focus(c, n.r); c.restore() }
+                is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain, Fk.GuideTrack, is Fk.GuideKey -> { c.save(); c.clipRect(listBox); UiKit.focus(c, n.r); c.restore() }
                 is Fk.Cat -> { c.save(); c.clipRect(railBox); UiKit.focus(c, n.r); c.restore() }
                 is Fk.Track, Fk.Made, is Fk.Reag -> { c.save(); c.clipRect(detailBox); UiKit.focus(c, n.r); c.restore() }
                 Fk.Search -> {}                                        // drawn over the search box itself (dispatchDraw)
@@ -1002,6 +1018,128 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             return h
         }
 
+        /**
+         * THE GUIDE TAB'S BUTTONS (LevelSmith's own panel is off the top screen, Hub hub98, so its choices are here): the trainer on our map
+         * and another trainer, the recipes the step can be done with, LevelSmith's advice followed or not, its shopping list. What needs
+         * LevelSmith goes as one tap to its key (add-on p32; without it only the pin shows); the recipes only while the profession is
+         * open in the game, as LevelSmith reads them from its window. Returns the page's next y.
+         */
+        private fun drawGuideKeys(c: Canvas, book: M.Book, g: M.Guide, x0: Float, x1: Float, top: Float): Float {
+            var y = top
+            val ov = ProfessionsStore.overview
+            val now = SystemClock.uptimeMillis()
+            val w = x1 - x0
+            fun can(key: String) = M.guideTap(ov, key) != null
+            fun waits(key: String) = guideKey == key && now - guideKeyAt < GUIDE_WAIT
+            fun stop(k: String, r: RectF, act: (() -> Unit)?) {
+                val key = Fk.GuideKey(k)
+                if (act != null) addHit(listBox, r, key, act)
+                nav(key, r, act, r.top + listScroll - LIST_TOP, r.height() + 8f)
+            }
+            fun head(t: String) {
+                val p = UiKit.bodyPaint(21f, Theme.gold)
+                c.drawText(fit(Tr.t(t), p, w), x0, y + 14f - (p.ascent() + p.descent()) / 2f, p)
+                y += 36f
+            }
+            fun button(k: String, label: String, act: () -> Unit) {
+                val r = RectF(x0, y, x1, y + 58f)
+                UiKit.button(c, r, label, if (isDown(Fk.GuideKey(k))) UiKit.Button.DOWN else UiKit.Button.UP, textSize = 22f, waiting = waits(k))
+                stop(k, r, act)
+                y += 66f
+            }
+            /** a check box that says what it wants ([on] / [off] = LevelSmith's keys for each), never a toggle */
+            fun box(on: String, off: String, label: String, isOn: Boolean) {
+                val key = if (isOn) off else on
+                val r = RectF(RAIL_W + 18f, y, SPLIT - 16f, y + 60f)
+                val k = "box:$on"                                   // one place for the cursor, whichever way it goes
+                UiKit.pressed(c, RectF(x0, y + 4f, x0 + 52f, y + 56f), isDown(Fk.GuideKey(k))) {
+                    UiKit.check(c, x0 + 26f, y + 30f, 44f, if (waits(key)) !isOn else isOn, true)
+                }
+                val p = UiKit.bodyPaint(21f, Theme.text)
+                val ls = wrap(Tr.t(label), p, w - 64f, 2)
+                var ly = y + 30f - ls.size * 13f
+                for (l in ls) { c.drawText(l, x0 + 64f, ly - p.ascent(), p); ly += 26f }
+                stop(k, r) { guidePress(key) }
+                y += 68f
+            }
+            // the trainer: a pin on our own map (nothing to the game), and the next one who teaches it
+            g.train?.let { t ->
+                t.spot?.let { sp -> button("pin", "Pin on the map") { onGuidePin(sp, listOfNotNull(t.trainer, t.zone).joinToString(", ")) } }
+                if (t.more && can("trainer")) button("trainer", "Another trainer") { guidePress("trainer") }
+                if (t.spot != null || t.more) y += 8f
+            }
+            // the recipes for this step
+            if (!g.done && live(book.id) && (g.opts.any { can("opt:${it.n}") } || can("adv:1"))) {
+                if (g.opts.size > 1 && g.opts.all { can("opt:${it.n}") }) {
+                    head("Recipes for this step")
+                    for (o in g.opts) {
+                        val key = "opt:${o.n}"
+                        val r = RectF(RAIL_W + 18f, y, SPLIT - 16f, y + 66f)
+                        UiKit.listLine(c, r, o.cur || waits(key))
+                        val pn = UiKit.bodyPaint(22f, book.recipe(o.rid)?.let { diffColour(it.diff) } ?: Theme.text)
+                        c.drawText(fit(o.name, pn, w - 12f), x0 + 6f, y + 28f, pn)
+                        // (LevelSmith's note is a few phrases joined by dots: each has its own words in es / fr)
+                        val sub = if (o.guide) Tr.t("The guide's own") else o.tag?.split(" · ")?.joinToString(" · ") { Tr.t(it) }
+                        sub?.let { s ->
+                            val ps = UiKit.bodyPaint(18f, Theme.dim)
+                            fitted(s, ps, w - 12f, 15f)
+                            c.drawText(fit(s, ps, w - 12f), x0 + 6f, y + 54f, ps)
+                        }
+                        stop(key, r) { guideOption(book, o) }
+                        y += 70f
+                    }
+                    y += 6f
+                }
+                if (g.advice != null && can("adv:1")) box("adv:1", "adv:0", "Follow LevelSmith's advice", g.advice)
+            }
+            // another profession: LevelSmith's own picker opens on the top screen (asked for here, never by itself)
+            if (can("picker")) button("picker", "Choose a profession") { guidePress("picker") }
+            // the shopping list: LevelSmith works it out only while it is open here
+            if (!g.done && can("shop:1")) {
+                val shop = M.shopFor(ProfessionsStore.guideShop(now), g)
+                if (shop == null) { button("shop:1", "Shopping list") { guidePress("shop:1") }; return y }
+                head("Shopping list")
+                val pd = UiKit.bodyPaint(19f, Theme.dim)
+                c.drawText(fit(Tr.t("Until skill ${shop.until}"), pd, w), x0, y + 8f, pd)
+                y += 22f
+                box("scope:rank", "scope:all", "Only to the next training", shop.toNext)
+                if (shop.rows.isEmpty()) {
+                    val p = UiKit.bodyPaint(21f, Theme.text)
+                    c.drawText(fit(Tr.t("Nothing left to buy"), p, w), x0, y + 22f, p)
+                    y += 36f
+                }
+                for ((i, part) in shop.rows.chunked(SHOP_PART).withIndex()) {
+                    val t0 = y
+                    for (m in part) {
+                        val pn = UiKit.numberPaint(20f, Theme.text).apply { textAlign = Paint.Align.RIGHT }
+                        c.drawText("${m.n}", x1, y + 23f, pn)
+                        val nw = w - pn.measureText("${m.n}") - 14f
+                        val p = UiKit.bodyPaint(20f, Theme.text)
+                        val vendor = if (m.vendor) "  " + Tr.t("vendor") else ""
+                        val pv = UiKit.bodyPaint(17f, Theme.dim)
+                        val nm = fit(m.name ?: Tr.t("item ${m.item}"), p, nw - pv.measureText(vendor))
+                        c.drawText(nm, x0, y + 23f, p)
+                        if (m.vendor) c.drawText(vendor, x0 + p.measureText(nm), y + 23f, pv)
+                        y += 32f
+                    }
+                    stop("row:$i", RectF(RAIL_W + 18f, t0 - 2f, SPLIT - 16f, y + 2f), null)
+                    y += 4f
+                }
+                if (shop.more > 0) { c.drawText(fit(Tr.t("and ${shop.more} more"), pd, w), x0, y + 18f, pd); y += 28f }
+                if (shop.cost > 0) {
+                    val p = UiKit.bodyPaint(21f, Theme.text)
+                    val word = Tr.t("Still to buy")
+                    c.drawText(word, x0, y + 24f, p)
+                    UiKit.money(c, shop.cost, x0 + p.measureText(word) + 14f, y + 17f, 22f, Theme.text)
+                    y += 34f
+                    if (shop.unpriced > 0) { c.drawText(fit(Tr.t("${shop.unpriced} without a price"), pd, w), x0, y + 16f, pd); y += 28f }
+                }
+                y += 4f
+                button("shop:0", "Close the shopping list") { guidePress("shop:0") }
+            }
+            return y
+        }
+
         /** the guided recipe is not in this book: why, at the foot (3 s) */
         private fun guideWhy(book: M.Book, g: M.Guide) {
             message = when {
@@ -1135,6 +1273,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 nav(Fk.GuideTrain, RectF(RAIL_W + 18f, top - 4f, SPLIT - 16f, y + 4f), null, top - 4f + listScroll - LIST_TOP, y - top + 8f)
                 y += 8f
             }
+            if (!book.foreign) y = drawGuideKeys(c, book, g, x0, x1, y)
             c.restore()
             listHeight = y + listScroll - LIST_TOP
             // under the list: A chooses the step's recipe
@@ -1801,7 +1940,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     dx > 0 -> { lastRow = null; rows.firstOrNull()?.let { focus = it.key } }
                 }
             }
-            is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain, Fk.GuideTrack -> {
+            is Fk.Rec, Fk.Guide, Fk.GuideMats, Fk.GuideTrain, Fk.GuideTrack, is Fk.GuideKey -> {
                 val i = rows.indexOfFirst { it.key == f }
                 when {
                     dy < 0 && i == 0 && has(Fk.Search) -> { lastRow = f; focus = Fk.Search }
@@ -1907,6 +2046,26 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         board.invalidate()
     }
 
+    /** ONE tap on LevelSmith's [key] (add-on p32), one in flight at a time. True = it went out */
+    private fun guidePress(key: String): Boolean {
+        val now = SystemClock.uptimeMillis()
+        if (guideKey != null && now - guideKeyAt < GUIDE_WAIT) return false
+        if (!send(M.guideTap(ProfessionsStore.overview, key))) {
+            message = "unavailable"; messageAt = now; board.postInvalidateDelayed(MESSAGE_MS + 50); board.invalidate()
+            return false
+        }
+        guideKey = key; guideKeyAt = now
+        board.postInvalidateDelayed(GUIDE_WAIT + 50); board.invalidate()
+        return true
+    }
+
+    /** another recipe for the step: LevelSmith told, and the room's own choice (what Create makes) with it; the tab stays */
+    private fun guideOption(book: M.Book, o: M.GuideOpt) {
+        if (o.cur || !guidePress("opt:${o.n}")) return
+        railAt[book.id] = M.GUIDE
+        if (book.recipe(o.rid) != null) choose(book, o.rid)
+    }
+
     /** feat/levelsmith-hide: this profession's LevelSmith guide into DS Forever's own tracker ([want]: and Home's focused task) or out of it */
     private fun trackGuide(book: M.Book, g: M.Guide, want: Boolean) {
         if (book.foreign) return
@@ -1945,6 +2104,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         const val LONG_PRESS_MS = 500L
         private const val TAG = "WCPROF"
         private const val MESSAGE_MS = 3000L
+        /** a Guide tab press without an answer: the next one may go */
+        private const val GUIDE_WAIT = 1500L
+        /** the shopping list's rows between two stops of the cursor */
+        private const val SHOP_PART = 6
         /** p28: a tracking tap's answer is awaited this long (the button shows pressed meanwhile) */
         private const val GATHER_WAIT = 1500L
         /** the search keyboard's D-pad repeat, as Bags' (DirectPad's rooms) */
