@@ -241,7 +241,10 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
             file(job.key).setLastModified(clock())
             shown(job.who, job.key, job.outfit)
             part("failed").remove(job.key); save()
-            dir.listFiles { x -> x.name.endsWith(".webp") }?.sortedByDescending { it.lastModified() }?.drop(PICTURES)?.forEach { it.delete() }
+            // what another character shows stays, however many outfits this one went through
+            val inUse = part("shown").let { p -> p.keys().asSequence().map { file(p.getJSONObject(it).optString("key")) }.toSet() }
+            dir.listFiles { x -> x.name.endsWith(".webp") }?.sortedWith(compareByDescending<File> { it in inUse }.thenByDescending { it.lastModified() })
+                ?.drop(PICTURES)?.forEach { it.delete() }
         }
         tell()
     }
@@ -266,7 +269,7 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         /** bump when the drawing or the dressing changes what comes out, or when it can read what it refused before (a new table layout) */
         const val RENDERER = 2
         const val PICTURES = 20
-        /** fewer than [PICTURES]: a wished picture is never the one that goes */
+        /** fewer than [PICTURES]: a shown picture is never the one that goes */
         const val WISHES = 12
         const val PER_RUN = 5
         /** a sheet of heads is some fifty small pictures */

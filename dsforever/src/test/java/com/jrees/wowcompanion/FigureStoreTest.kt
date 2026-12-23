@@ -6,6 +6,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,6 +114,13 @@ class FigureStoreTest {
         assertEquals(listOf(5, 6), t.due("1").single().choices); assertEquals(1, t.due("2").size)
         // the same name with another race or sex is another person
         t.wish(me, a.copy(race = 5)); assertNull(t.view(me, "1").file)
+    }
+
+    @Test fun anotherCharactersPictureOutlivesManyOutfits() {
+        val s = store(); s.wish("Alt", a); s.made(s.due("1").single(), ::picture)
+        for (i in 0 until FigureStore.PICTURES + 5) { now += 60_000; s.wish("Main", outfit(5 to (100 to 2000 + i))); s.made(s.due("1").single(), ::picture) }
+        assertNotNull(s.view("Alt", "1").file); assertFalse(s.view("Alt", "1").old); assertNotNull(s.view("Main", "1").file)
+        assertEquals(FigureStore.PICTURES, dir.listFiles()!!.count { it.name.endsWith(".webp") })
     }
 
     @Test fun failuresAreNotTriedAtEveryClose() {
