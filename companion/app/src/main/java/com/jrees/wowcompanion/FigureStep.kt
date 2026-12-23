@@ -27,9 +27,7 @@ object FigureStep {
         }
     }.getOrDefault(false)
 
-    /** the network is looked at only while downloads are on */
-    private fun dueJobs(ctx: Context, store: FigureStore, build: String) =
-        if (Settings.characterArt) store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx)) else store.due(build)
+    private fun dueJobs(ctx: Context, store: FigureStore, build: String) = store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx))
 
     /** the gates in their order: a switch that is off asks nothing further. Pure (the tests) */
     internal fun dueNow(on: Boolean, waiting: Boolean, library: () -> Boolean, wished: () -> Int): Boolean = on && !waiting && library() && wished() > 0
@@ -115,11 +113,11 @@ object FigureStep {
             }
         } finally {
             g.log = log
-            if (Settings.characterArt) CdnArchives.forget()        // the archives' indexes: some MB nobody needs beside the game
+            CdnArchives.forget()        // the archives' indexes: some MB nobody needs beside the game
         }
     }
 
-    /** one outfit: drawn, or what it lacks is brought (when the player allows it) and it is drawn again, in the same run. Not null = why the
+    /** one outfit: drawn, or what it lacks is brought (Wi-Fi only) and it is drawn again, in the same run. Not null = why the
      *  others wait too: low memory, or files that were asked for and did not come */
     private fun one(ctx: Context, store: FigureStore, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean): String? {
         val net = FigureNet.of(ctx)
@@ -129,7 +127,7 @@ object FigureStep {
             val r = attempt(store, net, g, j, checkpoint, letGoAsked) ?: return null
             if (r.later) return r.why
             var wifi = false; var more = false
-            if (Settings.characterArt && r.missing.isNotEmpty() && round < ROUNDS) {
+            if (r.missing.isNotEmpty() && round < ROUNDS) {
                 val t0 = System.currentTimeMillis()
                 // the tables first, alone: they are the game build's, not this outfit's, with a limit of their own
                 val tables = r.missing.filter { it.kind == FigureKind.TABLE }

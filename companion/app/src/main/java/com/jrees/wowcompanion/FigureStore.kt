@@ -198,8 +198,8 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         part("shown").put(h, JSONObject().put("at", clock()).put("key", k).put("race", o.race).put("sex", o.sex)); keep("shown", WISHES)
     }
 
-    /** the pictures to make now, the last seen character first. With downloads on: [since] = from when (what lacked files before that is worth
-     *  another try), [wifi] = they may come now (so is what only waited for that) */
+    /** the pictures to make now, the last seen character first. [since]: what lacked files before that is worth
+     *  another try, [wifi] = they may come now (so is what only waited for that) */
     @Synchronized fun due(build: String, since: Long = 0L, wifi: Boolean = false): List<Job> =
         wishes(build).filter { !file(it.key).isFile && mayTry(it.key, since, wifi) }.take(PER_RUN)
 
@@ -260,12 +260,12 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         tell()
     }
 
-    /** [art] / [since]: downloads, as in [due] */
-    @Synchronized fun why(who: String, build: String, art: Boolean, since: Long): FigureSays.Why = whyOf(hash(who), build, art, since)
+    /** [since] as in [due] */
+    @Synchronized fun why(who: String, build: String, since: Long): FigureSays.Why = whyOf(hash(who), build, since)
     /** the same for the outfit noted last, whoever wore it: before the game has told who plays */
-    @Synchronized fun whyLast(build: String, art: Boolean, since: Long): FigureSays.Why =
-        part("wish").let { p -> p.keys().asSequence().toList().maxByOrNull { p.getJSONObject(it).optLong("at") } }?.let { whyOf(it, build, art, since) } ?: FigureSays.Why(FigureSays.Code.GAME)
-    private fun whyOf(h: String, build: String, art: Boolean, since: Long): FigureSays.Why {
+    @Synchronized fun whyLast(build: String, since: Long): FigureSays.Why =
+        part("wish").let { p -> p.keys().asSequence().toList().maxByOrNull { p.getJSONObject(it).optLong("at") } }?.let { whyOf(it, build, since) } ?: FigureSays.Why(FigureSays.Code.GAME)
+    private fun whyOf(h: String, build: String, since: Long): FigureSays.Why {
         val o = wishOf(h) ?: return FigureSays.Why(FigureSays.Code.GAME)
         val k = key(build, o, faceKey(o, faceOf(h)))
         if (file(k).isFile) return FigureSays.Why(FigureSays.Code.FINE)
@@ -275,7 +275,6 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
             val n = e.optJSONArray("miss")?.length() ?: 0; val why = e.optString("why")
             val spent = e.optInt("n") > RETRY_MS.size
             return when {
-                n > 0 && !art -> FigureSays.Why(FigureSays.Code.MISSING, n)
                 n > 0 && since <= clock() && e.optLong("at") < since -> FigureSays.Why(FigureSays.Code.NOTED)      // switched on since: its turn comes
                 n > 0 && e.optBoolean("wifi") -> FigureSays.Why(FigureSays.Code.WIFI)
                 !e.optBoolean("again") || spent -> FigureSays.Why(FigureSays.Code.CANNOT, piece = why)
@@ -301,14 +300,14 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
     }
 
     /** the problem report's lines: when and why, never who */
-    @Synchronized fun report(build: String, art: Boolean, since: Long, at: (Long) -> String): List<String> {
+    @Synchronized fun report(build: String, since: Long, at: (Long) -> String): List<String> {
         val out = ArrayList<String>(); val p = part("wish")
         val h = p.keys().asSequence().toList().maxByOrNull { p.getJSONObject(it).optLong("at") }
         if (h == null) out += "Last outfit noted: none"
         else {
             val o = wishOf(h); val k = o?.let { key(build, it, faceKey(it, faceOf(h))) }
             out += "Last outfit noted: ${at(p.getJSONObject(h).optLong("at"))}, ${o?.worn?.size ?: 0} pieces, ${o?.worn?.values?.count { it.second != null } ?: 0} looks told"
-            out += "Its picture: " + whyOf(h, build, art, since).let { w -> if (w.code == FigureSays.Code.FINE) "made ${at(file(k!!).lastModified())}" else "none (${w.code.name.lowercase()})" }
+            out += "Its picture: " + whyOf(h, build, since).let { w -> if (w.code == FigureSays.Code.FINE) "made ${at(file(k!!).lastModified())}" else "none (${w.code.name.lowercase()})" }
             k?.let { part("failed").optJSONObject(it) }?.let { e ->
                 val miss = e.optJSONArray("miss")
                 out += "Its last failure: ${at(e.optLong("at"))}, try ${e.optInt("n")}: ${e.optString("why")}" + (if ((miss?.length() ?: 0) == 0) "" else

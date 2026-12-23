@@ -43,7 +43,6 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     /** the open face picker */
     var pick: FigurePick? = null; private set
     private val off = store.onChange { ui.post { load() } }
-    private var art = Settings.characterArt
     /** the game build, read once in each run of the game: its folder is not touched again then. This pane outlives the game and its updates */
     private var buildRead = ""; private var buildRun = -1L
     private fun build(): String {
@@ -51,11 +50,10 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         if (buildRead.isEmpty() || run == -1L || run != buildRun) { buildRead = runCatching { GameFiles.activeBuild(GameFiles.gameRoot(context))?.second }.getOrNull() ?: ""; buildRun = run }
         return buildRead
     }
-    private val offSet = Settings.onChange { ui.post { val a = Settings.characterArt; if (a != art) { art = a; load() } } }      // it changes what is said
     private var why: FigureSays.Why? = null
     init { tellWhy(FigureSays.Why(FigureSays.Code.GAME)); load() }
 
-    fun end() { ended = true; off(); offSet(); FigureSays.line = null; FigureSays.setting = null; ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
+    fun end() { ended = true; off(); FigureSays.line = null; FigureSays.setting = null; ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
 
     /** the character's and the worn gear's documents as last told ([character] = "Name-Realm") */
     fun note(character: String?, whoDoc: CharWho?, equipped: JSONObject?, inFight: Boolean) {
@@ -87,7 +85,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         val pictures = asked
         io.execute {
             val build = build()
-            val say = runCatching { store.why(w, build, Settings.characterArt, Settings.characterArtSince) }.getOrNull()
+            val say = runCatching { store.why(w, build, Settings.characterArtSince) }.getOrNull()
             if (!pictures) { ui.post { if (!ended && w == who && say != null) tellWhy(say) }; return@execute }
             val v = runCatching { store.view(w, build) }.getOrNull()
             val b = if (v?.file == null || v.key == had) null else runCatching {
@@ -104,7 +102,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
 
     /** the game has told nobody yet (the start screen): the setting still says how the last outfit stands */
     private fun loadLast() = io.execute {
-        val say = runCatching { store.whyLast(build(), Settings.characterArt, Settings.characterArtSince) }.getOrNull() ?: return@execute
+        val say = runCatching { store.whyLast(build(), Settings.characterArtSince) }.getOrNull() ?: return@execute
         ui.post { if (!ended && who == null) FigureSays.setting = FigureSays.settingWords(say, FigureSays.words(say.copy(piece = null))) }
     }
 

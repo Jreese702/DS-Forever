@@ -158,17 +158,14 @@ class BottomTilesTest {
         assertEquals("Off", BottomTiles.value(BottomTiles.FIGURE, on))
         assertTrue(BottomTiles.dimmed(BottomTiles.FIGURE, on))
         assertNull(BottomTiles.status(BottomTiles.FIGURE, on))
-        assertEquals("no download switch while it is off", listOf(BottomTiles.FIGURE), BottomTiles.lines(BottomTiles.FIGURE, on).map { it.key })
+        assertEquals(listOf(BottomTiles.FIGURE), BottomTiles.lines(BottomTiles.FIGURE, on).map { it.key })
         BottomTiles.press(BottomTiles.FIGURE, BottomTiles.FIGURE, 0, on) { }
         assertTrue(Settings.characterPicture)
         assertEquals("On", BottomTiles.value(BottomTiles.FIGURE, on))
         assertEquals(BottomTiles.FIGURE_SAYS, BottomTiles.status(BottomTiles.FIGURE, on))
-        assertEquals(listOf(BottomTiles.FIGURE, BottomTiles.FIGURE_ART), BottomTiles.lines(BottomTiles.FIGURE, on).map { it.key })
-        assertEquals("off by default", 1, BottomTiles.lines(BottomTiles.FIGURE, on)[1].picked)
-        BottomTiles.press(BottomTiles.FIGURE, BottomTiles.FIGURE_ART, 0, on) { }
-        assertTrue(Settings.characterArt); assertEquals(0, BottomTiles.lines(BottomTiles.FIGURE, on)[1].picked)
-        BottomTiles.press(BottomTiles.FIGURE, BottomTiles.FIGURE_ART, 1, on) { }
-        assertFalse(Settings.characterArt)
+        // missing art comes by itself (the owner, 2026-12-23: "Remove the toggle and do it by default"): one line, on or off
+        assertEquals(listOf(BottomTiles.FIGURE), BottomTiles.lines(BottomTiles.FIGURE, on).map { it.key })
+        assertTrue("what failed before it was switched on is tried again", Settings.characterArtSince > 1L)
         BottomTiles.press(BottomTiles.FIGURE, BottomTiles.FIGURE, 1, on) { }
         assertFalse(Settings.characterPicture)
         assertTrue(BottomTiles.slots(SettingsTabs.Group.CAST_BAR, on).isEmpty() && BottomTiles.slots(SettingsTabs.Group.CHAT, on).isEmpty())

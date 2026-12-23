@@ -10,7 +10,7 @@ object FigureSays {
         FINE,
         /** the game has not told race and gear yet */
         GAME,
-        NOTED, MISSING, WIFI, SERVERS, UNHAD, CANNOT, MEMORY, LIST, PLAY, DISK, CRASHED, AGAIN
+        NOTED, WIFI, SERVERS, UNHAD, CANNOT, MEMORY, LIST, PLAY, DISK, CRASHED, AGAIN
     }
 
     /** [n]: files that are missing; [piece]: what cannot be drawn (its name once [FigurePane] knows it) */
@@ -23,7 +23,6 @@ object FigureSays {
         Code.FINE -> null
         Code.GAME -> "The game has not told race and gear yet"
         Code.NOTED -> "Comes the next time you start the game"
-        Code.MISSING -> "Files missing: ${w.n}. Turn on Get missing art"
         Code.WIFI -> "Missing art waits for Wi-Fi"
         Code.SERVERS -> "Download failed, tries again later"
         Code.UNHAD -> "Some art is not to be had yet, tries again"
@@ -36,11 +35,10 @@ object FigureSays {
         Code.AGAIN -> "Did not work, tries again later"
     }
 
-    /** the setting's own line: with files missing it also says what the switch beside it costs. null = its usual words */
+    /** the setting's own line. null = its usual words */
     @Volatile var setting: String? = null
     fun settingWords(w: Why, line: String?): String? = when (w.code) {
         Code.NOTED -> null                                                  // the usual words say when
-        Code.MISSING -> "Files missing: ${w.n}. Get missing art: Wi-Fi only, about 2 MB per outfit"
         else -> line
     }
 

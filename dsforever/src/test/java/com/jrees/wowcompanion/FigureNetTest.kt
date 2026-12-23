@@ -235,11 +235,11 @@ class FigureNetTest {
         val src = listOf("../companion/app/src/main/java/com/jrees/wowcompanion", "companion/app/src/main/java/com/jrees/wowcompanion").map { File(it) }.first { it.isDirectory }
         val step = File(src, "FigureStep.kt").readText()
         assertEquals("one place brings files", 1, Regex("""\.bring\(""").findAll(step).count())
-        assertTrue(step.contains("if (Settings.characterArt && r.missing.isNotEmpty() && round < ROUNDS) {"))
+        assertTrue(step.contains("if (r.missing.isNotEmpty() && round < ROUNDS) {"))
         assertTrue("left for memory in the middle: the rest waits, or every start opened the files again", step.contains("if (r.later) return r.why") &&
             step.contains("one(ctx, store, g, j, checkpoint, letGoAsked)?.let { openFailed(it); return }"))
-        assertTrue(step.contains("if (Settings.characterArt) store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx)) else store.due(build)"))
-        assertTrue("the first switch off stops it too", File(src, "FigureNet.kt").readText().contains("wanted = { Settings.characterPicture && Settings.characterArt }"))
+        assertTrue(step.contains("= store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx))"))
+        assertTrue("the switch off stops it", File(src, "FigureNet.kt").readText().contains("wanted = { Settings.characterPicture }"))
         assertEquals("nobody else does", listOf("FigureNet.kt", "FigureStep.kt"), src.listFiles()!!.filter { Regex("""FigureNet\.(of|source)\(|fun bring\(""").containsMatchIn(it.readText()) }.map { it.name }.sorted())
         // the local reads stay local
         val g = File(src, "GameFiles.kt").readText()

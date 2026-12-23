@@ -507,15 +507,15 @@ object Settings {
     const val KEY_CHARACTER_PICTURE = "characterPicture"
     var characterPicture: Boolean
         get() = prefs?.getBoolean(KEY_CHARACTER_PICTURE, false) ?: false
-        set(v) { if (v != characterPicture) { prefs?.edit()?.putBoolean(KEY_CHARACTER_PICTURE, v)?.apply(); changed() } }
+        set(v) {
+            if (v == characterPicture) return
+            prefs?.edit()?.putBoolean(KEY_CHARACTER_PICTURE, v)?.apply { if (v) putLong(KEY_CHARACTER_ART, System.currentTimeMillis().coerceAtLeast(1L)) }?.apply(); changed()
+        }
 
-    /** the missing gear art for it may come from Blizzard's servers ([FigureNet]); off by default (the owner, 2026-12-22: "as a switch").
-     *  Saved as the moment it was switched on (0 = off): what failed before that is tried again */
+    /** when it was last switched on: what lacked files before that is tried again. The gear art that is missing comes from Blizzard's servers
+     *  by itself, on Wi-Fi only ([FigureNet]; the owner, 2026-12-23: "Remove the toggle and do it by default"). Never 0 */
     const val KEY_CHARACTER_ART = "characterArtSince"
-    val characterArtSince: Long get() = prefs?.getLong(KEY_CHARACTER_ART, 0L) ?: 0L
-    var characterArt: Boolean
-        get() = characterArtSince > 0L
-        set(v) { if (v != characterArt) { prefs?.edit()?.putLong(KEY_CHARACTER_ART, if (v) System.currentTimeMillis().coerceAtLeast(1L) else 0L)?.apply(); changed() } }
+    val characterArtSince: Long get() = (prefs?.getLong(KEY_CHARACTER_ART, 0L) ?: 0L).coerceAtLeast(1L)
 
     var indoorBuild: Boolean
         get() = prefs?.getBoolean("indoorBuild", true) ?: true

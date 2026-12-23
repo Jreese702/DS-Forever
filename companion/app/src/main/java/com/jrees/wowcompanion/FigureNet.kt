@@ -16,7 +16,7 @@ import java.util.zip.DataFormatException
 import java.util.zip.Inflater
 
 /**
- * THE GEAR ART THAT IS ONLY ON BLIZZARD'S SERVERS, for the character picture (Settings.characterArt, off by default). One byte range per
+ * THE GEAR ART THAT IS ONLY ON BLIZZARD'S SERVERS, for the character picture (while Settings.characterPicture is on). One byte range per
  * file out of the game's archives, only from the servers the game's own .build.info names, never followed to another one, only on an
  * unmetered network, inside the art run and under its stops. What arrives must hash to its keys or it is thrown away. Kept decoded in the
  * app's own storage by content key, so a game update does not bring the same picture again. The art run's worker only.
@@ -359,6 +359,6 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
 
         @Volatile private var one: FigureNet? = null
         fun of(ctx: Context): FigureNet = one ?: synchronized(this) { one ?: ctx.applicationContext.let { app ->
-            FigureNet(File(app.noBackupFilesDir, "figure-art"), wifi = { wifi(app) }, wanted = { Settings.characterPicture && Settings.characterArt }) }.also { one = it } }
+            FigureNet(File(app.noBackupFilesDir, "figure-art"), wifi = { wifi(app) }, wanted = { Settings.characterPicture }) }.also { one = it } }
     }
 }

@@ -55,8 +55,6 @@ object BottomTiles {
     const val INPUT = "input"
     /** the character's own picture in the Character room (Settings.characterPicture, [FigureStep]) */
     const val FIGURE = "figure"
-    /** its band's second line, while it is On (Settings.characterArt, [FigureNet]) */
-    const val FIGURE_ART = "figureart"
     const val FIGURE_SAYS = "Updates the next time you start the game. Missing art: Wi-Fi only, about 2 MB per outfit"
 
     /** what the tiles read besides the settings: Spells' D-pad state (the DS WoW toolbar; null = an older add-on), the character */
@@ -182,8 +180,7 @@ object BottomTiles {
             Line("in", "Indoors", listOf("−", "+"), -1, value = "${Settings.minimapIndoorYd} yd", stepper = true))
         WORLD -> listOf(Line(WORLD, null, listOf("Show all", "Explored only"), if (Settings.worldMapFog == "all") 0 else 1))
         INPUT -> listOf(Line(INPUT, null, listOf("Quick chat", "Keyboard"), if (Settings.chatDefaultInput == "quick") 0 else 1))
-        FIGURE -> listOfNotNull(onOff(FIGURE, Settings.characterPicture),
-            if (Settings.characterPicture) onOff(FIGURE_ART, Settings.characterArt, "Get missing art") else null)
+        FIGURE -> listOf(onOff(FIGURE, Settings.characterPicture))
         else -> emptyList()
     }
 
@@ -315,7 +312,6 @@ object BottomTiles {
             "out" -> Settings.minimapYd = Settings.stepYd(Settings.minimapYd, if (k == 0) -1 else 1)
             "in" -> Settings.minimapIndoorYd = Settings.stepYd(Settings.minimapIndoorYd, if (k == 0) -1 else 1)
             FIGURE -> Settings.characterPicture = k == 0
-            FIGURE_ART -> Settings.characterArt = k == 0
             WORLD -> Settings.worldMapFog = if (k == 0) "all" else "explored"
             INPUT -> { val v = if (k == 0) "quick" else "keys"; if (Settings.chatDefaultInput != v) Settings.chatDefaultInput = v }
         }

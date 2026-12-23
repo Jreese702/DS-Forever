@@ -339,9 +339,9 @@ object StartupDiag {
         Settings.init(ctx)
         if (!Settings.characterPicture) return listOf("Off")
         val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second.orEmpty()
-        return listOf("On; Get missing art ${if (Settings.characterArt) "on since ${ago(Settings.characterArtSince, now)}, Wi-Fi ${if (FigureNet.wifi(ctx)) "yes" else "no"}" else "off"}; " +
+        return listOf("On; Wi-Fi ${if (FigureNet.wifi(ctx)) "yes" else "no"}; " +
             "drawing library ${if (FigureNative.available) "here" else "MISSING"}", "The room says: ${FigureSays.line ?: "nothing"}") +
-            FigureStore.of(ctx).report(build, Settings.characterArt, Settings.characterArtSince) { ago(it, now) }
+            FigureStore.of(ctx).report(build, Settings.characterArtSince) { ago(it, now) }
     }
 
     private fun interiors(ctx: Context): List<String> = listOf(

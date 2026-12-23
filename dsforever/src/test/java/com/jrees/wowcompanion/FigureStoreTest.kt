@@ -403,24 +403,24 @@ class FigureStoreTest {
     /** the owner saw the emblem and no reason: every state has one */
     @Test fun whyThereIsNoPicture() {
         val s = store(); val need = listOf(FigureNeed(7, FigureKind.TEXTURE), FigureNeed(8, FigureKind.MODEL))
-        fun why(art: Boolean = false, since: Long = 1) = s.why("A", "1", art, since)
+        fun why(since: Long = 1) = s.why("A", "1", since)
         assertEquals(FigureSays.Code.GAME, why().code)
         s.wish("A", a); assertEquals(FigureSays.Code.NOTED, why().code)
         // Play took the turn: said, also after a restart, until another outfit is noted
         now++; s.ran(FigureSays.Code.PLAY, "Play came first"); assertEquals(FigureSays.Code.PLAY, why().code)
-        assertEquals(FigureSays.Code.PLAY, store().why("A", "1", false, 1).code)
+        assertEquals(FigureSays.Code.PLAY, store().why("A", "1", 1).code)
         now++; s.wish("A", b); assertEquals(FigureSays.Code.NOTED, why().code)
         now++; s.wish("A", a)
         s.failed(s.due("1").single(), "2 files", need, again = true)
-        assertEquals(FigureSays.Why(FigureSays.Code.MISSING, 2), why())
-        assertEquals("switched on since: its turn comes", FigureSays.Code.NOTED, why(art = true, since = now + 0).let { now++; s.why("A", "1", true, now) }.code)
+        assertEquals(FigureSays.Why(FigureSays.Code.UNHAD, 2), why())
+        assertEquals("switched on since: its turn comes", FigureSays.Code.NOTED, run { now++; why(now) }.code)
         val on = now; now++
-        s.failed(s.due("1", on).single(), "2 files", need, again = true, wifi = true); assertEquals(FigureSays.Code.WIFI, why(true, on).code)
-        s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "2 files", need, again = true, lost = true); assertEquals(FigureSays.Code.SERVERS, why(true, on).code)
+        s.failed(s.due("1", on).single(), "2 files", need, again = true, wifi = true); assertEquals(FigureSays.Code.WIFI, why(on).code)
+        s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "2 files", need, again = true, lost = true); assertEquals(FigureSays.Code.SERVERS, why(on).code)
         s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "item 9 has no look in the game's tables", emptyList(), again = false)
         assertEquals(FigureSays.Why(FigureSays.Code.CANNOT, piece = "item 9 has no look in the game's tables"), why())
         // nobody is known yet, at the start screen: the outfit noted last speaks
-        assertEquals(FigureSays.Code.CANNOT, s.whyLast("1", false, 1).code); assertEquals(FigureSays.Code.GAME, FigureStore(File(dir, "none")).whyLast("1", false, 1).code)
+        assertEquals(FigureSays.Code.CANNOT, s.whyLast("1", 1).code); assertEquals(FigureSays.Code.GAME, FigureStore(File(dir, "none")).whyLast("1", 1).code)
         s.wish("A", b); s.made(s.due("1").single(), ::picture); assertEquals(FigureSays.Code.FINE, why().code)
     }
 
@@ -431,18 +431,18 @@ class FigureStoreTest {
         assertFalse("20 seconds", ArtHarvest.graceOn(false, true, false, false)); assertFalse("the run ended", ArtHarvest.graceOn(true, false, false, false))
         assertFalse("it gave up", ArtHarvest.graceOn(true, true, true, false)); assertFalse("made", ArtHarvest.graceOn(true, true, false, true))
         val s = store(); s.wish("A", a); val j = s.due("1").single(); assertFalse(s.settled(j.key, now))
-        // it failed before and is tried again (Get missing art came on): that old failure must not end the wait at once
+        // it failed before and is tried again (Wi-Fi came): that old failure must not end the wait at once
         s.failed(j, "2 files", listOf(FigureNeed(7, FigureKind.TEXTURE)), again = true); now += 5; assertFalse(s.settled(j.key, now))
         now++; s.failed(j, "2 files", listOf(FigureNeed(7, FigureKind.TEXTURE)), again = true); assertTrue(s.settled(j.key, now - 1))
         s.made(j, ::picture); assertTrue(s.settled(j.key, now + 9))
     }
 
     @Test fun theReportTellsWhenAndWhyButNotWho() {
-        val s = store(); assertEquals("Last outfit noted: none", s.report("1", false, 1) { "T" }.first())
+        val s = store(); assertEquals("Last outfit noted: none", s.report("1", 1) { "T" }.first())
         s.wish("Sample-Realm", a); s.ran(FigureSays.Code.PLAY, "Play came first")
         s.failed(s.due("1").single(), "2 files", listOf(FigureNeed(7, FigureKind.TABLE)), again = true)
-        val t = s.report("1", false, 1) { "T" }.joinToString("\n")
-        for (x in listOf("2 pieces, 1 looks told", "none (missing)", "try 1: 2 files; 1 files missing: 7 table", "Last run: T: Play came first")) assertTrue("$x in $t", x in t)
+        val t = s.report("1", 1) { "T" }.joinToString("\n")
+        for (x in listOf("2 pieces, 1 looks told", "none (unhad)", "try 1: 2 files; 1 files missing: 7 table", "Last run: T: Play came first")) assertTrue("$x in $t", x in t)
         assertFalse("Sample" in t || "Realm" in t)
     }
 }
