@@ -39,7 +39,7 @@ package com.jrees.wowcompanion
  *                                 chatStyleSet2, cursorSoftSet (one-time moves, probes, calibrations: a reset would run them again)
  *
  * APP PREFERENCES (SharedPreferences files)
- *  settings     SETTINGS lighterMode, lowMemGraphics, vramCap (#56), pageOut, homeMapFull, homeMapTerrain, indoorBuild, swapScreens, splitScreen,
+ *  settings     SETTINGS lighterMode, lowMemGraphics, vramCap (#56), pageOut, homeMapFull, homeMapTerrain, indoorBuild, swapScreens, splitScreen, characterPicture,
  *                        voiceTyping,
  *                        voiceLanguage (#477), minimapYd, minimapIndoorYd, worldMapFog, avoidDanger, chatDefaultInput, theme,
  *                        graphicsDriver (an opt-in test driver: back to Recommended), renderSize (back to the default 720p)
@@ -182,6 +182,7 @@ object ResetPlan {
         exact("settings", Kind.SETTINGS, "lighterMode", "lowMemGraphics", "vramCap", "pageOut", "homeMapFull", "homeMapTerrain", "indoorBuild", "swapScreens",
             // issue 717: Split screen back to Off (the floating panel)
             SplitScreen.PREF,
+            Settings.KEY_CHARACTER_PICTURE,
             "voiceTyping", "voiceLanguage", "minimapYd", "minimapIndoorYd", "worldMapFog", "avoidDanger", "chatDefaultInput", "theme",
             // 2026-11-23: an opt-in test graphics driver goes back to Recommended with the other settings
             GraphicsDriver.KEY,

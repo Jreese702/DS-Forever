@@ -3264,6 +3264,9 @@
 "%s is %s's hold spell.": "%s es el hechizo al mantener de %s.",
 "%s is %s's double tap spell.": "%s es el hechizo de doble toque de %s.",
 "%s is %s's combat spell.": "%s es el hechizo de combate de %s.",
-"%s is this button's combat spell.": "%s es el hechizo de combate de este botón."
+"%s is this button's combat spell.": "%s es el hechizo de combate de este botón.",
+"Character picture": "Imagen del personaje",
+"Updates after you close the game": "Se actualiza al cerrar el juego",
+"Choose your look": "Elige tu aspecto"
 }
 }

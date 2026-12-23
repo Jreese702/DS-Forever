@@ -108,6 +108,27 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
 
     init { context.atHostEnd(CharacterBars.listen { if (model.tab == CharTab.CHARACTER) invalidate() }) }
 
+    /** the character's own picture in the emblem's place; null = the setting is off (the default): nothing is noted, read or kept */
+    private var figure: FigurePane? = null
+    private var figureEnded = false
+    private val figureUi = android.os.Handler(android.os.Looper.getMainLooper())
+    /** the face picker's door, handed to [figure] */
+    var onChooseLook: (() -> Unit)? = null
+        set(v) { field = v; figure?.onChooseLook = v }
+    init { figureCheck(); context.atHostEnd(Settings.onChange { figureUi.post { figureCheck() } }); context.atHostEnd { figureEnded = true; figure?.end(); figure = null } }
+    private fun figureCheck() {
+        if (Settings.characterPicture == (figure != null) || figureEnded) return
+        figure?.end()
+        figure = if (Settings.characterPicture) FigurePane(context, FigureStore.of(context)) { invalidate() }.also { it.onChooseLook = onChooseLook } else null
+        figureNote(); invalidate()
+    }
+    private fun figureNote() { figure?.note(GameUi.character, model.who, equipped, model.combat) }
+    /** the doll's middle with no piece chosen */
+    private fun emblem(c: Canvas, r: RectF) {
+        val own = { UiKit.emblem(c, r, model.who?.clsFile ?: "") }
+        if (figure?.draw(c, r, own) { box, act -> hit(box, "look", act = act) } != true) own()
+    }
+
     /** the room holds the controller, as the last CURRENT document said (a document replayed from the log's backlog at app start
      *  tells who held it THEN, and must not leave a stale "held" behind: a later room change would tap `close` for nothing) */
     var held = false; private set
@@ -215,6 +236,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     /** a `character` document; true when something changed. [current] = not replayed from the backlog */
     fun update(msg: JSONObject, current: Boolean = true): Boolean {
         val changed = model.update(msg)
+        if (current) figureNote()
         if ("win" in changed && current) {
             val was = active
             held = model.controller
@@ -399,7 +421,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         bags.optJSONObject("pad")?.let { bagsPad = it }
         // char-more2: the game window that changes what a bag cell's tap does (vendor / bank / mail / trade / auction: the Bags room's ctx)
         bagsCtx = bags.optString("ctx").takeIf { it.isNotEmpty() && it[0].code > 3 }
-        bags.optJSONObject("equipped")?.let { equipped = it; if (model.tab == CharTab.CHARACTER) invalidate(); watchTick() }
+        bags.optJSONObject("equipped")?.let { equipped = it; if (model.tab == CharTab.CHARACTER) invalidate(); watchTick(); figureNote() }
     }
 
     /** bags-gear1 (D4a): the game's full tooltip a Bags visit kept for bag piece (bag, slot), or null (BagsView.keptTip, the host's) */
@@ -1157,8 +1179,8 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         val layout = Doll.layout(lx, rx, top, s, pitch, top + 7f * pitch, r.centerX(), 18f,
             ammo = eq?.optBoolean("ammoNeeded") == true, ranged = eq?.let { !it.has("rangedShown") || it.optBoolean("rangedShown") } ?: true)
         val slot = chosenSlot
-        if (slot == null || slot !in layout.boxes) { chosenSlot = null; UiKit.emblem(c, middle, model.who?.clsFile ?: "") }
-        else if (railFor != null) UiKit.emblem(c, middle, model.who?.clsFile ?: "")      // bags-gear1 (C3): the card is the right pane's
+        if (slot == null || slot !in layout.boxes) { chosenSlot = null; emblem(c, middle) }
+        else if (railFor != null) emblem(c, middle)      // bags-gear1 (C3): the card is the right pane's
         else {
             card(c, middle, slot)
             // bags-gear1: the card's X = the slide-out (Swap; Equip on an empty slot), the same as X on the slot; Y = Enchant (the kits at

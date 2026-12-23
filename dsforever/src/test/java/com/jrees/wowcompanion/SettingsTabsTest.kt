@@ -54,7 +54,7 @@ class SettingsTabsTest {
         assertEquals(listOf("Look", "Account", "Help", "Reset", "Support"), SettingsTabs.groups(T.GENERAL).map { it.heading })
         // GitHub #43 cb3 (the user: "the tap to cast bar should get its own bottom screen section")
         // party sizing (the user's pick 2026-11-23: "Settings + Edit Home"): Party, the party list's tile, under Home
-        assertEquals(listOf("Home", "Party list", "Tap-to-cast bar", "Map", "Chat"), SettingsTabs.groups(T.BOTTOM).map { it.heading })
+        assertEquals(listOf("Home", "Party list", "Tap-to-cast bar", "Map", "Chat", "Character"), SettingsTabs.groups(T.BOTTOM).map { it.heading })
         // the layout editor (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI
         // menu"; the design's pick): a first group "Layout" on Top screen
         assertEquals(listOf("Layout", "Your HUD", "Target", "Party", "Navigation", "Game windows"), SettingsTabs.groups(T.TOP).map { it.heading })
@@ -88,6 +88,7 @@ class SettingsTabsTest {
             G.CAST_BAR to listOf("Tap-to-cast bar", "Show in combat", "More bars"),     // cb14 (D5b): the row renamed; More bars (issue 653, 2026-12-15)
             G.MAP to listOf("Minimap zoom outdoors", "Minimap zoom indoors", "World map"),
             G.CHAT to listOf("Message input"),
+            G.CHARACTER to listOf("Character picture"),
             // the layout editor's row; HUD height and HUD scale moved into its page (the width stays a row)
             G.LAYOUT to listOf("Edit layout"),
             G.HUD to listOf("Resource bar", "Pet bar", "HUD width"),
@@ -119,7 +120,7 @@ class SettingsTabsTest {
                 "Sleep", "Rested area", "Elsewhere"))
         for (g in G.values()) assertEquals(g.heading, want[g], B.values().filter { it.group == g }.flatMap { it.rows })
         // and each group's tab
-        val tabOf = mapOf(T.GENERAL to listOf(G.LOOK, G.ACCOUNT, G.GRAPHICS, G.HELP, G.RESET, G.SUPPORT), T.BOTTOM to listOf(G.HOME, G.PARTY_LIST, G.CAST_BAR, G.MAP, G.CHAT),
+        val tabOf = mapOf(T.GENERAL to listOf(G.LOOK, G.ACCOUNT, G.GRAPHICS, G.HELP, G.RESET, G.SUPPORT), T.BOTTOM to listOf(G.HOME, G.PARTY_LIST, G.CAST_BAR, G.MAP, G.CHAT, G.CHARACTER),
             T.TOP to listOf(G.LAYOUT, G.HUD, G.TARGET, G.PARTY, G.NAVIGATION, G.WINDOWS), T.CONTROLLER to listOf(G.BUTTONS, G.WHEELS, G.SMART_Y, G.COMBAT),
             T.ADDONS to listOf(G.IMPORT, G.CARDS, G.VOICE, G.IMPORTED), T.PERFORMANCE to listOf(G.FRAMES))
         for ((t, gs) in tabOf) assertEquals(t.label, gs, G.values().filter { it.tab == t })
@@ -217,7 +218,9 @@ class SettingsTabsTest {
             // More bars (issue 653, the user 2026-12-15): Bottom screen > Tap-to-cast bar, after Show in combat
             listOf("More bars") +
             // issue 715's follow-up (12-18): General > Graphics, Shader cache's Clear (inside the launcher)
-            listOf("Shader cache")
+            listOf("Shader cache") +
+            // the owner, 2026-12-22 ("Yes, build it"): Bottom screen > Character
+            listOf("Character picture")
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")

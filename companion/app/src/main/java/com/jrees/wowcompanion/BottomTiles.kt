@@ -53,6 +53,8 @@ object BottomTiles {
     const val ZOOM = "zoom"
     const val WORLD = "worldmap"
     const val INPUT = "input"
+    /** the character's own picture in the Character room (Settings.characterPicture, [FigureStep]) */
+    const val FIGURE = "figure"
 
     /** what the tiles read besides the settings: Spells' D-pad state (the DS WoW toolbar; null = an older add-on), the character */
     data class Env(val dpad: PadMapModel.Dpad?, val who: String?)
@@ -66,6 +68,7 @@ object BottomTiles {
     // experiment's tiles went - Edit Home's "+" adds the damage meter and the Buffs module, the trash takes them
     val HOME_TILES = listOf(LAYOUT, REST, SWING, CLOCK, TOOLBAR, TALK, RANK, XP, HOME_RESET)
     val MAP_TILES = listOf(ZOOM, WORLD, INPUT)
+    val CHARACTER_TILES = listOf(FIGURE)
     val PARTY_TILES = emptyList<String>()
 
     /** the group's fixed tile list. Until the core lands the Bottom screen's two groups (Home, Map & chat) the old four are mapped: Home
@@ -74,6 +77,7 @@ object BottomTiles {
         "HOME" -> HOME_TILES
         "PARTY_LIST" -> PARTY_TILES
         "MAP", "MAP_CHAT" -> MAP_TILES
+        "CHARACTER" -> CHARACTER_TILES
         else -> emptyList()
     }
 
@@ -82,7 +86,7 @@ object BottomTiles {
     fun heading(g: SettingsTabs.Group): String = if (g.tab == SettingsTabs.Tab.BOTTOM && g.name == "MAP") "Map & chat" else g.heading
 
     /** every tile, both groups */
-    val ALL: List<String> get() = HOME_TILES + PARTY_TILES + MAP_TILES
+    val ALL: List<String> get() = HOME_TILES + PARTY_TILES + MAP_TILES + CHARACTER_TILES
     /** the tiles that left Settings with the edit tabs (their lines and pictures kept for the Home edit's own words) */
     val TAB_TILES = listOf(COMBAT, QUEST, CASTBAR, PARTY)
 
@@ -98,7 +102,8 @@ object BottomTiles {
     /** a tile's name (display words, Tr.t'd by the drawer) */
     val NAMES: Map<String, String> = mapOf(LAYOUT to "Edit Home", HOME_RESET to "Reset Home", REST to "Rest controller", COMBAT to "In fights", SWING to "Swing timer",
         QUEST to "Focused quest", CLOCK to "Clock band", TOOLBAR to "DS WoW toolbar", TALK to "Hold to talk", CASTBAR to "Tap-to-cast bar",
-        RANK to "Spell rank badges", XP to "XP bar", PARTY to "Party list", ZOOM to "Minimap zoom", WORLD to "World map", INPUT to "Message input")
+        RANK to "Spell rank badges", XP to "XP bar", PARTY to "Party list", ZOOM to "Minimap zoom", WORLD to "World map", INPUT to "Message input",
+        FIGURE to "Character picture")
 
     /** the clock band's lines: key, label, its icons.pak icon */
     val CLOCK_LINES = listOf(Triple("hearth", "Hearthstone", ItemCd.HEARTH_ICON), Triple("teleport", "Class teleport", 136010),
@@ -174,6 +179,7 @@ object BottomTiles {
             Line("in", "Indoors", listOf("−", "+"), -1, value = "${Settings.minimapIndoorYd} yd", stepper = true))
         WORLD -> listOf(Line(WORLD, null, listOf("Show all", "Explored only"), if (Settings.worldMapFog == "all") 0 else 1))
         INPUT -> listOf(Line(INPUT, null, listOf("Quick chat", "Keyboard"), if (Settings.chatDefaultInput == "quick") 0 else 1))
+        FIGURE -> listOf(onOff(FIGURE, Settings.characterPicture))
         else -> emptyList()
     }
 
@@ -181,6 +187,7 @@ object BottomTiles {
     fun status(id: String, env: Env): String? = when {
         id == TOOLBAR && env.dpad?.colOn == null -> "Needs the newer Spells add-on"
         id == TALK && env.who == null -> "Waiting for the game"
+        id == FIGURE && Settings.characterPicture -> FigurePane.UPDATES
         id == COMBAT -> TopCombatBar.status(HomeSettings.layout, env.dpad?.ct,
             env.dpad?.let { CharKey.of(it.name, it.realm) != null } == true)     // the 1514 merge: no key = PadMap m181 sends no `ct` (not an older add-on)
         else -> null
@@ -202,12 +209,13 @@ object BottomTiles {
         ZOOM -> "${Settings.minimapYd} · ${Settings.minimapIndoorYd} yd"
         WORLD -> if (Settings.worldMapFog == "all") "Show all" else "Explored only"
         INPUT -> if (Settings.chatDefaultInput == "quick") "Quick chat" else "Keyboard"
+        FIGURE -> if (Settings.characterPicture) "On" else "Off"
         else -> ""
     }
 
     /** the 36 px badge: Top's eye for the On / Off tiles, none for the others (their value word says it) */
     fun badge(id: String, env: Env): GameUiTiles.Badge? = when (id) {
-        SWING, TOOLBAR, TALK, RANK -> if (value(id, env) == "On") GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
+        SWING, TOOLBAR, TALK, RANK, FIGURE -> if (value(id, env) == "On") GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
         XP -> if (HomeSettings.layout.xpBar) GameUiTiles.Badge.ON else GameUiTiles.Badge.OFF
         else -> null
     }
@@ -216,6 +224,7 @@ object BottomTiles {
     fun dimmed(id: String, env: Env): Boolean = when (id) {
         SWING -> !HomeSettings.swingTimer
         RANK -> !HomeSettings.rankBadges
+        FIGURE -> !Settings.characterPicture
         XP -> !HomeSettings.layout.xpBar
         TOOLBAR -> env.dpad?.want != true || env.dpad.colOn == null
         TALK -> !HomeSettings.holdTalk(env.who)
@@ -301,6 +310,7 @@ object BottomTiles {
             HomeEditModel.K_MORE_BARS -> if (CastStripModel.Live.bar?.xl == true) HomeSettings.moreBars = k
             "out" -> Settings.minimapYd = Settings.stepYd(Settings.minimapYd, if (k == 0) -1 else 1)
             "in" -> Settings.minimapIndoorYd = Settings.stepYd(Settings.minimapIndoorYd, if (k == 0) -1 else 1)
+            FIGURE -> Settings.characterPicture = k == 0
             WORLD -> Settings.worldMapFog = if (k == 0) "all" else "explored"
             INPUT -> { val v = if (k == 0) "quick" else "keys"; if (Settings.chatDefaultInput != v) Settings.chatDefaultInput = v }
         }

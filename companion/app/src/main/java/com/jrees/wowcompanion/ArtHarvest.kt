@@ -628,7 +628,7 @@ object ArtHarvest {
     @Volatile var parkedForGame = false
         private set
     /** an art run that is really working now (not parked for the game) */
-    fun workingNow(): Boolean = (state is State.Running && !parkedForGame) || asksOn
+    fun workingNow(): Boolean = (state is State.Running && !parkedForGame) || asksOn || figureOn
 
     /** the background art not finished yet (the notice before Play on the 8 / 12 GB models) */
     fun backgroundLeft(ctx: Context): Boolean =
@@ -774,7 +774,9 @@ object ArtHarvest {
         val later = all.filter { !it.detached }.sortedBy { it.beforePlay }
         val detached = all.filter { it.detached }
         if (first.isEmpty() && later.isEmpty()) {
-            set(State.Ready); onBeforePlayDone(true); startDetached(ctx, detached); return
+            set(State.Ready); onBeforePlayDone(true)
+            try { figuresAlone(ctx) } finally { startDetached(ctx, detached) }
+            return
         }
         // 2026-11-11 (issue #108 cluster): a run that would open the game files while the game is up or launching (a required icon asked
         // for in game, the worker's next pass) waits outside them for the game to close; the art before Play never meets this (Play waits)
@@ -815,9 +817,38 @@ object ArtHarvest {
             startDetached(ctx, detached)
             bgPhase = true
             try {
+                figures(ctx, g)
                 if (later.isNotEmpty() && runAll(ctx, g, later, beforePlay = false)) set(State.Ready)
             } finally { bgPhase = false }
         }
+    }
+
+    /** the character pictures are being made (or their files opened) */
+    @Volatile private var figureOn = false
+    /** the character pictures wished ([FigureStep]), with the game files this run has open. Not a [Step]: it is due by what the player wears, not
+     *  by the build. Its failures are its own; only the run's stops leave it */
+    private fun figures(ctx: Context, g: GameFiles) {
+        if (!FigureStep.due(ctx)) return
+        figureOn = true; currentStep = FigureStep.ID
+        // left by a stop, the step's name stays for the pause's log line, as a step's does
+        try { FigureStep.run(ctx, g, { checkpoint() }, { letGoAsked() }) } catch (e: InterruptedException) { throw e } catch (e: Throwable) { Log.w(TAG, "figures", e) }
+        finally { figureOn = false }
+        currentStep = null
+    }
+    /** all other art is there (the usual case): the game files open for the pictures alone, only with the game closed and memory to spare,
+     *  which comes back over some seconds after the game went. Never a download, never a failure of the art */
+    private fun figuresAlone(ctx: Context) {
+        if (!FigureStep.due(ctx)) return
+        bgPhase = true; figureOn = true
+        try {
+            checkStop()
+            for (i in 0 until 30) { if (FigureStep.enough()) break; Thread.sleep(1_000); checkStop() }
+            if (!FigureStep.enough()) { Log.i(TAG, "harvest: no character picture now, low memory"); return }
+            val game = GameFiles.openLocal(ctx) ?: run { FigureStep.openFailed(GameFiles.lastWhy ?: "the game files could not be opened"); return }
+            openedFiles = true
+            game.use { checkStop(); figures(ctx, it) }
+        } catch (e: InterruptedException) { throw e } catch (e: Throwable) { FigureStep.openFailed(e.toString().take(160))
+        } finally { figureOn = false; bgPhase = false }
     }
 
     /** detached steps start only after the required ones are all done; their own failures stay theirs */

@@ -133,17 +133,19 @@ class BottomTilesRoomTest {
         // party sizing (2026-11-23): Party, the party list's tile, between Home and Map & chat
         // (edit tabs, 2026-11-24: In fights, Focused quest, Tap-to-cast bar and the Party list left Settings - each Edit Home tab's own
         // now - so the Party list group has no tile and shows no more)
-        assertEquals(setOf(SettingsTabs.Group.HOME, SettingsTabs.Group.MAP), r.open)
+        assertEquals(setOf(SettingsTabs.Group.HOME, SettingsTabs.Group.MAP, SettingsTabs.Group.CHARACTER), r.open)
         val home = r.groupBoxes.single { it.group == SettingsTabs.Group.HOME }
         val map = r.groupBoxes.single { it.group == SettingsTabs.Group.MAP }
         assertEquals(BottomTiles.HOME_TILES, (home.parts.single() as BottomTilesView).tileIds())
         assertEquals(BottomTiles.MAP_TILES, (map.parts.single() as BottomTilesView).tileIds())
+        val character = r.groupBoxes.single { it.group == SettingsTabs.Group.CHARACTER }
+        assertEquals(BottomTiles.CHARACTER_TILES, (character.parts.single() as BottomTilesView).tileIds())
         for (g in listOf(SettingsTabs.Group.CAST_BAR, SettingsTabs.Group.CHAT, SettingsTabs.Group.PARTY_LIST))
             assertEquals("$g not shown", View.GONE, r.groupBoxes.single { it.group == g }.box.visibility)
         // five columns of Top's 232 x 184 tiles on the 1240 px page
         val b = tileBoxes(r)
         // (HOME MODULES: the damage meter's and the Hunter pet buffs tiles went - Edit Home's "+" and trash place those modules)
-        assertEquals(12, b.size)                                             // Home's 9 (Edit Home first, Reset Home last), Map & chat's 3 (Edit Home first, Reset Home last), Map & chat's 3
+        assertEquals(13, b.size)                                             // Home's 9 (Edit Home first, Reset Home last), Map & chat's 3 (Edit Home first, Reset Home last), Map & chat's 3
         for (t in b.values) { assertEquals(GameUiTiles.TILE_W, t.width(), 0.5f); assertEquals(GameUiTiles.TILE_H, t.height(), 0.01f) }
         assertEquals(16f, b.getValue(BottomTiles.LAYOUT).left, 0.5f)
         assertEquals(W - 16f, b.getValue(BottomTiles.TOOLBAR).right, 0.5f)

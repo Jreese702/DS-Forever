@@ -260,7 +260,10 @@ class GameFiles private constructor(private val handle: Long, val root: File, va
             (ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
         }.getOrDefault(false)
 
-        private fun openOnce(ctx: Context): GameFiles? {
+        /** the character picture's own open: only what is on this device. No table is fetched, nothing is healed or judged; null = not today */
+        fun openLocal(ctx: Context): GameFiles? = synchronized(accessLock) { openOnce(ctx, fetching = false) }
+
+        private fun openOnce(ctx: Context, fetching: Boolean = true): GameFiles? {
             tables = onTables?.let { emit -> TablesProgress.Counter(metered(ctx), emit) }
             lastOpenErr = 0
             if (!CascNative.available) { lastWhy = "this build has no file reader"; return null }
@@ -273,7 +276,7 @@ class GameFiles private constructor(private val handle: Long, val root: File, va
             // h2's stage probe (2026-10-09): after the launcher's update the build's DOWNLOAD / INSTALL / VFS tables are only on the CDN,
             // and CascLib's own sockets cannot fetch them on Android. So: CascLib names the file it needs, the phone's HTTPS fetches it
             // into the cache, and the open runs again (a handful of files, once per game build)
-            if (File(root, DataStaleness.STREAMED).exists()) fetchVfs(root, cache, key)
+            if (fetching && File(root, DataStaleness.STREAMED).exists()) fetchVfs(root, cache, key)
             var h = 0L
             var downloadFailure: String? = null
             for (attempt in 0 until MAX_FETCHES) {
@@ -281,6 +284,7 @@ class GameFiles private constructor(private val handle: Long, val root: File, va
                 h = CascNative.open(root.path, product, localeMask(root))
                 if (h != 0L) break
                 val need = CascNative.takeNeed() ?: break
+                if (!fetching) { downloadFailure = "a game table is not on this device (${File(need).name})"; break }
                 if (!fetch(root, cache, File(need))) {
                     downloadFailure = "a game table could not be downloaded (${File(need).name}: ${lastFetchWhy ?: "no answer"})"
                     break

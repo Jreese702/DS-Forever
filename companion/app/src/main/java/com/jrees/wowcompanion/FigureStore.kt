@@ -1,0 +1,242 @@
+package com.jrees.wowcompanion
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+/** what a character wears, as the picture needs it: [sex] 0 man, 1 woman; [worn] slot -> item and the look the game shows for it (null = the
+ *  item's own look). A hidden helm or cloak is not in [worn]. */
+data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map<Int, Pair<Int, Int?>>) {
+    fun look(choices: List<Int>) = FigureRules.Look(race, sex, cls, worn.mapValues { FigureRules.Worn(it.value.first, it.value.second) }, choices = choices)
+
+    internal fun json(): JSONObject = JSONObject().put("race", race).put("sex", sex).put("cls", cls).put("worn", JSONArray().also { a ->
+        worn.toSortedMap().forEach { (s, w) -> a.put(JSONArray().put(s).put(w.first).put(w.second ?: 0)) } })
+
+    companion object {
+        /** the slots a figure shows */
+        val SLOTS = setOf(1, 3, 4, 5, 6, 7, 8, 9, 10, 15, 16, 17, 18, 19)
+        private val CLASSES = mapOf("WARRIOR" to 1, "PALADIN" to 2, "HUNTER" to 3, "ROGUE" to 4, "PRIEST" to 5, "SHAMAN" to 7, "MAGE" to 8,
+            "WARLOCK" to 9, "DRUID" to 11)
+
+        /** from the add-on's two documents; null = they do not say enough (an older add-on, the first moments of a login) */
+        fun of(who: CharWho?, equipped: JSONObject?): FigureOutfit? {
+            val sex = FigureRules.sexOf(who?.sex ?: return null) ?: return null
+            val race = who.raceId ?: return null
+            val cls = CLASSES[who.clsFile] ?: return null
+            val slots = equipped?.optJSONArray("slots") ?: return null
+            val looks = wornLooks(equipped)
+            val worn = HashMap<Int, Pair<Int, Int?>>()
+            for (i in 0 until slots.length()) {
+                val o = slots.optJSONObject(i) ?: continue
+                val s = o.optInt("slot"); val item = o.optInt("id")
+                if (s !in SLOTS || item <= 0 || s == FigureRules.HEAD && who.helm == false || s == FigureRules.BACK && who.cloak == false) continue
+                worn[s] = item to looks[s]
+            }
+            return FigureOutfit(race, sex, cls, worn)
+        }
+
+        internal fun of(o: JSONObject): FigureOutfit {
+            val a = o.getJSONArray("worn")
+            return FigureOutfit(o.getInt("race"), o.getInt("sex"), o.getInt("cls"), (0 until a.length()).associate { i ->
+                a.getJSONArray(i).let { it.getInt(0) to (it.getInt(1) to it.getInt(2).takeIf { l -> l > 0 }) } })
+        }
+    }
+}
+
+/**
+ * WHEN AN OUTFIT IS THE ONE TO DRAW. The add-on asks for the looks out of a fight only and up to three times, 5 s apart, so an outfit with
+ * a silent slot waits [ASKING_MS] out of a fight before that slot's item look is taken: a piece put on in a fight is never mixed in with
+ * the wrong look. One with every look answered only waits for the player to stop changing gear.
+ */
+class FigureWish {
+    private var who: String? = null
+    private var outfit: FigureOutfit? = null
+    private var since = 0L
+
+    /** [who]'s outfit now; the one to save, or null = not yet (ask again in [waitMs]) or nothing new */
+    fun step(who: String?, now: FigureOutfit?, fight: Boolean, at: Long): FigureOutfit? {
+        if (who != this.who || now != outfit || fight) { this.who = who; outfit = now; since = at }
+        return if (who == null || now == null || fight || at - since < need(now)) null else now
+    }
+    /** how long until [step] may say yes; null = not without another document */
+    fun waitMs(at: Long, fight: Boolean): Long? = outfit?.takeIf { who != null && !fight }?.let { (need(it) - (at - since)).coerceAtLeast(0L) }
+
+    private fun need(o: FigureOutfit) = if (o.worn.values.all { it.second != null }) SETTLE_MS else ASKING_MS
+
+    companion object { const val SETTLE_MS = 3_000L; const val ASKING_MS = 20_000L }
+}
+
+/**
+ * THE CHARACTER PICTURES THIS DEVICE KEEPS: the pictures (WebP, clear ground), the last outfit seen per character (the wish), the face
+ * choices per character, and what could not be drawn. All in the app's private storage; characters only as a hash, never a name. Nothing
+ * here touches the game's files. Any thread; the file is small and read once.
+ */
+class FigureStore(private val dir: File, private val clock: () -> Long = { System.currentTimeMillis() }) {
+    /** a picture to make */
+    class Job(val who: String, val key: String, val outfit: FigureOutfit, val choices: List<Int>)
+    /** what the room shows: [file] null = the class emblem; [old] = it shows the outfit before (new gear waits for the game to close);
+     *  [unchosen] = the face is still the default one */
+    data class View(val file: File?, val key: String?, val old: Boolean, val unchosen: Boolean)
+
+    private val f = File(dir, "state.json")
+    private val s: JSONObject by lazy { runCatching { JSONObject(f.readText()) }.getOrElse { JSONObject() } }
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+    /** told (on the changing thread) when a picture, a wish or a face changed */
+    fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }
+    private fun tell() = listeners.forEach { runCatching { it() } }
+
+    private fun part(n: String): JSONObject = s.optJSONObject(n) ?: JSONObject().also { s.put(n, it) }
+    private fun save() {
+        dir.mkdirs()
+        val t = File(f.path + ".part"); t.writeText(s.toString())
+        if (!t.renameTo(f)) { f.delete(); t.renameTo(f) }
+    }
+    private fun ints(a: JSONArray?): List<Int> = if (a == null) emptyList() else List(a.length()) { a.getInt(it) }
+    /** the newest [n] entries of [name] stay (their "at") */
+    private fun keep(name: String, n: Int) {
+        val p = part(name)
+        p.keys().asSequence().toList().sortedByDescending { p.getJSONObject(it).optLong("at") }.drop(n).forEach { p.remove(it) }
+    }
+
+    // ---- the wish
+
+    /** [who]'s outfit to draw once the game is closed; written only when it changed */
+    fun wish(who: String, o: FigureOutfit) {
+        synchronized(this) {
+            if (wish(who) == o) return
+            part("wish").put(hash(who), JSONObject().put("at", clock()).put("o", o.json()))
+            keep("wish", WISHES); save()
+        }
+        tell()
+    }
+    @Synchronized fun wish(who: String): FigureOutfit? = wishOf(hash(who))
+    private fun wishOf(h: String): FigureOutfit? = part("wish").optJSONObject(h)?.let { runCatching { FigureOutfit.of(it.getJSONObject("o")) }.getOrNull() }
+
+    // ---- the face (the picker's side)
+
+    /** what the player may choose, in the game's order; empty = not known yet (it is read with the first picture tried for this race) */
+    @Synchronized fun options(race: Int, sex: Int, cls: Int): List<FigureRules.Option> = part("options").optJSONObject("$race.$sex.$cls")?.optJSONArray("l")
+        ?.let { a -> List(a.length()) { i -> a.getJSONArray(i).let { o -> FigureRules.Option(o.getInt(0), ints(o.getJSONArray(2)), o.getInt(1)) } } }.orEmpty()
+    @Synchronized fun options(o: FigureOutfit, list: List<FigureRules.Option>) {
+        val l = JSONArray().also { a -> list.forEach { a.put(JSONArray().put(it.id).put(it.default).put(JSONArray(it.choices))) } }
+        val k = "${o.race}.${o.sex}.${o.cls}"
+        if (part("options").optJSONObject(k)?.optJSONArray("l")?.toString() == l.toString()) return
+        part("options").put(k, JSONObject().put("at", clock()).put("l", l)); keep("options", WISHES); save()
+    }
+    /** the choices [who]'s player made (one per [options] entry); empty = never chosen, the first allowed ones are drawn */
+    @Synchronized fun choices(who: String): List<Int> = faceOf(hash(who))
+    private fun faceOf(h: String) = ints(part("face").optJSONObject(h)?.optJSONArray("c"))
+    fun choose(who: String, choices: List<Int>) {
+        synchronized(this) {
+            if (choices(who) == choices) return
+            part("face").put(hash(who), JSONObject().put("at", clock()).put("c", JSONArray(choices))); keep("face", 100); save()
+        }
+        tell()
+    }
+
+    // ---- the pictures
+
+    fun file(key: String) = File(dir, "$key.webp")
+
+    /** what the room shows for [who] in game build [build] */
+    @Synchronized fun view(who: String, build: String): View {
+        val h = hash(who); val face = faceOf(h)
+        val none = View(null, null, false, face.isEmpty())
+        val o = wishOf(h) ?: return none
+        val k = key(build, o, face)
+        val last = part("shown").optJSONObject(h)?.takeIf { it.optInt("race") == o.race && it.optInt("sex") == o.sex }?.optString("key")
+        if (file(k).isFile) {
+            if (last != k) { shown(h, k, o); save(); file(k).setLastModified(clock()) }
+            return none.copy(file = file(k), key = k)
+        }
+        // an outfit that was tried and lacks a file or cannot be drawn: the emblem, never the old gear for good
+        if (last == null || part("failed").has(k) || part("trying").optInt(k) >= CRASHES || !file(last).isFile) return none
+        return none.copy(file = file(last), key = last, old = true)
+    }
+    private fun shown(h: String, k: String, o: FigureOutfit) {
+        part("shown").put(h, JSONObject().put("at", clock()).put("key", k).put("race", o.race).put("sex", o.sex)); keep("shown", WISHES)
+    }
+
+    /** the pictures to make now, the last seen character first */
+    @Synchronized fun due(build: String): List<Job> = wishes(build).filter { !file(it.key).isFile && mayTry(it.key) }.take(PER_RUN)
+
+    private fun wishes(build: String): List<Job> {
+        val p = part("wish")
+        return p.keys().asSequence().toList().sortedByDescending { p.getJSONObject(it).optLong("at") }.mapNotNull { h ->
+            wishOf(h)?.let { o -> faceOf(h).let { Job(h, key(build, o, it), o, it) } } }
+    }
+
+    private fun mayTry(k: String): Boolean {
+        if (part("trying").optInt(k) >= CRASHES) return false                       // it took the app down each time
+        val e = part("failed").optJSONObject(k) ?: return true
+        // the game brings the art of worn gear itself while it runs, so a missing file is worth another look, but not at every close
+        val wait = RETRY_MS.getOrNull(e.optInt("n") - 1) ?: return false
+        return e.optBoolean("again") && (clock() - e.optLong("at")).let { it < 0 || it >= wait }
+    }
+
+    /** a picture is being made: a crash of the drawing leaves the mark behind; [end] takes it away */
+    @Synchronized fun begin(key: String) { part("trying").let { it.put(key, it.optInt(key) + 1) }; save() }
+    @Synchronized fun end(key: String) { part("trying").remove(key); save() }
+
+    fun made(job: Job, write: (File) -> Unit) {
+        dir.mkdirs()
+        val t = File(dir, "${job.key}.part")
+        write(t)
+        synchronized(this) {
+            if (!t.renameTo(file(job.key))) { file(job.key).delete(); check(t.renameTo(file(job.key))) { "the picture could not be saved" } }
+            file(job.key).setLastModified(clock())
+            shown(job.who, job.key, job.outfit)
+            part("failed").remove(job.key); save()
+            dir.listFiles { x -> x.name.endsWith(".webp") }?.sortedByDescending { it.lastModified() }?.drop(PICTURES)?.forEach { it.delete() }
+        }
+        tell()
+    }
+
+    /** remembered, so it is not tried at every close: [again] = it may work another day ([missing] files, no answer), else never for this key */
+    fun failed(job: Job, why: String, missing: List<FigureNeed>, again: Boolean) {
+        synchronized(this) {
+            val p = part("failed")
+            p.put(job.key, JSONObject().put("at", clock()).put("n", (p.optJSONObject(job.key)?.optInt("n") ?: 0) + 1).put("why", why).put("again", again)
+                .put("miss", JSONArray().also { a -> missing.forEach { a.put(JSONArray().put(it.file).put(it.kind.name)) } }))
+            keep("failed", 40); save()
+        }
+        tell()
+    }
+
+    // ---- the files to bring (the download step's side)
+
+    /** the game files the wished outfits lack, the last seen character's first. Models come before what they name: after a round, ask again */
+    @Synchronized fun missing(build: String): List<FigureNeed> = wishes(build).filter { !file(it.key).isFile }.flatMap { j ->
+        val a = part("failed").optJSONObject(j.key)?.optJSONArray("miss") ?: return@flatMap emptyList()
+        List(a.length()) { i -> a.getJSONArray(i).let { FigureNeed(it.getInt(0), FigureKind.valueOf(it.getString(1))) } } }.distinct()
+
+    /** new files are on the device: every outfit that lacked some is tried again at the next run */
+    @Synchronized fun arrived() {
+        val p = part("failed")
+        val l = p.keys().asSequence().toList().filter { (p.getJSONObject(it).optJSONArray("miss")?.length() ?: 0) > 0 }
+        if (l.isNotEmpty()) { l.forEach { p.remove(it) }; save() }
+    }
+
+    companion object {
+        /** bump when the drawing or the dressing changes what comes out */
+        const val RENDERER = 1
+        const val PICTURES = 20
+        /** fewer than [PICTURES]: a wished picture is never the one that goes */
+        const val WISHES = 12
+        const val PER_RUN = 5
+        private const val CRASHES = 2
+        private val RETRY_MS = longArrayOf(20 * 60_000L, 24 * 3_600_000L, 72 * 3_600_000L, 7 * 24 * 3_600_000L)
+
+        private fun hash(t: String) = MessageDigest.getInstance("SHA-256").digest(t.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+
+        fun key(build: String, o: FigureOutfit, choices: List<Int>): String = hash("$RENDERER|$build|${o.race}|${o.sex}|${o.cls}|${choices.sorted()}|" +
+            o.worn.toSortedMap().map { (s, w) -> "$s:" + (w.second?.let { "look $it" } ?: "item ${w.first}") +
+                (if (s in 16..18) " ${w.first}" else "") })                 // where a weapon hangs is the item's, not the look's
+
+        @Volatile private var one: FigureStore? = null
+        fun of(ctx: Context): FigureStore = one ?: synchronized(this) { one ?: FigureStore(File(ctx.applicationContext.noBackupFilesDir, "figure")).also { one = it } }
+        internal fun useForTest(s: FigureStore?) { one = s }
+    }
+}

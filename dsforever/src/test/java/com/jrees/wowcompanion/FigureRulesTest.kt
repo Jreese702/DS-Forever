@@ -17,7 +17,7 @@ import java.nio.ByteOrder
  */
 class FigureRulesTest {
     /** a small world: one race (1) with its own gear, one (95) that borrows race 1's, a body with the usual parts */
-    private class World : FigureSource {
+    internal class World : FigureSource {
         val rows = HashMap<FigureTable, LinkedHashMap<Int, IntArray>>()
         val models = HashMap<Int, FigureModel>()
         private val made = HashMap<FigureTable, FigureRows>()

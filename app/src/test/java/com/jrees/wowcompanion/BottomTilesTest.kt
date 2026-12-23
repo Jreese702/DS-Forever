@@ -152,6 +152,18 @@ class BottomTilesTest {
         val on = BottomTiles.Env(d(true), "Sample-Realm")
         assertEquals(BottomTiles.HOME_TILES, BottomTiles.slots(SettingsTabs.Group.HOME, on))
         assertEquals(BottomTiles.MAP_TILES, BottomTiles.slots(SettingsTabs.Group.MAP, on))
+        // the character's own picture (the owner, 2026-12-22): one On / Off line, off by default
+        assertEquals(listOf(BottomTiles.FIGURE), BottomTiles.slots(SettingsTabs.Group.CHARACTER, on))
+        Settings.characterPicture = false
+        assertEquals("Off", BottomTiles.value(BottomTiles.FIGURE, on))
+        assertTrue(BottomTiles.dimmed(BottomTiles.FIGURE, on))
+        assertNull(BottomTiles.status(BottomTiles.FIGURE, on))
+        BottomTiles.press(BottomTiles.FIGURE, BottomTiles.FIGURE, 0, on) { }
+        assertTrue(Settings.characterPicture)
+        assertEquals("On", BottomTiles.value(BottomTiles.FIGURE, on))
+        assertEquals(FigurePane.UPDATES, BottomTiles.status(BottomTiles.FIGURE, on))
+        BottomTiles.press(BottomTiles.FIGURE, BottomTiles.FIGURE, 1, on) { }
+        assertFalse(Settings.characterPicture)
         assertTrue(BottomTiles.slots(SettingsTabs.Group.CAST_BAR, on).isEmpty() && BottomTiles.slots(SettingsTabs.Group.CHAT, on).isEmpty())
         // the toolbar's On / Off: the switch, only when it changes
         BottomTiles.press(BottomTiles.TOOLBAR, BottomTiles.TOOLBAR, 1, on) { want = it }

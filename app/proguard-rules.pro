@@ -83,6 +83,10 @@
 -keep class com.jrees.wowcompanion.NativeHeap { native <methods>; }
 -keepclasseswithmembernames,includedescriptorclasses class com.jrees.wowcompanion.NativeHeap { native <methods>; }
 
+# The character picture (libfigure.so): FigureNative's natives by their JNI names (apk_jni_check.py checks them)
+-keep class com.jrees.wowcompanion.FigureNative { native <methods>; }
+-keepclasseswithmembernames,includedescriptorclasses class com.jrees.wowcompanion.FigureNative { native <methods>; }
+
 # fix/duo-city-memory: libdsf_bc_probe.so (tools/bc-probe/dsf_bc_probe.c) binds VulkanBcProbe.read by its JNI name
 # (Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read); R8 must keep the class and its native under their own names
 -keep class app.gamenative.ui.screen.wow.VulkanBcProbe { native <methods>; }

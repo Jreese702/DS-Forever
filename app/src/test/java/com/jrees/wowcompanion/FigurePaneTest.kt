@@ -1,0 +1,119 @@
+package com.jrees.wowcompanion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.RectF
+import android.os.Looper
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import java.io.File
+import java.nio.file.Files
+import java.time.Duration
+
+/**
+ * THE CHARACTER'S OWN PICTURE in the emblem's place, with made-up pictures: a red figure on a clear ground. Pictures of what is drawn only
+ * when FIGURE_SHOTS_DIR is set (FIGURE_SHOTS_PICTURE = a raw 420 x 600 premultiplied ARGB file to show in the red one's place).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class FigurePaneTest {
+    private val dir: File = Files.createTempDirectory("figure").toFile()
+    private val store = FigureStore(dir)
+    private val me = "Sample-Realm"
+    private var redraws = 0
+    private val pane = FigurePane(RuntimeEnvironment.getApplication(), store) { redraws++ }
+    private val box = RectF(0f, 0f, 420f, 620f)
+    private var emblems = 0
+    private val taps = ArrayList<RectF>()
+
+    @After fun clean() { pane.end(); dir.deleteRecursively() }
+
+    private fun who(name: String = "Sample") = CharWho(name, "", 34, "", "Druid", "DRUID", "Night Elf", "", "", 4, 3, true, true)
+    private fun gear(chest: Int, look: Int? = chest * 10) = JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 5).put("id", chest).also { if (look != null) it.put("look", look) }))
+    /** time goes by: the pane's own thread too */
+    private fun later(ms: Long) { for (i in 0..7) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (i < 4) ms / 4 else 0L)); Thread.sleep(40) }; shadowOf(Looper.getMainLooper()).idle() }
+    private fun red(): FigureMaker.Made {
+        val own = System.getenv("FIGURE_SHOTS_PICTURE")?.let { File(it).readBytes() }
+        val b = own?.let { java.nio.ByteBuffer.wrap(it).order(java.nio.ByteOrder.LITTLE_ENDIAN) }
+        return FigureMaker.Made(IntArray(FigureMaker.W * FigureMaker.H) { i -> b?.getInt(i * 4) ?: if (i % FigureMaker.W in 150..270) 0xFFC02010.toInt() else 0 }, 1, emptyList())
+    }
+    private fun make() = store.due("").single().let { j -> store.made(j) { FigureStep.save(red(), it) }; j }
+
+    /** true = the figure was drawn; [name]: kept as a picture when asked for */
+    private var last: Bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+    private fun draw(name: String? = null): Boolean {
+        taps.clear()
+        last = Bitmap.createBitmap(420, 620, Bitmap.Config.ARGB_8888)
+        val c = Canvas(last); c.drawColor(Color.BLACK)
+        val ok = pane.draw(c, box, { emblems++ }) { r, _ -> taps += r }
+        val out = System.getenv("FIGURE_SHOTS_DIR")
+        if (out != null && name != null) File(out, "$name.png").outputStream().use { last.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return ok
+    }
+    private fun redAt(x: Int, y: Int) = last.getPixel(x, y).let { Color.red(it) > 150 && Color.blue(it) < 60 }
+
+    @Test fun fromTheEmblemToTheFigure() {
+        pane.note(me, who(), gear(1), false)
+        assertNull("not before the gear has settled", store.wish(me))
+        assertFalse("nothing yet: the emblem", draw())
+        later(4_000)
+        assertEquals(1, store.wish(me)!!.worn.getValue(5).first)
+        assertFalse(draw())
+        make(); later(20)
+        emblems = 0
+        assertTrue(draw()); assertEquals("it fades in over the emblem", 1, emblems)
+        later(400); emblems = 0
+        assertTrue(draw("figure")); assertEquals(0, emblems)
+        if (System.getenv("FIGURE_SHOTS_PICTURE") == null) {
+            assertTrue("the figure in the middle", redAt(210, 300)); assertFalse("its ground around it", redAt(40, 300))
+            assertTrue("the whole height", redAt(210, 600))
+        }
+        assertTrue("no face picker: no line about it", taps.isEmpty())
+
+        // new gear: the old figure stays a little smaller, with a line under it
+        pane.note(me, who(), gear(2), false); later(4_000)
+        assertTrue(draw("figure_old")); if (System.getenv("FIGURE_SHOTS_PICTURE") == null) assertFalse("room for the line", redAt(210, 605))
+        // it cannot be drawn: the emblem
+        store.failed(store.due("").single(), "no", emptyList(), again = false); later(20)
+        assertFalse(draw())
+        // the old gear again: its picture is still there
+        pane.note(me, who(), gear(1), false); later(4_000)
+        assertTrue(draw())
+    }
+
+    @Test fun chooseYourLook() {
+        pane.note(me, who(), gear(1), false); later(4_000); make(); draw(); later(400)
+        pane.onChooseLook = { }
+        assertTrue(draw("figure_choose")); assertEquals(1, taps.size); assertTrue(taps[0].height() >= 44f)
+        store.choose(me, listOf(1)); later(20)
+        assertTrue("the default face stays until the chosen one is drawn", draw("figure_choose_done")); assertTrue(taps.isEmpty())
+    }
+
+    @Test fun aFightAndAnotherCharacterWishNothing() {
+        pane.note(me, who(), gear(1), true); later(60_000)
+        assertNull(store.wish(me))
+        pane.note("Other-Realm", who(), gear(1), false); later(60_000)
+        assertNull("the document is another character's", store.wish("Other-Realm"))
+        // no look told: the item's own, after the add-on had its time to ask
+        pane.note(me, who(), gear(1, null), false); later(10_000)
+        assertNull(store.wish(me))
+        later(12_000); assertEquals(null, store.wish(me)!!.worn.getValue(5).second)
+        pane.end(); assertFalse(draw())
+    }
+}

@@ -1,0 +1,117 @@
+package com.jrees.wowcompanion
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/**
+ * ONE CHARACTER PICTURE, from the outfit to the pixels, with everything it needs handed in (the tests and the PC run it without a device).
+ * The order keeps memory low: a body (28 MB) is cut down at once, the packed textures are read, the tables go, then the textures are
+ * unpacked and drawn. [checkpoint] throws when the run must let go; it is asked before every file.
+ */
+class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFile: (Int) -> ByteArray?, private val native: Native,
+                  private val freeMb: () -> Long?, private val checkpoint: () -> Unit,
+                  private val decode: (ByteArray) -> Blp.Image? = Blp::decode,
+                  private val source: ((Int) -> ByteArray?, (Int) -> ByteArray?) -> FigureSource = ::FigureTables) {
+    interface Native {
+        fun slim(m2: ByteArray): ByteArray?
+        fun needs(desc: String, blobs: Array<ByteArray>): IntArray?
+        /** null = the reason in [lastError]; "stopped" = it was asked to let go */
+        fun draw(desc: String, blobs: Array<ByteArray>, w: Int, h: Int): IntArray?
+        fun lastError(): String
+    }
+
+    sealed interface Result
+    /** [argb]: premultiplied, w * h */
+    class Made(val argb: IntArray, val files: Int, val notes: List<String>) : Result
+    /** no picture. [missing]: files this device lacks; [again]: another day may do better; [later]: nothing is wrong with the outfit (memory) */
+    class No(val why: String, val missing: List<FigureNeed> = emptyList(), val again: Boolean = missing.isNotEmpty(), val later: Boolean = false) : Result
+
+    private class Low(mb: Long) : Exception("low memory ($mb MB)")
+
+    private val packed = HashMap<Int, ByteArray?>()
+    /** a file as it is on the device (a body: cut down), read once; null = not here */
+    private fun raw(id: Int): ByteArray? {
+        if (packed.containsKey(id)) return packed[id]
+        pause()
+        var b = readFile(id)?.takeIf { it.isNotEmpty() }
+        if (b != null && b.size > BIG) b = native.slim(b) ?: b
+        packed[id] = b
+        return b
+    }
+    private fun pause() { checkpoint(); freeMb()?.let { if (it < GO_ON_MB) throw Low(it) } }
+
+    /** [options] is told what the player may choose for this race, sex and class, also when no picture comes of it */
+    fun make(outfit: FigureOutfit, choices: List<Int>, w: Int = W, h: Int = H, options: (List<FigureRules.Option>) -> Unit = {}): Result = try {
+        when (val a = dress(outfit, choices, options)) {
+            is FigureRules.Refused -> No(a.why, a.missing)
+            is FigureRules.Figure -> paint(a, w, h)
+        }
+    } catch (e: Low) { No(e.message!!, later = true) } finally { packed.clear() }
+
+    private fun dress(outfit: FigureOutfit, choices: List<Int>, options: (List<FigureRules.Option>) -> Unit): FigureRules.Answer {
+        val tables = source({ pause(); readTable(it) }, ::raw)
+        try { options(FigureRules.options(outfit.race, outfit.sex, outfit.cls, tables)) } catch (e: FigureRefused) { return FigureRules.Refused(e.message.orEmpty()) }
+        val look = outfit.look(choices)
+        val a = FigureRules.dress(look, tables) { raw(it) != null }
+        if (a !is FigureRules.Figure) return a
+        val gone = a.files.filter { raw(it.file) == null }
+        if (a.leftOut.isEmpty()) return if (gone.isEmpty()) a else FigureRules.Refused("${gone.size} files are not on this device", gone)
+        // a helm is left out: is it only not here, or can it never be drawn?
+        val lacks = when (val all = FigureRules.dress(look, tables)) {
+            is FigureRules.Refused -> all.missing                              // its model itself
+            is FigureRules.Figure -> if (all.leftOut.isEmpty()) all.files.filter { raw(it.file) == null } else emptyList()
+        }
+        return FigureRules.Refused("slot ${a.leftOut.joinToString()} cannot be shown", (gone + lacks).distinct())
+    }
+
+    private fun paint(a: FigureRules.Figure, w: Int, h: Int): Result {
+        val blobs = ArrayList<ByteArray>()
+        for (n in a.files) {
+            val b = raw(n.file)!!
+            blobs += if (n.kind == FigureKind.TEXTURE) texture(b) ?: return No("texture ${n.file} is not readable") else b
+            if (n.kind == FigureKind.TEXTURE) packed.remove(n.file)              // unpacked now
+        }
+        // what the gear's models name themselves
+        val text = StringBuilder(a.text)
+        val asked = a.plain.map { it.file }.toHashSet()
+        val lacks = ArrayList<FigureNeed>()
+        for (round in 0 until 4) {
+            val ids = (native.needs(text.toString(), blobs.toTypedArray()) ?: return No(native.lastError())).filter { asked.add(Math.abs(it)) }
+            if (ids.isEmpty()) break
+            for (i in ids) {
+                val id = Math.abs(i); val kind = if (i < 0) FigureKind.TEXTURE else FigureKind.SKIN
+                val b = raw(id)?.let { if (i < 0) texture(it) else it }
+                if (b == null) { lacks += FigureNeed(id, kind); continue }
+                text.append("file $id #${blobs.size}\n"); blobs += b
+            }
+        }
+        packed.clear()
+        pause()
+        val argb = native.draw(text.toString(), blobs.toTypedArray(), w, h)
+        val said = native.lastError()
+        if (argb == null) {
+            if (said == "stopped") checkpoint()                                // throws the run's own reason
+            return No(said.ifEmpty { "the drawing gave no picture" }, later = said == "stopped")
+        }
+        val notes = said.lines().filter { it.isNotBlank() }
+        notes.firstOrNull { it.startsWith("skipped") }?.let { return No(it, lacks) }
+        return Made(argb, blobs.size, a.notes + notes)
+    }
+
+    private fun texture(b: ByteArray): ByteArray? {
+        pause()
+        val i = decode(b) ?: return null
+        val o = ByteBuffer.allocate(12 + i.w * i.h * 4).order(ByteOrder.LITTLE_ENDIAN).put("RGBA".toByteArray()).putInt(i.w).putInt(i.h)
+        for (p in 0 until i.w * i.h) i.argb[p].let { o.putInt((it and 0xFF00FF00.toInt()) or (it ushr 16 and 0xFF) or (it and 0xFF shl 16)) }
+        return o.array()
+    }
+
+    companion object {
+        const val W = 420; const val H = 600
+        /** the free memory to start with and to go on with, in MB (the indoor maps' own numbers) */
+        const val START_MB = 1024L; const val GO_ON_MB = 384L
+        /** to begin a picture with the game files open already (they are the big part) */
+        const val OPEN_MB = 640L
+        private const val BIG = 4 shl 20
+    }
+}

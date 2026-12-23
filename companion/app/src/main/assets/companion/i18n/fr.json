@@ -3244,6 +3244,9 @@
 "%s is %s's hold spell.": "%s est le sort maintenu de %s.",
 "%s is %s's double tap spell.": "%s est le sort 2 appuis de %s.",
 "%s is %s's combat spell.": "%s est le sort de combat de %s.",
-"%s is this button's combat spell.": "%s est le sort de combat de ce bouton."
+"%s is this button's combat spell.": "%s est le sort de combat de ce bouton.",
+"Character picture": "Image du personnage",
+"Updates after you close the game": "Mise à jour après la fermeture du jeu",
+"Choose your look": "Choisissez votre apparence"
 }
 }

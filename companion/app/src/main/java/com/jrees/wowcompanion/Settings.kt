@@ -503,6 +503,12 @@ object Settings {
             e.apply()
         }
 
+    /** the character's own picture in the Character room in place of the class emblem ([FigureStep]); off by default (the owner, 2026-12-22) */
+    const val KEY_CHARACTER_PICTURE = "characterPicture"
+    var characterPicture: Boolean
+        get() = prefs?.getBoolean(KEY_CHARACTER_PICTURE, false) ?: false
+        set(v) { if (v != characterPicture) { prefs?.edit()?.putBoolean(KEY_CHARACTER_PICTURE, v)?.apply(); changed() } }
+
     var indoorBuild: Boolean
         get() = prefs?.getBoolean("indoorBuild", true) ?: true
         set(v) { if (v != indoorBuild) { prefs?.edit()?.putBoolean("indoorBuild", v)?.apply(); changed() } }

@@ -48,6 +48,8 @@ object SettingsTabs {
         // headed "Party list" (Top screen has its own "Party" group: the game's party frames)
         PARTY_LIST(Tab.BOTTOM, "Party list"),
         CAST_BAR(Tab.BOTTOM, "Tap-to-cast bar"), MAP(Tab.BOTTOM, "Map"), CHAT(Tab.BOTTOM, "Chat"),
+        // the Character room's own picture (the owner, 2026-12-22: off by default)
+        CHARACTER(Tab.BOTTOM, "Character"),
         // the layout editor (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI
         // menu"; the design's pick: a first group "Layout" on Top screen, so it is the one that opens; Your HUD then opens folded)
         LAYOUT(Tab.TOP, "Layout"),
@@ -127,6 +129,7 @@ object SettingsTabs {
         CAST_BAR(Group.CAST_BAR, "Tap-to-cast bar", listOf("Tap-to-cast bar", "Show in combat", HomeWidgetMenus.MORE_BARS_LABEL), Drawer.HOME),     // cb14 (D5b)
         MAP(Group.MAP, "Map", listOf("Minimap zoom outdoors", "Minimap zoom indoors", "World map")),
         CHAT(Group.CHAT, "Chat", listOf("Message input")),
+        CHARACTER(Group.CHARACTER, "Character", listOf("Character picture")),
         // ---- Top screen (GameUiSection's parts: the same rows, ids, taps and channels as on QOL / Top screen before)
         // the layout editor's one row: its own page (LayoutView); shown once the add-on set has the editor (a "lay" document came)
         // hub61 (the beautify design 7): drawn as a tile by GameUiSection's LAYOUT part ("Edit layout": A opens the page, no band)

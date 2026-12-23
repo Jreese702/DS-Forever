@@ -400,6 +400,7 @@ object BottomPictures {
             BottomTiles.PARTY -> partyList(c, r, tMs)
             BottomTiles.ZOOM -> zoom(c, r, Settings.minimapYd, Settings.minimapIndoorYd, look.zoomIndoor)
             BottomTiles.WORLD -> world(c, r, Settings.worldMapFog == "all", look, tMs)
+            BottomTiles.FIGURE -> figure(c, r, Settings.characterPicture)
             BottomTiles.INPUT -> input(c, ctx, r, Settings.chatDefaultInput == "quick", big)
         }
     }
@@ -750,6 +751,41 @@ object BottomPictures {
             else { pF.color = Color.rgb(60 + 20 * j, 90, 140 - 10 * j); c.drawRect(box, pF) }
             pS.color = Theme.bronzeDim; pS.strokeWidth = 2f; c.drawRect(box, pS)
             if (on) UiKit.spellRank(c, box, badges[j])
+        }
+        c.restore()
+    }
+
+    // ---- Character picture: the room's doll in small, a drawn figure in its middle while On (never game art), the class emblem while Off
+
+    private fun figure(c: Canvas, r: RectF, on: Boolean) {
+        val kk = r.width() / 432f
+        c.save(); c.translate(r.left, r.top); c.scale(kk, kk)
+        pF.color = WORLD; c.drawRect(0f, 0f, 432f, 216f, pF)
+        val mid = RectF(150f, 8f, 282f, 208f)
+        if (!on) UiKit.emblem(c, mid, GameUi.playerClass ?: "WARRIOR")
+        else {
+            pF.color = Color.rgb(36, 30, 22); c.drawRect(mid, pF)
+            val x = mid.centerX()
+            fun part(colour: Int, l: Float, t: Float, rr: Float, b: Float, round: Float) { pF.color = colour; c.drawRoundRect(x + l, t, x + rr, b, round, round, pF) }
+            pF.color = Color.argb(90, 0, 0, 0); c.drawOval(x - 38f, 184f, x + 38f, 200f, pF)
+            val steel = Color.rgb(122, 128, 140); val cloth = Color.rgb(120, 40, 34); val skin = Color.rgb(214, 166, 128)
+            part(cloth, -27f, 62f, 27f, 176f, 12f)                                    // cloak
+            for (s in listOf(-1f, 1f)) {
+                part(Color.rgb(74, 62, 48), if (s < 0) -19f else 3f, 118f, if (s < 0) -3f else 19f, 172f, 5f)      // legs
+                part(steel, if (s < 0) -21f else 2f, 156f, if (s < 0) -2f else 21f, 192f, 5f)                      // boots
+                part(skin, if (s < 0) -35f else 24f, 72f, if (s < 0) -24f else 35f, 126f, 5f)                      // arms
+                part(steel, if (s < 0) -38f else 16f, 56f, if (s < 0) -16f else 38f, 78f, 9f)                      // shoulders
+            }
+            part(steel, -22f, 58f, 22f, 122f, 9f)                                      // chest
+            part(Theme.gold, -22f, 114f, 22f, 122f, 2f)                                // belt
+            part(skin, -12f, 28f, 12f, 56f, 11f)                                       // head
+            part(Color.rgb(84, 54, 32), -13f, 24f, 13f, 38f, 9f)                       // hair
+            pS.color = Theme.bronzeDim; pS.strokeWidth = 2f; c.drawRect(mid, pS)
+        }
+        for (side in 0..1) for (j in 0 until 4) {
+            val l = if (side == 0) 94f else 294f; val t = 10f + j * 50f
+            pF.color = Theme.field; c.drawRect(l, t, l + 44f, t + 44f, pF)
+            pS.color = Theme.bronzeDim; pS.strokeWidth = 2f; c.drawRect(l, t, l + 44f, t + 44f, pS)
         }
         c.restore()
     }

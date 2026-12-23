@@ -60,6 +60,13 @@ CALLBACKS = [
     ("Lcom/jrees/wowcompanion/NativeHeap;", "truncateLog", "(Ljava/lang/String;J)[J"),
     # test build 1561 (fix/duo-city-memory): libdsf_bc_probe.so binds VulkanBcProbe.read by its JNI name
     ("Lapp/gamenative/ui/screen/wow/VulkanBcProbe;", "read", "()[J"),
+    # the character picture: libfigure.so binds these natives by their JNI names (companion/tools/figure_native/jni/figure_jni.cpp)
+    ("Lcom/jrees/wowcompanion/FigureNative;", "draw", "(Ljava/lang/String;[[BII)[I"),
+    ("Lcom/jrees/wowcompanion/FigureNative;", "drawUntil", "(Ljava/lang/String;[[BII[Z)[I"),
+    ("Lcom/jrees/wowcompanion/FigureNative;", "needs", "(Ljava/lang/String;[[B)[I"),
+    ("Lcom/jrees/wowcompanion/FigureNative;", "slim", "([B)[B"),
+    ("Lcom/jrees/wowcompanion/FigureNative;", "skinOf", "([B)I"),
+    ("Lcom/jrees/wowcompanion/FigureNative;", "lastError", "()Ljava/lang/String;"),
 ]
 
 # native libraries the APK must carry for arm64-v8a, each with the JNI symbols it must define (llvm-nm -D --defined-only)
@@ -73,6 +80,8 @@ LIBS = [
     ("lib/arm64-v8a/libdsf-pageout.so", []),
     # test build 1561 (fix/duo-city-memory): the phone's own Vulkan driver's BC answer, its own prebuilt library (tools/bc-probe/dsf_bc_probe.c)
     ("lib/arm64-v8a/libdsf_bc_probe.so", ["Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read"]),
+    ("lib/arm64-v8a/libfigure.so", ["Java_com_jrees_wowcompanion_FigureNative_" + n for n in
+                                    ("draw", "drawUntil", "needs", "slim", "skinOf", "lastError")]),
 ]
 
 

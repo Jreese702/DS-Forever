@@ -1,0 +1,94 @@
+package com.jrees.wowcompanion
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.os.Looper
+import android.view.View
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.LooperMode
+import java.io.File
+import java.nio.file.Files
+import java.time.Duration
+
+/**
+ * THE CHARACTER ROOM with its own picture (Settings > Bottom screen > Character picture): off = the room as it was, nothing noted or kept;
+ * on without a picture = the same emblem; on with one (made up here: a red bar) = the figure in the doll's middle.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@LooperMode(LooperMode.Mode.PAUSED)
+class FigureRoomTest {
+    private val app get() = RuntimeEnvironment.getApplication()
+    private val dir: File = Files.createTempDirectory("figure").toFile()
+    private val store = FigureStore(dir)
+
+    @Before fun start() { Settings.init(app); Settings.characterPicture = false; FigureStore.useForTest(store); GameUi.character = "Sample-Realm" }
+    @After fun end() { Settings.characterPicture = false; FigureStore.useForTest(null); GameUi.character = null; dir.deleteRecursively() }
+
+    private fun later(ms: Long) { for (i in 0..7) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (i < 4) ms / 4 else 0L)); Thread.sleep(40) }; shadowOf(Looper.getMainLooper()).idle() }
+    private fun figureOf(v: CharacterView): Any? = CharacterView::class.java.getDeclaredField("figure").also { it.isAccessible = true }.get(v)
+
+    private fun gear(v: CharacterView, chest: Int) = v.updateBags(JSONObject().put("equipped", JSONObject().put("slots", JSONArray()
+        .put(JSONObject().put("slot", 5).put("name", "Chest").put("id", chest).put("item", "Vest").put("icon", 132637).put("quality", 1).put("look", chest * 10)))))
+    private fun room() = CharacterView(app).also { v ->
+        gear(v, 1)
+        v.update(JSONObject().put("type", "character").put("combat", false).put("c", JSONObject().put("who", JSONObject().put("name", "Sample").put("lvl", 34)
+            .put("cls", "Druid").put("clsFile", "DRUID").put("race", "Night Elf").put("raceId", 4).put("sex", 3).put("helm", true).put("cloak", true))))
+    }
+    private fun draw(v: CharacterView): Bitmap {
+        val w = 1240; val h = 1007
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
+        Canvas(b).also { it.drawColor(Theme.ink); v.draw(it) }
+        return b
+    }
+    private fun reds(b: Bitmap): Int { var n = 0; for (y in 0 until b.height step 6) for (x in 0 until b.width step 6) b.getPixel(x, y).let { if (Color.red(it) > 170 && Color.green(it) < 50 && Color.blue(it) < 50) n++ }; return n }
+    private fun make() { val j = store.due("").single(); store.made(j) { f -> FigureStep.save(FigureMaker.Made(IntArray(FigureMaker.W * FigureMaker.H) {
+        if (it % FigureMaker.W in 100..320) 0xFFD01010.toInt() else 0 }, 1, emptyList()), f) } }
+
+    @Test fun offIsTheRoomAsItWas() {
+        val v = room(); later(30_000); draw(v)
+        assertNull(figureOf(v)); assertTrue("nothing kept, nothing written", dir.list()!!.isEmpty())
+        val off = draw(v)
+        // on, with no picture yet: the same emblem to the pixel
+        Settings.characterPicture = true; later(4_000)
+        assertNotNull(figureOf(v)); assertNotNull(store.wish("Sample-Realm"))
+        assertTrue(off.sameAs(draw(v))); later(20); assertTrue(off.sameAs(draw(v)))
+        Settings.characterPicture = false; later(20)
+        assertNull(figureOf(v)); assertTrue(off.sameAs(draw(v)))
+    }
+
+    @Test fun theFigureInTheMiddle() {
+        Settings.characterPicture = true
+        val v = room(); later(4_000)
+        val before = reds(draw(v))
+        make(); later(20); draw(v); later(400)
+        val whole = reds(draw(v)); assertTrue("the figure: $whole", whole > before + 300)
+        // new gear: the picture before, smaller, over its line; then what cannot be drawn: the emblem
+        gear(v, 2); later(4_000)
+        val old = reds(draw(v)); assertTrue("$old", old in before + 200 until whole)
+        store.failed(store.due("").single(), "no", emptyList(), again = false); later(20)
+        assertEquals(before, reds(draw(v)))
+        // switched off: the emblem at once, and the pictures stay for the next time
+        gear(v, 1); later(4_000); assertTrue(reds(draw(v)) > before + 300)
+        Settings.characterPicture = false; later(20)
+        assertEquals(before, reds(draw(v))); assertFalse(dir.list()!!.none { it.endsWith(".webp") })
+    }
+}
