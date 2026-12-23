@@ -14,6 +14,8 @@ import java.security.MessageDigest
  * - the dressing rules' tables as they are ("t" + file number);
  * - the bodies of the characters the player has, cut down ("b" + file number; "who-race.sex" names it);
  * - "keys": file number -> content key and encoded key of all gear, skins, bones and textures, sorted.
+ * - "lacks": the gear models that were not on this device then: what they name themselves is in "keys" only once they are read. One that
+ *   comes later ([came]: "again") is looked into at the next start. "gone-race.sex": a body that is not here, and since when.
  * One folder per game build and renderer. Every file ends with its own MD5: one that a power loss cut is noticed, and the kit made anew.
  */
 class FigureKit private constructor(private val dir: File) : java.io.Closeable {
@@ -39,6 +41,7 @@ class FigureKit private constructor(private val dir: File) : java.io.Closeable {
         } catch (_: IOException) { return null }
         return null
     }
+    fun came(files: Set<Int>) = came(dir, files)
     override fun close() { runCatching { list.close() }; if (broken) File(dir, KEYS).delete() }
 
     /** what it is made from: the open game files ([keys] = [GameFiles.keys]) and the library's own cut */
@@ -54,6 +57,10 @@ class FigureKit private constructor(private val dir: File) : java.io.Closeable {
         /** files whose keys are asked for at once, and models looked into for one saved piece */
         private const val PIECE = 4_000
         private const val MODELS = 250
+        private const val LACKS = "lacks"
+        private const val AGAIN = "again"
+        /** a body that is not here is looked for again after this: the game brings it itself once the character is played */
+        const val GONE_MS = 6 * 3_600_000L
 
         /** its folder's name; also the key its tries and Play's wait for it are counted by */
         fun stamp(build: String) = "kit-" + CascLocal.hex(MessageDigest.getInstance("MD5").digest("$FORMAT|${FigureStore.RENDERER}|$build".toByteArray()), 0, 12)
@@ -68,15 +75,33 @@ class FigureKit private constructor(private val dir: File) : java.io.Closeable {
         }
         @Volatile private var whole: Pair<String, Long>? = null
 
-        /** is there anything to make for these characters (race, sex)? Cheap: names only */
-        fun due(root: File, build: String, who: Collection<Pair<Int, Int>>): Boolean =
-            who.isNotEmpty() && File(root, stamp(build)).let { d -> !File(d, KEYS).isFile || who.any { (r, s) -> bodyOf(d, r, s) == null } }
+        /** is there anything to make for these characters (race, sex)? Cheap: a few small files */
+        fun due(root: File, build: String, who: Collection<Pair<Int, Int>>, now: Long = System.currentTimeMillis()): Boolean = work(root, build, who, now) != null
+        /** what there is to make, as the key Play's wait for it is counted by: the whole kit, or what a finished one lacks. A new character's
+         *  body is other work than the kit was, and has waits of its own. null = nothing */
+        fun work(root: File, build: String, who: Collection<Pair<Int, Int>>, now: Long = System.currentTimeMillis()): String? {
+            if (who.isEmpty()) return null
+            val d = File(root, stamp(build))
+            if (!File(d, KEYS).isFile) return stamp(build)
+            val l = who.distinct().filter { (r, s) -> bodyOf(d, r, s) == null && !resting(d, r, s, now) }.map { "${it.first}.${it.second}" }.sorted() + ints(File(d, AGAIN)).map { "$it" }
+            return if (l.isEmpty()) null else stamp(build) + "+" + l.joinToString("+")
+        }
+        private fun resting(d: File, race: Int, sex: Int, now: Long): Boolean =
+            unseal(File(d, "gone-$race.$sex"))?.takeIf { it.size == 8 }?.let { now - ByteBuffer.wrap(it).getLong() in 0 until GONE_MS } == true
+
+        /** [files] were read for a picture: a model among them that the kit could not look into is noted for the next start */
+        fun came(root: File, build: String, files: Set<Int>) = came(File(root, stamp(build)), files)
+        private fun came(d: File, files: Set<Int>) {
+            val new = ints(File(d, LACKS)).filter { it in files }.ifEmpty { return }
+            val had = ints(File(d, AGAIN))
+            if (!had.containsAll(new)) runCatching { seal(File(d, AGAIN), int(*(had + new).distinct().sorted().toIntArray())) }
+        }
 
         /** the problem report's words */
         fun say(root: File, build: String): String = File(root, stamp(build)).let { d ->
             val l = d.listFiles().orEmpty()
             if (l.none { it.name == KEYS }) "none for this game build" + (File(d.path + PART).list()?.let { " (begun, ${it.size} pieces)" } ?: "")
-            else "made, ${l.count { it.name[0] == 'b' && it.length() > SEAL }} bodies, ${l.sumOf { it.length() } shr 20} MB"
+            else "made, ${l.count { it.name[0] == 'b' && it.length() > SEAL }} bodies, ${l.sumOf { it.length() } shr 20} MB, not here: ${l.count { it.name.startsWith("gone-") }} bodies, ${ints(File(d, LACKS)).size} gear models"
         }
 
         /** the body's file by its note: null = not looked for yet, 0 = this one cannot be had */
@@ -84,58 +109,75 @@ class FigureKit private constructor(private val dir: File) : java.io.Closeable {
 
         /**
          * Makes what is missing, piece by piece: what a stop ([checkpoint] throws it) leaves is taken up at the next start. The tables
-         * first, the player's own bodies, then the long list. It becomes [of]'s only when all of it is there; the older kits go then.
-         * Throws [FigureMaker.NoTable] when a table or a body is not on this device.
+         * first, the player's own bodies, then the long list. It becomes [of]'s only when all of it is there; the older kits go then. A piece
+         * that a power loss cut is made again here. Throws [FigureMaker.NoTable] when a table is not on this device; a body that is not
+         * is no failure: it is noted and rests ([GONE_MS]).
          */
-        fun make(root: File, build: String, who: Collection<Pair<Int, Int>>, from: From, checkpoint: () -> Unit) {
-            val done = File(root, stamp(build)); val ready = File(done, KEYS).isFile
+        fun make(root: File, build: String, who: Collection<Pair<Int, Int>>, from: From, now: Long = System.currentTimeMillis(), checkpoint: () -> Unit) {
+            val done = File(root, stamp(build)); val ready = unseal(File(done, KEYS)) != null
             if (!ready && done.isDirectory) done.deleteRecursively()                                    // a broken one
             val d = if (ready) done else File(root, stamp(build) + PART)
             root.listFiles { f -> f.name.endsWith(PART) && f != d }?.forEach { it.deleteRecursively() }
             if (!d.isDirectory && !d.mkdirs()) throw IOException("no folder for the kit")
             d.listFiles { f -> f.name.endsWith(TMP) }?.forEach { it.delete() }
 
-            for (t in FigureTable.entries) if (!File(d, "t${t.file}").isFile) {
+            fun whole(n: String) = unseal(File(d, n)) != null
+            for (t in FigureTable.entries) if (!whole("t${t.file}")) {
                 checkpoint()
                 seal(File(d, "t${t.file}"), from.table(t.file) ?: throw FigureMaker.NoTable("the game's table ${t.file} is not here"))
             }
             val tables = from.source({ checkpoint(); File(d, "t$it").let { f -> unseal(f) ?: run { f.delete(); throw IOException("a table of the kit is cut") } } }, { null })
-            val more = ArrayList<File>(); var gone = false
             for ((race, sex) in who.distinct()) {
-                if (bodyOf(d, race, sex) != null) continue
+                val has = bodyOf(d, race, sex)
+                if (has != null && (ready || has == 0 || whole("b$has") && whole("x$has"))) continue
                 checkpoint()
                 val f = try { FigureRules.bodyFile(race, sex, tables) } catch (_: FigureRefused) { 0 }
-                val whole = if (f == 0) null else from.file(f)
+                val m2 = if (f == 0) null else from.file(f)
+                val gone = File(d, "gone-$race.$sex")
                 // one that is not on this device yet is looked for again; one that cannot be cut down is not
-                if (whole == null && f != 0) { gone = true; continue }
-                val b = whole?.let { from.slim(it) }
+                if (m2 == null && f != 0) { seal(gone, ByteBuffer.allocate(8).putLong(now).array()); continue }
+                val b = m2?.let { from.slim(it) }
                 if (b != null) {
                     seal(File(d, "b$f"), b)
-                    more += File(d, "x$f").also { x -> piece(x, listOf(FigureModel.skinOf(b)) + FigureModel.texturesOf(b), from) }
+                    val x = File(d, "x$f"); piece(x, listOf(FigureModel.skinOf(b)) + FigureModel.texturesOf(b), from)
+                    if (ready) join(d, listOf(x, File(d, KEYS)))
                 }
-                seal(File(d, "who-$race.$sex"), int(if (b == null) 0 else f))
+                // last: with this note the body is never looked at again, so all of it must be in its place
+                seal(File(d, "who-$race.$sex"), int(if (b == null) 0 else f)); gone.delete()
             }
-            if (ready) {
-                if (more.isNotEmpty()) join(d, more + File(d, KEYS))
-                if (gone) throw FigureMaker.NoTable(NO_BODY)
-                return
-            }
+            if (ready) return again(d, from, checkpoint)
 
             val (files, models) = wanted(tables)
-            for ((i, l) in files.chunked(PIECE).withIndex()) if (!File(d, "k$i").isFile) { checkpoint(); piece(File(d, "k$i"), l, from) }
-            // a model's skin and its own textures are named nowhere but in it
-            for ((i, l) in models.chunked(MODELS).withIndex()) if (!File(d, "m$i").isFile) {
-                val inner = LinkedHashSet<Int>()
-                for (m in l) { checkpoint(); from.file(m)?.let { inner += FigureModel.skinOf(it); inner += FigureModel.texturesOf(it) } }
-                piece(File(d, "m$i"), inner.toList(), from)
-            }
+            for ((i, l) in files.chunked(PIECE).withIndex()) if (!whole("k$i")) { checkpoint(); piece(File(d, "k$i"), l, from) }
+            for ((i, l) in models.chunked(MODELS).withIndex()) if (!whole("m$i") || !whole("u$i")) seal(File(d, "u$i"), int(*look(File(d, "m$i"), l, from, checkpoint).toIntArray()))
             checkpoint()
+            val unread = d.listFiles { f -> f.name[0] == 'u' }.orEmpty()
+            seal(File(d, LACKS), int(*unread.flatMap { ints(it) }.sorted().toIntArray()))
             join(d, d.listFiles { f -> f.name[0] in "kmx" && f.name != KEYS }.orEmpty().toList())
+            unread.forEach { it.delete() }
             if (!d.renameTo(done)) throw IOException("the kit could not be put in its place")
             root.listFiles { f -> f.name.startsWith("kit-") && f != done }?.forEach { it.deleteRecursively() }
-            if (gone) throw FigureMaker.NoTable(NO_BODY)
         }
-        private const val NO_BODY = "a character's body is not here yet"
+
+        /** a model's skin and its own textures are named nowhere but in it: looks into [models], with what they name in [to]. The ones that are not here */
+        private fun look(to: File, models: List<Int>, from: From, checkpoint: () -> Unit): List<Int> {
+            val inner = LinkedHashSet<Int>(); val lacks = ArrayList<Int>()
+            for (m in models) { checkpoint(); val b = from.file(m); if (b == null) lacks += m else { inner += FigureModel.skinOf(b); inner += FigureModel.texturesOf(b) } }
+            piece(to, inner.toList(), from)
+            return lacks
+        }
+        /** the models that came since, into a finished kit; the others that were not here are asked for along with them, as far as it gets */
+        private fun again(d: File, from: From, checkpoint: () -> Unit) {
+            val came = ints(File(d, AGAIN)).ifEmpty { return }
+            var lacks = ints(File(d, LACKS))
+            for (l in (came + (lacks - came.toSet())).chunked(MODELS)) {
+                val m = File(d, "m"); val still = look(m, l, from, checkpoint).toSet()
+                join(d, listOf(m, File(d, KEYS)))
+                lacks = lacks.filter { it !in l || it in still }
+                seal(File(d, LACKS), int(*lacks.toIntArray()))
+                File(d, AGAIN).delete()                                   // after the first round: those that came are in it
+            }
+        }
 
         /** every file gear or a face can ask for by the tables: all of them, and the models of them */
         private fun wanted(t: FigureSource): Pair<List<Int>, List<Int>> {
@@ -176,7 +218,8 @@ class FigureKit private constructor(private val dir: File) : java.io.Closeable {
 
         private const val TMP = ".tmp"
         private fun le(b: ByteArray, o: Int = 0) = Db2.le32(b, o)
-        private fun int(v: Int) = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(v).array()
+        private fun int(vararg v: Int) = ByteBuffer.allocate(4 * v.size).order(ByteOrder.LITTLE_ENDIAN).also { b -> v.forEach { b.putInt(it) } }.array()
+        private fun ints(f: File): List<Int> = if (!f.isFile) emptyList() else unseal(f)?.let { b -> List(b.size / 4) { le(b, 4 * it) } }.orEmpty()
         private fun seal(to: File, b: ByteArray) {
             val t = File(to.path + TMP)
             try {

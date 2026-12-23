@@ -317,7 +317,7 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
             override val path = row?.get("CDN Path").orEmpty()
             override fun keys(file: Int) = known(file)
             override fun where(encoded: String) = CdnArchives.locate(root, cache, row?.get("CDN Key").orEmpty(),
-                encoded.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), { rel, to -> list(servers, path, rel, to, letGo) })
+                encoded.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), { rel, to -> list(servers, path, rel, to, letGo) }, stop = letGo)
             private fun packed(encoded: String) = File(cache, "data/${encoded.take(2)}/${encoded.substring(2, 4)}/$encoded")
             override fun keepPacked(encoded: String, b: ByteArray) = whole(packed(encoded), b)
             override fun hasPacked(encoded: String) = packed(encoded).isFile

@@ -58,7 +58,9 @@ class LiveFigureTest {
     private fun from(table: (Int) -> ByteArray? = { tableReads++; "table $it".toByteArray() }, file: (Int) -> ByteArray? = { files[it] }, slim: (ByteArray) -> ByteArray? = { it },
                      keys: (IntArray) -> ByteArray? = { ids -> ids.map { id -> files[id]?.let { f -> md5(f) + md5(f + 1) } ?: ByteArray(32) }.fold(ByteArray(0)) { a, b -> a + b } }) =
         FigureKit.From(table, file, keys, slim, ::source)
-    private fun kit(build: String = "b", who: List<Pair<Int, Int>> = listOf(1 to 0), from: FigureKit.From = from(), check: () -> Unit = {}) = FigureKit.make(root, build, who, from, check)
+    private fun kit(build: String = "b", who: List<Pair<Int, Int>> = listOf(1 to 0), from: FigureKit.From = from(), check: () -> Unit = {}) = FigureKit.make(root, build, who, from, NOW, check)
+    private fun due(who: List<Pair<Int, Int>> = listOf(1 to 0), at: Long = NOW) = FigureKit.due(root, "b", who, at)
+    private val NOW = 5_000_000_000L
 
     private inner class Env : LiveRun.Env {
         override var on = true; override var able = true; override var game = true; override var world = true; override var loading = false
@@ -159,13 +161,98 @@ class LiveFigureTest {
         try { kit(from = from(table = { null })); throw AssertionError() } catch (_: FigureMaker.NoTable) { }
         try { kit(from = from(keys = { null })); throw AssertionError() } catch (_: IllegalStateException) { }
         assertNull(FigureKit.of(root, "b"))
-        // a body that is not here yet: the rest is made, and it is still due; one that cannot be cut down is not
-        try { kit(from = from(file = { if (it == 500) null else files[it] })); throw AssertionError() } catch (_: FigureMaker.NoTable) { }
-        FigureKit.of(root, "b")!!.use { assertFalse(it.has(1, 0)) }; assertTrue(FigureKit.due(root, "b", listOf(1 to 0)))
+        // a body that is not here: the rest is made and nothing failed; it rests, and nobody else's waits for it. One that cannot be cut down is not asked again
+        kit(from = from(file = { if (it == 500) null else files[it] }))
+        FigureKit.of(root, "b")!!.use { assertFalse(it.has(1, 0)); assertNotNull(it.keys(806)) }
+        assertFalse(due()); assertTrue("another character's", due(listOf(1 to 0, 1 to 1))); assertTrue("later", due(at = NOW + FigureKit.GONE_MS)); assertTrue("a clock set back", due(at = NOW - 1))
+        kit(who = listOf(1 to 0, 1 to 1)); FigureKit.of(root, "b")!!.use { assertTrue(it.has(1, 1)); assertTrue("looked for along with it", it.has(1, 0)) }
+        root.deleteRecursively()
         kit(from = from(slim = { null })); assertFalse(FigureKit.due(root, "b", listOf(1 to 0))); FigureKit.of(root, "b")!!.use { assertFalse(it.has(1, 0)) }
     }
 
+    /** the kit is there and two new characters are to go in: wherever the run ends, a body counts as done only with its keys in the list */
+    @Test fun aStopBetweenNewBodies() {
+        val two = listOf(1 to 1, 1 to 0)
+        fun sound() = FigureKit.of(root, "b")!!.use { k -> for ((r, s) in two) if (k.has(r, s)) assertNotNull("the skin of $r.$s", k.keys(501)) }
+        kit(who = listOf(9 to 9)); assertTrue(due(two))
+        try { kit(who = two) { if (root.walk().any { it.name == "who-1.1" }) throw InterruptedException("Play") }; throw AssertionError() } catch (_: InterruptedException) { }
+        FigureKit.of(root, "b")!!.use { assertTrue(it.has(1, 1)); assertFalse(it.has(1, 0)) }; sound()
+        // a kill before the piece is joined leaves no note, a full disk neither
+        root.walk().filter { it.name.startsWith("who-1.") }.forEach { it.delete() }
+        var asked = 0; try { kit(who = two, from = from(keys = { if (++asked == 1) throw IOException("full") else null })); throw AssertionError() } catch (_: IOException) { }
+        assertTrue(due(two)); kit(who = two); assertFalse(due(two)); FigureKit.of(root, "b")!!.use { assertTrue(it.has(1, 0) && it.has(1, 1)) }; sound()
+        assertTrue("no piece is left", root.walk().none { it.isFile && it.name[0] in "xm" })
+    }
+
+    /** cut by a power loss while the kit is being made: made again in the same run, no error of the disk */
+    @Test fun aCutPieceIsMadeAgain() {
+        for (cut in listOf("t${FigureTable.RACE.file}", "b500", "x500", "k0", "m0", "u0")) {
+            root.deleteRecursively(); val part = File(root, FigureKit.stamp("b") + ".part")
+            // up to the last question, when every piece is there
+            try { kit { if (File(part, "u0").isFile) throw InterruptedException("Play") }; throw AssertionError() } catch (_: InterruptedException) { }
+            File(part, cut).let { f -> f.writeBytes(f.readBytes().copyOf(3)) }
+            kit(); FigureKit.of(root, "b")!!.use { k ->
+                for (n in listOf(501, 651, 805)) assertEquals("$cut: file $n", keysOf(files.getValue(n)), k.keys(n))
+                assertNotNull(k.table(FigureTable.RACE.file)); assertNotNull(k.body(500)); assertFalse(k.broken)
+            }
+        }
+    }
+
+    /** Play's wait is counted by what is to be made: a new character's body has its own, a body that rests has none */
+    @Test fun everyWorkHasItsOwnWaits() {
+        fun work(vararg w: Pair<Int, Int>) = FigureKit.work(root, "b", w.toList(), NOW)
+        val first = work(1 to 0)!!; assertTrue(store.grace(first) && store.grace(first)); assertFalse(store.grace(work(1 to 0, 1 to 1)!!))
+        kit(); assertNull(work(1 to 0))
+        val body = work(1 to 0, 1 to 1)!!; assertTrue(store.grace(body) && store.grace(body)); assertFalse(store.grace(work(1 to 1, 1 to 0)!!))
+        assertTrue("the next one", store.grace(work(1 to 1, 2 to 0)!!))
+    }
+
+    /** a weapon's model that was not here when the kit was made comes during play: the next start looks into it, and then it is drawn live */
+    @Test fun aModelThatComesLater() {
+        val without = from(file = { if (it == 650) null else files[it] })
+        kit(from = without); assertFalse(due())
+        FigureKit.of(root, "b")!!.use { assertNotNull(it.keys(650)); assertNull("only the model names it", it.keys(651)); it.came(setOf(805, 651)) }
+        assertFalse("nothing the kit lacks", due())
+        FigureKit.of(root, "b")!!.use { it.came(setOf(650)) }; assertTrue(due()); assertTrue(store.grace(FigureKit.work(root, "b", listOf(1 to 0), NOW)!!))
+        // it is gone again (its place was needed): not asked for at every start
+        kit(from = without); assertFalse(due())
+        FigureKit.came(root, "b", setOf(650)); assertTrue(due())
+        try { kit { throw InterruptedException("Play") } } catch (_: InterruptedException) { }; assertTrue("a stop loses nothing", due())
+        kit(); assertFalse(due()); FigureKit.of(root, "b")!!.use { assertEquals(keysOf(files.getValue(651)), it.keys(651)); assertNotNull(it.keys(806)); it.came(setOf(650)) }
+        assertFalse("known now", due())
+    }
+
     // ---------------------------------------------------------------- a picture during play
+
+    /** the same by the picture itself: what it read and the kit lacked is noted, also when it ends without a picture */
+    @Test fun aPictureNotesTheModelItRead() {
+        wear(5); kit(from = from(file = { if (it == 650) null else files[it] }))
+        val reads = object : LiveRun.Env by env {
+            override fun maker(table: (Int) -> ByteArray?, file: (Int) -> ByteArray?, native: FigureMaker.Native, free: () -> Long?, checkpoint: () -> Unit, goOnMb: Long): FigureMaker {
+                val m = file(650)!!; file(FigureModel.skinOf(m)); return env.maker(table, file, native, free, checkpoint, goOnMb)
+            }
+        }
+        LiveRun(store, reads).also { it.who = me }.step(); assertTrue(FigureKit.due(root, "b", listOf(1 to 0), NOW))
+    }
+
+    @Test fun theArchivesStayKnownForAWhile() {
+        kit(); wear(6); run.step(); assertTrue(file(6).isFile); assertNull(run.step())
+        assertEquals("the next piece may come soon", 0, env.over); assertEquals(LiveRun.WARM_MS, run.rest())
+        env.at += LiveRun.WARM_MS - 1; assertNull(run.step()); assertEquals(1L, run.rest()); assertEquals(0, env.over)
+        env.at += 1; assertNull(run.step()); assertNull(run.rest()); assertEquals(1, env.over); run.step(); assertEquals("once", 1, env.over)
+        // at once when the game goes, Android warns or the memory is short
+        for (set in listOf<(Boolean) -> Unit>({ env.game = !it }, { env.warned = it }, { env.on = !it }, { env.freeMb = if (it) 100 else 2_000 })) {
+            wear(5); file(6).delete(); env.here -= keysOf(files.getValue(806)).content; wear(6); env.at += 10_000; val n = env.over
+            run.step(); assertTrue(file(6).isFile); assertEquals(n, env.over)
+            wear(7); set(true); run.step(); assertNull(run.rest()); assertEquals(n + 1, env.over); set(false)
+        }
+    }
+
+    /** nothing waits, and yet the older picture's line is another one while the game runs ([LiveFigure.oldState]) */
+    @Test fun theGameComesAndGoes() {
+        env.world = false; run.step(); assertEquals(1, env.changes); run.step(); assertEquals(1, env.changes)
+        env.game = false; run.step(); assertEquals(2, env.changes); assertNull(run.state); run.step(); assertEquals(2, env.changes)
+    }
 
     @Test fun newGearIsDrawn() {
         kit(); wear(5)
@@ -177,7 +264,6 @@ class LiveFigureTest {
         wear(6); env.at += 1_000
         assertEquals(4_000L, run.step()); assertEquals(LiveRun.State.SOON, run.state); assertFalse(file(6).isFile)
         env.at += 4_000; run.step(); assertTrue(file(6).isFile); assertEquals(listOf(listOf(806)), env.fetched)
-        assertEquals("what is only for a picture goes", 2, env.over)
         // the old gear again: its picture is there
         wear(5); assertNull(run.step()); assertEquals(2, env.said.size)
     }

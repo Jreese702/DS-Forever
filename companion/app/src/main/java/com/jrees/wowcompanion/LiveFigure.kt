@@ -49,7 +49,7 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
         fun save(m: FigureMaker.Made, f: File)
         fun say(l: String)
         fun changed()
-        /** a picture's work is over, however it ended: what was only for it goes */
+        /** nothing more is looked up for now: what was only for that goes */
         fun over() {}
     }
 
@@ -75,9 +75,19 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
 
     private fun say(s: State?) { if (s != state) { state = s; env.changed() } }
 
+    /** art was looked up: the archives' indexes are open since (some MB). The next piece of gear often comes soon, and reading them again costs more */
+    private var warm: Long? = null
+    private fun coolIn(): Long? = warm?.let { if (env.on && env.game && !env.warned && state != State.MEMORY) (it + WARM_MS - env.now()).takeIf { ms -> ms in 1..WARM_MS } else null }
+    /** after a [step] that waits for nothing: how long the worker still sits there with them. null = it may go */
+    fun rest(): Long? = coolIn()
     /** one look at it, with the picture when it is time: when to look again (ms), null = not before something changes. One thread */
-    fun step(): Long? {
+    fun step(): Long? = look().also { if (warm != null && coolIn() == null) { warm = null; env.over() } }
+
+    private var playing = false
+    private fun look(): Long? {
         asked = false
+        // the game came or went: the room's words for the older picture ask for that too ([LiveFigure.oldState])
+        env.game.let { if (it != playing) { playing = it; if (state == null) env.changed() } }
         if (!env.on) { say(null); return null }
         val w = who
         if (w == null || !env.game || !env.able) { say(null); return null }
@@ -136,6 +146,7 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
     private fun draw(job: FigureStore.Job, who: String, build: String): Rest? {
         val t0 = env.now(); val m0 = env.freeMb; var low = m0 ?: 0L
         var fetched = 0L; var files: CascLocal.Finder? = null
+        val read = HashSet<Int>()
         var stopped: String? = null
         fun stop(): Boolean { if (stopped == null) stopped = stopWhy(who, build); return stopped != null }
         fun checkpoint() { if (stop()) throw Stop(stopped!!) }
@@ -151,7 +162,7 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
             fun file(n: Int): ByteArray? {
                 kit.body(n)?.let { return it }
                 val k = kit.keys(n) ?: run { unknown += n; return null }
-                return env.kept(k) ?: local.read(k, MOST)
+                return (env.kept(k) ?: local.read(k, MOST))?.also { read += n }
             }
             for (round in 0..ROUNDS) {
                 checkpoint()
@@ -173,9 +184,10 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
                     store.failed(job, r.why, emptyList(), again = false)
                     return ends(r.why, State.UNHAD, null)
                 }
-                // a new model's own skin: known once the start screen has looked into it
+                // the skin of a model that was not here when the kit was made: noted ([FigureKit.came]), looked into at the next start
                 if (r.missing.any { it.file in unknown || it.kind == FigureKind.TABLE }) return ends("${r.missing.size} files the kit does not know", State.KIT, null)
                 if (round == ROUNDS) return ends("${r.missing.size} files are still missing", State.UNHAD, null)
+                warm = env.now()
                 when (val a = env.bring(job.key, r.missing, kit::keys, ::stop, ::checkpoint)) {
                     is FigureNet.Brought -> fetched += a.bytes
                     is FigureNet.Waits -> { checkpoint(); return ends("missing art waits for Wi-Fi", State.WIFI, WIFI_MS) }
@@ -190,7 +202,7 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
         } catch (e: IOException) { return ends("it cannot be saved (${e.message})", State.DISK, SERVERS_MS)
         } catch (e: OutOfMemoryError) { return ends("out of memory", State.MEMORY, SERVERS_MS)
         } catch (e: Exception) { return fault(job, e.toString().take(160), ::ends)
-        } finally { files?.close(); kit.close(); env.over() }
+        } finally { files?.close(); kit.came(read); kit.close() }
     }
     /** once more, then not in this game: the start screen's own try says what it is */
     private fun fault(job: FigureStore.Job, why: String, ends: (String, State, Long?) -> Rest): Rest {
@@ -201,6 +213,7 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
     companion object {
         const val CALM_MS = 60_000L
         const val APART_MS = 5_000L
+        const val WARM_MS = 5 * 60_000L
         private const val SHORT_MS = 1_000L
         private const val POLL_MS = 5_000L
         private const val LONG_MS = 15_000L
@@ -286,7 +299,7 @@ object LiveFigure {
         runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST) }
         while (true) {
             synchronized(lock) { again = false; if (fresh) { fresh = false; r.newGame() } }
-            val ms = try { r.step() } catch (e: Throwable) { FigureStep.say("live picture: ${e.toString().take(160)}"); null }
+            val ms = try { r.step() ?: r.rest() } catch (e: Throwable) { FigureStep.say("live picture: ${e.toString().take(160)}"); null }
             synchronized(lock) {
                 if (!again) { if (ms == null) { thread = null; return }; lock.wait(ms.coerceAtLeast(1L)) }
             }

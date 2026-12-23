@@ -34,6 +34,7 @@ object CdnArchives {
     /**
      * The archive and range that hold [ekey] in the build named by [cdnKey] (.build.info's "CDN Key"), or null.
      * [download] fetches one loose CDN file (its path under the CDN path, e.g. "config/ab/cd/<key>") to a local file.
+     * [stop] is asked before each archive's own index (some 1500 without the combined one): null then, and the caller asks why.
      * The game's own indexes are searched first (no downloads); then the build's indexes the device lacks, downloaded one by one.
      */
     /**
@@ -62,7 +63,7 @@ object CdnArchives {
     }
 
     fun locate(root: File, cache: File, cdnKey: String, ekey: ByteArray, download: (String, File) -> Boolean,
-               log: (String) -> Unit = {}): Hit? {
+               log: (String) -> Unit = {}, stop: () -> Boolean = { false }): Hit? {
         if (!Regex("[0-9a-f]{32}").matches(cdnKey)) return null
         val c = cfg(root, cache, cdnKey, download, log) ?: return null
         val archives = c.archives
@@ -76,7 +77,8 @@ object CdnArchives {
         c.group?.let { g -> listOf(File(root, "Data/indices/$g.index"), File(cache, "indices/$g.index")).firstOrNull { it.isFile }?.let { f ->
             inGroup(f)?.let { return it }
         } }
-        for (a in c.local) find(File(root, "Data/indices/$a.index"), ekey)?.let { return Hit(a, it.first, it.second) }
+        for (a in c.local) { if (stop()) return null; find(File(root, "Data/indices/$a.index"), ekey)?.let { return Hit(a, it.first, it.second) } }
+        if (stop()) return null
         val missing = archives - c.local.toSet()
         // many indexes missing (a folder without them): the build's one combined index (archive-group) instead of hundreds
         if (missing.count { !File(cache, "indices/$it.index").isFile } > MAX_INDEX_DOWNLOADS) {
@@ -89,6 +91,7 @@ object CdnArchives {
         }
         var fetched = 0
         for (a in missing) {
+            if (stop()) return null
             val f = File(cache, "indices/$a.index")
             if (!f.isFile) {
                 val got = synchronized(downloadLock) { f.isFile || run { f.parentFile?.mkdirs(); download(cdnRel("data", a, ".index"), f).also { if (it) fetched++ } } }

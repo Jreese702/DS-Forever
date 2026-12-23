@@ -77,7 +77,7 @@ object FigureStep {
         val store = FigureStore.of(ctx); val from = store.now()
         val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second ?: return null
         val picture = dueJobs(ctx, store, build).firstOrNull()?.key?.takeIf { store.grace(it) }
-        val kit = kitDue(ctx, store, build) && store.grace(FigureKit.stamp(build))
+        val kit = kitDue(ctx, store, build) && FigureKit.work(kitRoot(ctx), build, store.bodies())?.let(store::grace) == true
         if (picture == null && !kit) null else ({ (picture == null || store.settled(picture, from)) && (!kit || !kitDue(ctx, store, build)) })
     }.getOrNull()
 
@@ -107,13 +107,15 @@ object FigureStep {
         val store = FigureStore.of(ctx)
         val jobs = dueJobs(ctx, store, g.buildKey)
         val log = g.log; g.log = null
+        val read = HashSet<Int>()
         try {
             for (j in jobs) {
                 checkpoint()
                 if (!Settings.characterPicture) return             // switched off meanwhile
                 if (tooLittle(GameLife.memAvailableMiB())) return
-                one(ctx, store, g, j, checkpoint, letGoAsked)?.let { openFailed(it); return }
+                one(ctx, store, g, j, read, checkpoint, letGoAsked)?.let { openFailed(it); return }
             }
+            if (LiveFigure.able(ctx)) FigureKit.came(kitRoot(ctx), g.buildKey, read)      // a model the kit had to do without
             // before the heads: Play often comes within seconds
             if (kitDue(ctx, store, g.buildKey)) {
                 checkpoint()
@@ -135,12 +137,12 @@ object FigureStep {
 
     /** one outfit: drawn, or what it lacks is brought (Wi-Fi only) and it is drawn again, in the same run. Not null = why the
      *  others wait too: low memory, or files that were asked for and did not come */
-    private fun one(ctx: Context, store: FigureStore, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean): String? {
+    private fun one(ctx: Context, store: FigureStore, g: GameFiles, j: FigureStore.Job, read: MutableSet<Int>, checkpoint: () -> Unit, letGoAsked: () -> Boolean): String? {
         val net = FigureNet.of(ctx)
         var lost = false; var brought = ""
         // a model names its textures only once it is here
         for (round in 0..ROUNDS) {
-            val r = attempt(store, net, g, j, checkpoint, letGoAsked) ?: return null
+            val r = attempt(store, net, g, j, read, checkpoint, letGoAsked) ?: return null
             if (r.later) return r.why
             var wifi = false; var more = false
             if (r.missing.isNotEmpty() && round < ROUNDS) {
@@ -165,14 +167,14 @@ object FigureStep {
     }
 
     /** null = done (or nothing can be saved), else why there is no picture */
-    private fun attempt(store: FigureStore, net: FigureNet, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean): FigureMaker.No? {
+    private fun attempt(store: FigureStore, net: FigureNet, g: GameFiles, j: FigureStore.Job, read: MutableSet<Int>, checkpoint: () -> Unit, letGoAsked: () -> Boolean): FigureMaker.No? {
         val t0 = System.currentTimeMillis(); val m0 = GameLife.memAvailableMiB()
         var low = m0 ?: 0L
         val what = "race ${j.outfit.race} sex ${j.outfit.sex}, ${j.outfit.worn.size} pieces, ${j.outfit.worn.values.count { it.second != null }} looks told"
         // a full disk: the picture could not be kept either
         if (!runCatching { begin(store, j.key) }.getOrElse { openFailed("nothing can be saved (${it.message})"); return null }) return null
         val r = try {
-            val maker = FigureMaker(g::readLocalTable, { n -> g.readLocal(n) ?: net.keptBy { g.contentKey(n) } }, Drawing(letGoAsked), { GameLife.memAvailableMiB()?.also { low = minOf(low, it) } }, checkpoint)
+            val maker = FigureMaker(g::readLocalTable, { n -> (g.readLocal(n) ?: net.keptBy { g.contentKey(n) })?.also { read += n } }, Drawing(letGoAsked), { GameLife.memAvailableMiB()?.also { low = minOf(low, it) } }, checkpoint)
             maker.make(j.outfit, j.choices) { store.options(j.outfit, it) }.also { if (it is FigureMaker.Made) store.made(j) { f -> save(it, f) } }
         } catch (e: InterruptedException) { throw e
         } catch (e: OutOfMemoryError) { FigureMaker.No("out of memory", again = true)
