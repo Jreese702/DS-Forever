@@ -230,10 +230,10 @@ internal class LiveRun(private val store: FigureStore, private val env: Env) {
 
 object LiveFigure {
     /**
-     * THE DRAWING PROGRAM ([FigureMaker.Native] in a process of its own), set once by the app; [stop] is asked while it works. null = this
+     * THE DRAWING PROGRAM ([FigureHelper], a process of its own; a test sets another); [stop] is asked while it works. null = this
      * build has none: no picture during play, and nothing is made for one. Never [FigureNative]: that one draws inside this process.
      */
-    @Volatile var native: (ctx: Context, stop: () -> Boolean) -> FigureMaker.Native? = { _, _ -> null }
+    @Volatile var native: (ctx: Context, stop: () -> Boolean) -> FigureMaker.Native? = { ctx, stop -> FigureHelper.of(ctx, stop).takeIf { it.available } }
 
     @Volatile private var app: Context? = null
     @Volatile private var one: LiveRun? = null

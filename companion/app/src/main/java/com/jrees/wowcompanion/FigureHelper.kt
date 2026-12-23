@@ -71,6 +71,7 @@ internal class FigureHelper(private val program: File, private val dir: File, pr
             }
         } catch (e: Stopped) { return no("stopped")
         } catch (e: InterruptedException) { Thread.currentThread().interrupt(); return no("stopped")
+        } catch (e: OutOfMemoryError) { return no("out of memory")
         } catch (e: IOException) { return no("$FAULT could not be given its files: ${e.message}")
         } finally { input?.delete(); output?.let { it.delete(); File(it.path + ".part").delete() } }
     }

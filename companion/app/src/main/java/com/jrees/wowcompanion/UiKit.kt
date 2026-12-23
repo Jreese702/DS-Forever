@@ -6330,7 +6330,7 @@ object UiKit {
 
     /** a pencil across [r] (Edit Home's badge pencil: the body, the ferrule, the sharpened tip and its lead), in [colour] with the dark
      *  outline of the kit's marks (the power mark's) */
-    private fun pencilMark(c: Canvas, r: RectF, colour: Int) {
+    internal fun pencilMark(c: Canvas, r: RectF, colour: Int) {
         val d = minOf(r.width(), r.height())
         val cx = r.centerX(); val cy = r.centerY()
         val len = d * 0.62f; val th = d * 0.17f; val o = d * 0.035f
@@ -7498,6 +7498,12 @@ object UiKit {
     fun iconButton(c: Canvas, r: RectF, name: String, state: Button = Button.UP, waiting: Boolean = false) {
         iconButtonP(c, r, name, state, waiting)
         if (waiting) waitOverlay(c, r)
+    }
+
+    /** the same with a [mark] drawn in vectors on it (no picture for it in the kit) */
+    fun iconButton(c: Canvas, r: RectF, state: Button = Button.UP, mark: () -> Unit) = pressed(c, r, state == Button.DOWN) {
+        buttonPlate(c, r, state)
+        mark()
     }
 
     private fun iconButtonP(c: Canvas, r: RectF, name: String, state: Button, waiting: Boolean) = pressed(c, r, state == Button.DOWN || waiting) {

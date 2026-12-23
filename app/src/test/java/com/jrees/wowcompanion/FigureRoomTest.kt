@@ -40,6 +40,8 @@ class FigureRoomTest {
     private val dir: File = Files.createTempDirectory("figure").toFile()
     private val store = FigureStore(dir)
 
+    /** the art root before ANY test draws (the kit's pictures are cached at the first draw); only for the pictures ([shots]) */
+    @Before fun art() { if (System.getenv("FIGURE_SHOTS_DIR") != null) System.getenv("THEME_ART_ROOT")?.let { r -> ArtHarvest::class.java.getDeclaredField("rootDir").also { it.isAccessible = true }.set(null, File(r)) } }
     @Before fun start() { Settings.init(app); Settings.characterPicture = false; FigureStore.useForTest(store); GameUi.character = "Sample-Realm" }
     @After fun end() { Settings.characterPicture = false; FigureStore.useForTest(null); GameUi.character = null; dir.deleteRecursively() }
 
@@ -159,6 +161,83 @@ class FigureRoomTest {
         doc("PAD4"); draw(v); later(20); assertNotNull(picker()); assertTrue(v.stepBackByTouch()); assertNull(picker())
         // leaving the room takes it along
         draw(v); doc("PAD4"); draw(v); later(20); assertNotNull(picker()); v.touchedOut(); assertNull(picker())
+    }
+
+    private fun field(v: CharacterView, f: String) = CharacterView::class.java.getDeclaredField(f).also { it.isAccessible = true }
+    private fun choices() = store.options(store.wish("Sample-Realm")!!, listOf(FigureRules.Option(31, listOf(1, 2, 3), 1, List(6) { 0 }, "Face", listOf("", "", "")))).also { store.wish("Other-Realm", store.wish("Sample-Realm")!!) }     // (a wish tells the room)
+    /** every stop of the page and where each D-pad press leads from it ("slot:1 PADDRIGHT" -> its key, "-" = nowhere) */
+    private fun moves(v: CharacterView): Map<String, String> {
+        val stops = (field(v, "focusables").get(v) as List<*>).map { it!! }
+        val key = stops[0].javaClass.getDeclaredField("key").also { it.isAccessible = true }
+        val go = CharacterView::class.java.declaredMethods.single { it.name == "nearest" }.also { it.isAccessible = true }
+        return stops.flatMap { s -> listOf("PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT").map { p -> "${key.get(s)} $p" to (go.invoke(v, s, p)?.let { key.get(it) as String } ?: "-") } }.toMap()
+    }
+
+    /** the look button stands between Head and Hands: every other move of the D-pad is the one it was, card or no card in the middle */
+    @Test fun theDpadWithTheLookButton() {
+        val v = room(); later(20); field(v, "active").set(v, true)
+        fun at(slot: Int?) { field(v, "focusKey").set(v, slot?.let { "slot:$it" }); field(v, "chosenSlot").set(v, slot); draw(v) }
+        at(null); val none = moves(v); at(1); assertEquals(none, moves(v))
+        fun row(m: Map<String, String>, k: String) = listOf("PADDUP", "PADDDOWN", "PADDLEFT", "PADDRIGHT").joinToString(" ") { m.getValue("$k $it").removePrefix("slot:") }
+        // up, down, left, right from every slot
+        val table = mapOf(
+            1 to "tab:0 2 - 10", 2 to "1 3 - 6", 3 to "2 15 - 7", 15 to "3 5 - 8", 5 to "15 4 - 11", 4 to "5 19 - 12", 19 to "4 9 - 16", 9 to "19 - - 16",
+            10 to "tab:0 6 1 small:0", 6 to "10 7 2 small:0", 7 to "6 8 3 small:0", 8 to "7 11 15 small:0", 11 to "8 12 5 small:0", 12 to "11 13 4 small:0",
+            13 to "12 14 18 small:0", 14 to "13 - 18 small:0", 16 to "19 - 9 17", 17 to "19 - 16 18", 18 to "13 - 17 14")
+        assertEquals(table, table.keys.associateWith { row(none, "slot:$it") })
+        assertEquals(listOf("slot:1", "slot:10", "slot:10", "small:0", "small:0", "small:1"), (0..5).map { none["tab:$it PADDDOWN"] })
+
+        Settings.characterPicture = true; later(4_000); at(null); later(20); draw(v)
+        assertEquals("nothing known to choose from: no button, no stop", none, moves(v))
+        choices(); later(20); draw(v)
+        val want = none + mapOf("slot:1 PADDRIGHT" to "look", "slot:10 PADDLEFT" to "look",
+            "look PADDLEFT" to "slot:1", "look PADDRIGHT" to "slot:10", "look PADDUP" to "tab:0", "look PADDDOWN" to "slot:6")
+        at(null); assertEquals(want, moves(v))
+        for (s in listOf(1, 10, 5)) { at(s); assertEquals("its card in the middle", want, moves(v)) }
+
+        // the walk itself: the card goes for the button, A opens the picker
+        fun press(k: String) { CharacterView::class.java.getDeclaredMethod("press", String::class.java).also { it.isAccessible = true }.invoke(v, k); draw(v) }
+        fun here() = field(v, "focusKey").get(v)
+        at(1); assertEquals(false, field(v, "lookShown").get(v)); press("PADDRIGHT"); assertEquals("look", here()); assertNull(field(v, "chosenSlot").get(v)); assertEquals(true, field(v, "lookShown").get(v))
+        press("PADDRIGHT"); assertEquals("slot:10", here()); assertEquals(10, field(v, "chosenSlot").get(v)); press("PADDLEFT"); assertEquals("look", here())
+        press("PAD1"); later(20); assertNotNull((figureOf(v) as FigurePane).pick)
+        // the button goes away under the cursor (the setting off): the room's own start, no stop that is not there
+        Settings.characterPicture = false; later(20); draw(v); assertEquals(none, moves(v))
+    }
+
+    /** pictures of the room, the bottom screen's and single screen mode's wide page, with a made-up figure: only when FIGURE_SHOTS_DIR is set */
+    @Test fun shots() {
+        val out = File(System.getenv("FIGURE_SHOTS_DIR") ?: return)
+        fun shot(v: CharacterView, name: String, wide: Boolean = false) {
+            v.wideRight = if (wide) SingleMenu.PANEL_W else 0
+            fun once(): Bitmap {
+                val w = if (wide) 1888 else 1240; val h = if (wide) 1000 else 1007
+                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY)); v.layout(0, 0, w, h)
+                Canvas(b).also { it.drawColor(Theme.ink); v.draw(it) }
+                return b
+            }
+            for (i in 0..5) { once(); later(80) }
+            File(out, "$name.png").outputStream().use { once().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        fun person() { store.due("").first().let { j -> store.made(j) { f ->
+            val b = Bitmap.createBitmap(FigureMaker.W, FigureMaker.H, Bitmap.Config.ARGB_8888); val c = Canvas(b); val p = android.graphics.Paint(1)
+            fun box(col: Int, l: Float, t: Float, r: Float, e: Float, round: Float = 24f) { p.color = col; c.drawRoundRect(l, t, r, e, round, round, p) }
+            box(0xFF5A4630.toInt(), 150f, 330f, 205f, 592f); box(0xFF5A4630.toInt(), 215f, 330f, 270f, 592f)
+            box(0xFF6D7F4A.toInt(), 135f, 130f, 285f, 370f, 40f); box(0xFFB08A66.toInt(), 80f, 150f, 128f, 380f); box(0xFFB08A66.toInt(), 292f, 150f, 340f, 380f)
+            box(0xFF8C9AA8.toInt(), 70f, 105f, 165f, 175f, 34f); box(0xFF8C9AA8.toInt(), 255f, 105f, 350f, 175f, 34f)
+            p.color = 0xFFD0A880.toInt(); c.drawOval(165f, 14f, 255f, 128f, p)
+            box(0xFFC8CCD2.toInt(), 352f, 20f, 366f, 420f, 6f)              // a weapon beside the head: what the button lies over
+            val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+            FigureStep.save(FigureMaker.Made(px, 1, emptyList()), f) } } }
+        val v = room(); v.update(JSONObject().put("type", "character").put("combat", false).put("c", JSONObject().put("win", JSONObject().put("open", true).put("ctl", true))))
+        Settings.characterPicture = true; later(4_000); shot(v, "room_waiting")
+        choices(); later(20); shot(v, "room_emblem"); shot(v, "wide_emblem", true)
+        person(); later(20); draw(v); later(400); shot(v, "room_unchosen"); shot(v, "wide_unchosen", true)
+        field(v, "focusKey").set(v, "look"); shot(v, "room_cursor"); shot(v, "wide_cursor", true)
+        store.choose("Sample-Realm", listOf(2)); later(20); shot(v, "room_older"); shot(v, "wide_older", true)
+        person(); later(20); draw(v); later(400); field(v, "focusKey").set(v, null); shot(v, "room_chosen"); shot(v, "wide_chosen", true)
+        field(v, "active").set(v, false); shot(v, "room_touch")
     }
 
     /** the character's name and realm came after its documents: the outfit is noted all the same */

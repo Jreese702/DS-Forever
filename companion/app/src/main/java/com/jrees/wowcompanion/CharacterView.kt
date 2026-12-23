@@ -131,7 +131,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         val own = { UiKit.emblem(c, r, model.who?.clsFile ?: "") }
         val f = figure ?: return own()
         val y = active && lookFree() && focusKey?.startsWith("slot:") != true         // on a slot Y is the slot's
-        if (!f.draw(c, r, own, if (y) yGlyph() else null) { box, act -> lookShown = y; hit(box, "look", act = act) }) own()
+        if (!f.draw(c, r, own, if (y) yGlyph() else null) { box, act -> lookShown = y; hit(box, act = act) }) own()
     }
     /** nothing lies over the room: no menu or list of its own, no question of its own or the game's, no Bind box */
     private fun lookFree() = railFor == null && moreFor == null && kitFor == null &&
@@ -1037,6 +1037,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         f.pane?.let { c.clipRect(it) }
         if (f.slot) UiKit.slotFocus(c, f.r) else UiKit.focus(c, f.r)
         c.restore()
+        if (f.key == LOOK && lookShown) figure?.lookGlyph(c, f.r, yGlyph())
     }
 
     private fun current(): Focus? = focusables.firstOrNull { it.key == focusKey } ?: startFocus()
@@ -1106,14 +1107,16 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         }
     }
 
-    /** the nearest focusable in the pressed direction: along the direction first, sideways counted double */
+    /** the nearest focusable in the pressed direction: along the direction first, sideways counted double. The look button stands between
+     *  Head and Hands and nowhere else: every other move goes as it does without it */
     private fun nearest(cur: Focus, key: String): Focus? {
+        LOOK_WAYS.firstOrNull { it.first == cur.key && it.second == key }?.let { w -> focusables.firstOrNull { it.key == w.third }?.let { return it } }
         val cx = cur.r.centerX(); val cy = cur.r.centerY()
         var best: Focus? = null; var bestScore = Float.MAX_VALUE
         val ddx = when (key) { "PADDRIGHT" -> 1; "PADDLEFT" -> -1; else -> 0 }
         val ddy = when (key) { "PADDDOWN" -> 1; "PADDUP" -> -1; else -> 0 }
         for (f in focusables) {
-            if (f === cur) continue
+            if (f === cur || f.key == LOOK) continue
             // the tab row on top: along it Left / Right only, Down leaves it, Up from the page reaches it (RoomTabRow.mayLand)
             if (!RoomTabRow.mayLand(cur.key.startsWith("tab:"), f.key.startsWith("tab:"), ddx, ddy, toOpen = f.key == "tab:${model.tab.ordinal}")) continue
             val dx = f.r.centerX() - cx; val dy = f.r.centerY() - cy
@@ -1215,6 +1218,8 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
                 hit(mb) { openY(slot) }
             }
         }
+        // the look button's place for the cursor, also while a piece's card covers it: landing there takes the card away ([nearest])
+        figure?.lookBox(middle)?.let { focusables += Focus(LOOK, it, false, null, null, ::openLook) }
         Doll.draw(c, layout, worn(), eq?.optJSONObject("ammo"), eq?.optBoolean("relic") == true,
             alertColours = eq?.optJSONArray("alertc"))
         if (railFor == null) chosenSlot?.let { layout.boxes[it]?.let { box -> UiKit.slotFocus(c, box) } }
@@ -1853,6 +1858,9 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
 
     companion object {
         private const val TAG = "CharacterView"
+        /** the look button's key, and the only ways of the D-pad onto and off it sideways: from, press, to */
+        private const val LOOK = "look"
+        private val LOOK_WAYS = listOf(Triple("slot:1", "PADDRIGHT", LOOK), Triple("slot:10", "PADDLEFT", LOOK), Triple(LOOK, "PADDLEFT", "slot:1"), Triple(LOOK, "PADDRIGHT", "slot:10"))
         /** the box last drawn for drag [key], or null when this frame drew none (issues #91 / #85 / #77, 2026-11-11: was .last { }) */
         internal fun <B> dragBox(drags: List<Pair<B, String>>, key: String?): B? =
             if (key == null) null else drags.lastOrNull { it.second == key }?.first

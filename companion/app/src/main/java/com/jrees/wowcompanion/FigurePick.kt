@@ -214,7 +214,8 @@ class FigurePick(options: List<FigureRules.Option>, chosen: List<Int>, private v
             c.drawBitmap(figure, null, RectF(box.centerX() - w, box.centerY() - h, box.centerX() + w, box.centerY() + h), pBmp)
         }
         frame(c, box, false)
-        if (waits || figure == null) word(c, Tr.t(FigurePane.UPDATES), r.centerX(), box.bottom + 28f, r.width(), 24f, Theme.gold)
+        // with no picture at all the reason, not a promise
+        if (waits || figure == null) word(c, Tr.t(if (waits) FigurePane.UPDATES else FigureSays.line ?: FigurePane.UPDATES), r.centerX(), box.bottom + 28f, r.width(), 24f, Theme.gold)
         UiKit.button(c, done, "Done"); UiKit.button(c, reset, "Reset")
         if (cursor && zone == Zone.BUTTONS) UiKit.focus(c, if (button == 0) done else reset)
         hits.add(done to { press(0) }); hits.add(reset to { press(1) })
