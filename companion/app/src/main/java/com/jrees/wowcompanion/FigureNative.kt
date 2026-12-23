@@ -20,7 +20,7 @@ internal object FigureNative {
      *  Bitmap.setPixels wants colours that are NOT premultiplied: use copyPixelsFromBuffer (bytes R, G, B, A). */
     @JvmStatic external fun draw(desc: String, blobs: Array<ByteArray>, w: Int, h: Int): IntArray?
     /** [draw], given up soon after another thread sets stop[0]: null, "stopped". */
-    @JvmStatic external fun drawUntil(desc: String, blobs: Array<ByteArray>, w: Int, h: Int, stop: BooleanArray): IntArray?
+    @JvmStatic external fun drawUntil(desc: String, blobs: Array<ByteArray>, w: Int, h: Int, stop: BooleanArray?): IntArray?
     /** Files the models name themselves and [desc] has no `file` line for: plus = the raw file, minus = a texture to decode.
      *  Ask again after adding a raw one. A minus one that cannot be had may be left out; [lastError] then says what it cost. */
     @JvmStatic external fun needs(desc: String, blobs: Array<ByteArray>): IntArray?

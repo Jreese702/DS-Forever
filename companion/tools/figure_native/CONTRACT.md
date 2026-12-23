@@ -29,7 +29,8 @@ Added by the drawing library (step 2):
   usable everywhere in place of the .m2; null = keep the whole file. `FigureNative.needs(desc, blobs): IntArray?` = ids to add as `file` lines:
   plus = raw file, minus = texture to decode. Call it again after adding a raw one. A texture you cannot get may be left out (see next line).
 - After a drawn picture `lastError()` is "" or notes, one per line: `skipped ...` = a piece is NOT in the picture (show the emblem),
-  `plain ...` = a piece is there without its second (shine) texture, as in the trial. `lastError()` belongs to the calling thread.
+  `plain ...` = a piece is there without its second (shine) texture, as in the trial. No note for what nobody could see (no opacity, or a lone marker
+  triangle inside the body: the Skyborne's, when the feather colour chosen is "none"). `lastError()` belongs to the calling thread.
 - `drawUntil(desc, blobs, w, h, stop: BooleanArray?)`: the same, given up soon after stop[0] becomes true (null, "stopped").
 - Every part draws before every `second`, whatever the order of the lines.
 - Premultiplied ints go into a Bitmap with copyPixelsFromBuffer (R,G,B,A bytes); Bitmap.setPixels / createBitmap(int[]) want them NOT premultiplied.

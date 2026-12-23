@@ -298,6 +298,9 @@ void paint(Scene& s, int w, int h, Picture& out) {
         for (const Item& it : items) {
             s.check();
             const Placed& x = all[it.which];
+            // a lone triangle is a marker inside the body (the Skyborne's throat), not a piece anybody would miss
+            float solid;
+            const bool missed = visible(*it.batch, solid) && x.model->subs[it.batch->sub].count > 3;
             Paint p;
             p.count = it.batch->ntex;
             for (int k = 0; k < p.count; ++k) {
@@ -313,7 +316,7 @@ void paint(Scene& s, int w, int h, Picture& out) {
                     const auto t = x.tex->find(static_cast<int>(std::min(type, 0xffffu)));
                     if (t != x.tex->end()) p.tex[k] = texture(pick(s.blobs, t->second));
                 }
-                if (!p.tex[k].px)
+                if (!p.tex[k].px && missed)
                     s.note(std::string(k ? "plain" : "skipped") + " geoset " + std::to_string(x.model->subs[it.batch->sub].id) + (x.body ? " of the body" : " of a part") +
                            ": no texture " + (own ? "file " + std::to_string(own) : "type " + std::to_string(type)));
             }

@@ -45,6 +45,8 @@ struct Paint {
     Texture tex[3];
     int count = 0;
 };
+// how solid a batch is; false = nothing of it can be seen
+bool visible(const Batch& b, float& opacity);
 void drawBatch(Canvas& c, const Shape& s, const Batch& b, const Paint& paint, Work& work);
 // marks what the triangles cover, both sides
 void cover(std::vector<uint8_t>& mask, int w, int h, const std::vector<Vec3>& screen, const uint32_t* tri, size_t corners, Work& work);

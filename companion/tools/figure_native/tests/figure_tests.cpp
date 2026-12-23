@@ -111,6 +111,39 @@ int main() {
         CHECK(s.ok && s.pic.notes.find("skipped geoset 401 of the body: no texture type 2\n") != std::string::npos);
         CHECK(s.pic.notes.find("no texture file 902\n") != std::string::npos);
     }
+    {  // but not when nobody could see it: a lone marker triangle inside the body, or a patch of no opacity
+        std::vector<Bytes> b = blobs;
+        uint32_t sub, colour;
+        std::memcpy(&sub, &b[1][32], 4);
+        b[1][sub + 48 + 10] = 3;  // the hand becomes one triangle
+        const Shot one = shoot(head + "geosets 0,401\n" + sheet, b);
+        CHECK(one.ok && one.pic.notes.empty());
+        b = blobs;
+        std::memcpy(&colour, &b[0][8 + 0x4c], 4);
+        const uint32_t n = 1, at = colour + 8 + 20;
+        // the opacity's list and its one key are put where the unused head of the file is
+        const uint32_t where = 0x100, key = 0x110;
+        const int16_t none = 0;
+        std::memcpy(&b[0][at + 12], &n, 4), std::memcpy(&b[0][at + 16], &where, 4);
+        std::memcpy(&b[0][8 + where], &n, 4), std::memcpy(&b[0][8 + where + 4], &key, 4), std::memcpy(&b[0][8 + key], &none, 2);
+        const Shot clear = shoot(head + "geosets 0,401\n" + sheet, b);
+        CHECK(clear.ok && clear.pic.notes.empty());
+    }
+    {  // the ceiling counts triangles that never reach a pixel: 60,000 batches of 20,000 of them would take many seconds
+        Bytes s = f.skin;
+        const auto get = [&](size_t at) { uint32_t v; std::memcpy(&v, &s[at], 4); return v; };
+        const auto put = [&](size_t at, uint32_t v) { std::memcpy(&s[at], &v, 4); };
+        const uint32_t tri = get(16), hand = get(32) + 48, corners = 60000, batches = 60000;
+        Bytes batch(s.begin() + get(40), s.begin() + get(40) + 24);
+        put(12, corners), put(16, static_cast<uint32_t>(s.size()));
+        s.insert(s.end(), f.skin.begin() + tri, f.skin.begin() + tri + 12);
+        s.resize(s.size() + corners * 2 - 12);  // the slab, then corners that are all the same: no area
+        s[hand + 8] = 6, s[hand + 10] = (corners - 6) & 255, s[hand + 11] = (corners - 6) >> 8;
+        put(36, batches), put(40, static_cast<uint32_t>(s.size()));
+        for (uint32_t i = 0; i < batches; ++i) s.insert(s.end(), batch.begin(), batch.end()), batch[4] = 1;
+        const Shot x = shoot(head + "geosets 0,401\n" + sheet, {f.m2, s, red});
+        CHECK(!x.ok && x.error == "too much to draw");
+    }
     {  // files beside the model: asked for by number, drawn like the ones that carry everything; the short form too
         const std::string d = "geosets 0,401\n" + sheet + "tex 2 #3\n";
         const Shot whole = shoot(head + d, {body(kInside, .3f).m2, f.skin, red, green, blue});

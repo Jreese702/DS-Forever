@@ -116,15 +116,21 @@ Canvas::Canvas(int pw, int ph) : w(pw * kFine), h(ph * kFine) {
     z.assign(n, 1e9f);
 }
 
+bool visible(const Batch& b, float& opacity) {
+    opacity = b.opacity * (b.blend > 1 ? b.weight[0] : 1.f);
+    return opacity > .004f && b.blend <= 7;
+}
+
 void drawBatch(Canvas& cv, const Shape& s, const Batch& b, const Paint& paint, Work& work) {
     const Model& m = *s.model;
     const SubMesh& sub = m.subs[b.sub];
     const uint32_t blend = b.blend;
-    const float op = b.opacity * (blend > 1 ? b.weight[0] : 1.f);
-    if (op <= .004f || blend > 7) return;
+    float op;
+    if (!visible(b, op)) return;
     const bool two = b.flags & 4, unlit = b.flags & 1;
     const uint32_t* tri = m.tris.data() + sub.start;
     const size_t count = sub.count / 3;
+    work.spend(4.0 * static_cast<double>(count));  // triangles outside or turned away cost time too
 
     // see-through layers: the far triangles first
     std::vector<uint32_t> order;
@@ -159,7 +165,7 @@ void drawBatch(Canvas& cv, const Shape& s, const Batch& b, const Paint& paint, W
             for (int c = 0; c < 3; ++c) n[c] = f0 * n0[c] + f1 * n1[c] + f2 * n2[c];
             const float len = std::max(std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]), 1e-6f), turn = two && n[0] < -.15f * len ? -1.f : 1.f;
             for (float& c : n) c *= turn / len;
-            Rgba tx[3];
+            Rgba tx[3] = {};
             for (int k = 0; k < paint.count; ++k) {
                 if (!paint.tex[k].px) continue;
                 const int set = b.uv[k];
@@ -201,6 +207,7 @@ void drawBatch(Canvas& cv, const Shape& s, const Batch& b, const Paint& paint, W
 }
 
 void cover(std::vector<uint8_t>& mask, int w, int h, const std::vector<Vec3>& screen, const uint32_t* tri, size_t corners, Work& work) {
+    work.spend(static_cast<double>(corners));
     for (size_t i = 0; i + 2 < corners; i += 3) {
         const Vec3 &a = screen[tri[i]], &b = screen[tri[i + 1]], &c = screen[tri[i + 2]];
         Edges e;
