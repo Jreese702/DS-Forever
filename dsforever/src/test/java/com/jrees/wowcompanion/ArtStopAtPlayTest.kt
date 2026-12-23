@@ -119,6 +119,11 @@ class ArtStopAtPlayTest {
         assertTrue(alone.contains("} catch (e: PausedForGame) {"))
         assertTrue("a stop or a required step asked during the last picture is answered",
             alone.contains("if (stopping) throw StoppedForUpdate()\n        if (yieldBg) throw YieldToRequired()"))
+        // never a second copy of the game files beside the indoor maps' builder: said first, then waited for, then opened
+        val said = alone.indexOf("picturesOn()"); val waited = alone.indexOf("FigureStep.waitToOpen({ IndoorSchedulerStep.holdsFiles() }")
+        assertTrue(said in 0 until waited); assertTrue(waited < alone.indexOf("GameFiles.openLocal(ctx)"))
+        val ready = harvest.indexOf("if (okFirst) set(if (later.isEmpty()) State.Ready")
+        assertTrue("and before Ready lets the builder go on", harvest.indexOf("if (okFirst && FigureStep.due(ctx)) picturesOn()") in 0 until ready)
         // the run says Ready by then, so an update or Repair starts without stopping it first
         assertTrue(harvest.contains("{ checkpoint(); if (filesBusy()) throw FigureLater() }, { letGoAsked() || filesBusy() }"))
         assertTrue("the start screen is told again", harvest.contains("if (state is State.Ready) set(State.Ready); return }"))

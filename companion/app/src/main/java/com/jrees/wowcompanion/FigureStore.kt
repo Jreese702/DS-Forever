@@ -127,6 +127,12 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         if (part("options").optJSONObject(k)?.optJSONArray("l")?.toString() == l.toString()) return
         part("options").put(k, JSONObject().put("at", clock()).put("l", l)); keep("options", WISHES); save()
     }
+    /** the face as the pictures' keys know it: the completed one, told by what differs from the default. So never chosen, the defaults kept on
+     *  purpose and options not known yet are one picture */
+    private fun faceKey(o: FigureOutfit, face: List<Int>): List<Int> {
+        val l = if (face.isEmpty()) emptyList() else options(o.race, o.sex, o.cls)
+        return if (l.isEmpty()) face else FigureFace.full(l, face).filterIndexed { i, c -> c != l[i].default }
+    }
     /** the choices [who]'s player made (one per [options] entry); empty = never chosen, the first allowed ones are drawn */
     @Synchronized fun choices(who: String): List<Int> = faceOf(hash(who))
     private fun faceOf(h: String) = ints(part("face").optJSONObject(h)?.optJSONArray("c"))
@@ -152,8 +158,8 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
      *  game changed. A race without any is remembered too */
     @Synchronized fun headsDue(build: String): List<Job> = wishes(build).filter { file(it.key).isFile }.map { j ->
         val o = j.outfit.copy(worn = emptyMap())
-        Job(j.who, hash("heads|" + key(build, o, j.choices)), o, j.choices)
-    }.filter { part("trying").optInt(it.key) < CRASHES && part("heads").optJSONObject(it.who)?.optString("key") != it.key }.take(HEADS_PER_RUN)
+        Job(j.who, hash("heads|" + key(build, o, faceKey(o, j.choices))), o, j.choices)
+    }.filter { !crashes(it.key) && part("heads").optJSONObject(it.who)?.optString("key") != it.key }.take(HEADS_PER_RUN)
 
     /** [shown]: the choices on the sheet that [write] writes; empty = nothing to show, not asked again */
     fun headsMade(job: Job, shown: List<Int>, write: (File) -> Unit) {
@@ -178,14 +184,14 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         val h = hash(who); val face = faceOf(h)
         val none = View(null, null, false, face.isEmpty())
         val o = wishOf(h) ?: return none
-        val k = key(build, o, face)
+        val k = key(build, o, faceKey(o, face))
         val last = part("shown").optJSONObject(h)?.takeIf { it.optInt("race") == o.race && it.optInt("sex") == o.sex }?.optString("key")
         if (file(k).isFile) {
             if (last != k) { shown(h, k, o); save(); file(k).setLastModified(clock()) }
             return none.copy(file = file(k), key = k)
         }
         // an outfit that was tried and lacks a file or cannot be drawn: the emblem, never the old gear for good
-        if (last == null || part("failed").has(k) || part("trying").optInt(k) >= CRASHES || !file(last).isFile) return none
+        if (last == null || part("failed").has(k) || crashes(k) || !file(last).isFile) return none
         return none.copy(file = file(last), key = last, old = true)
     }
     private fun shown(h: String, k: String, o: FigureOutfit) {
@@ -200,11 +206,11 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
     private fun wishes(build: String): List<Job> {
         val p = part("wish")
         return p.keys().asSequence().toList().sortedByDescending { p.getJSONObject(it).optLong("at") }.mapNotNull { h ->
-            wishOf(h)?.let { o -> faceOf(h).let { Job(h, key(build, o, it), o, it) } } }
+            wishOf(h)?.let { o -> faceOf(h).let { Job(h, key(build, o, faceKey(o, it)), o, it) } } }
     }
 
     private fun mayTry(k: String, since: Long, wifi: Boolean): Boolean {
-        if (part("trying").optInt(k) >= CRASHES) return false                       // it took the app down each time
+        if (crashes(k)) return false                                               // it took the app down each time
         val e = part("failed").optJSONObject(k) ?: return true
         if ((e.optJSONArray("miss")?.length() ?: 0) > 0 && (since <= clock() && e.optLong("at") < since || wifi && e.optBoolean("wifi"))) return true
         // the game brings the art of worn gear itself while it runs, so a missing file is worth another look, but not at every close
@@ -212,12 +218,17 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         return e.optBoolean("again") && (clock() - e.optLong("at")).let { it < 0 || it >= wait }
     }
 
-    /** a picture is being made: a crash of the drawing leaves the mark behind; [end] takes it away */
+    /** a picture is being made: a crash of the drawing leaves the mark behind; [end] takes it away. It lapses after a day: Android's kills and
+     *  an app update leave one too, and those are not the drawing's fault */
     @Synchronized fun begin(key: String) {
-        val p = part("trying"); val n = p.optInt(key)
-        p.put(key, n + 1)
-        try { save() } catch (e: java.io.IOException) { if (n == 0) p.remove(key) else p.put(key, n); throw e }      // not begun
+        val p = part("trying")
+        p.keys().asSequence().toList().filter { marks(it) == 0 }.forEach { p.remove(it) }
+        val was = p.optJSONObject(key)
+        p.put(key, JSONObject().put("n", marks(key) + 1).put("at", clock()))
+        try { save() } catch (e: java.io.IOException) { if (was == null) p.remove(key) else p.put(key, was); throw e }      // not begun
     }
+    private fun marks(k: String): Int = part("trying").optJSONObject(k)?.takeIf { clock() - it.optLong("at") in 0 until MARK_MS }?.optInt("n") ?: 0
+    private fun crashes(k: String) = marks(k) >= CRASHES
     @Synchronized fun end(key: String) { part("trying").remove(key); save() }
 
     fun made(job: Job, write: (File) -> Unit) {
@@ -261,6 +272,7 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         /** a sheet of heads is some fifty small pictures */
         const val HEADS_PER_RUN = 2
         private const val CRASHES = 2
+        private const val MARK_MS = 24 * 3_600_000L
         private val RETRY_MS = longArrayOf(20 * 60_000L, 24 * 3_600_000L, 72 * 3_600_000L, 7 * 24 * 3_600_000L)
 
         private fun hash(t: String) = MessageDigest.getInstance("SHA-256").digest(t.toByteArray()).take(12).joinToString("") { "%02x".format(it) }

@@ -86,8 +86,9 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         }
     }
 
-    /** the face picker comes over the room, once its choices and small pictures are read; [open] is told on the UI thread */
-    fun openPick(open: () -> Unit) {
+    /** the face picker comes over the room, once its choices and small pictures are read; [open] is told on the UI thread. [may] is
+     *  asked then: something else may have come up over the room meanwhile */
+    fun openPick(may: () -> Boolean = { true }, open: () -> Unit) {
         val w = who ?: return
         if (ended || pick != null) return
         val ask = ++asks
@@ -96,7 +97,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
             val heads = runCatching { store.heads(w) }.getOrNull()
             val sheet = heads?.let { runCatching { BitmapFactory.decodeFile(it.first.path) }.getOrNull() }
             ui.post {
-                if (ended || w != who || ask != asks || pick != null || options.none { it.choices.size > 1 }) return@post
+                if (ended || w != who || ask != asks || pick != null || options.none { it.choices.size > 1 } || !may()) return@post
                 pick = FigurePick(options, face, sheet, if (sheet == null) emptyList() else heads!!.second) { l -> io.execute { runCatching { store.choose(w, l) } } }
                 open(); redraw()
             }

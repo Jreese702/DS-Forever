@@ -61,6 +61,9 @@ internal class IndoorScheduler(
          * the game on the 16 GB Thor and Android killed DS Forever): the run lets the game files go AT ONCE, not after a long pause
          */
         fun gameRunning(): Boolean = false
+        /** a character picture is due ([ArtHarvest.pictureNow]): it opens the game files itself, so a pause lets them go AT ONCE (two open
+         *  copies are over 1 GB) */
+        fun picture(): Boolean = false
         /** the player moved within the last few seconds (the user's "only when standing still"): wait */
         fun moving(): Boolean = false
         /** the device is warm (thermal status or headroom) or in battery saver: wait */
@@ -219,7 +222,7 @@ internal class IndoorScheduler(
             val why = pauseReason(signals)
             if (why == null) { cancelSeenAt = 0L; break }
             // 2026-11-24: a game update / install / Repair writing the game's files, or beside the game a load or low memory: let go now
-            if (letGoAtOnce(why)) {
+            if (letGoAtOnce(why) || runCatching { signals.picture() }.getOrDefault(false)) {
                 hurry = true
                 asleep("paused: $why")
                 if (status.phase != Phase.DONE) emit(status.copy(phase = Phase.PAUSED, note = why, now = ""))
@@ -262,8 +265,8 @@ internal class IndoorScheduler(
     fun run(): Outcome {
         dataDir.mkdirs()
         runCatching { generator.memory(memo) }
-        // 2026-11-24: the input fetches before a building ask too (Play, the game, a stop: no further download)
-        runCatching { generator.letGo { runCatching { signals.stop() || signals.gameRunning() }.getOrDefault(true) } }
+        // 2026-11-24: the input fetches before a building ask too (Play, the game, a stop, a picture due: no further download)
+        runCatching { generator.letGo { runCatching { signals.stop() || signals.gameRunning() || signals.picture() }.getOrDefault(true) } }
         var outcome: Outcome? = null
         try {
             return runInner().also { outcome = it }

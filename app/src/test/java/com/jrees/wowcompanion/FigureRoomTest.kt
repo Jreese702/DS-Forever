@@ -92,6 +92,37 @@ class FigureRoomTest {
         assertEquals(before, reds(draw(v))); assertFalse(dir.list()!!.none { it.endsWith(".webp") })
     }
 
+    /** Y opens the picker only where its button is shown: not over a question, not while the cursor is on a slot, not in a room that was left */
+    @Test fun yIsThePickersOnlyWhereItSaysSo() {
+        Settings.characterPicture = true
+        val v = room(); later(4_000); make()
+        store.options(store.wish("Sample-Realm")!!, listOf(FigureRules.Option(31, listOf(1, 2, 3), 1, List(6) { 0 }, "Face", listOf("", "", ""))))
+        var seq = 0
+        fun doc(key: String = "", ask: Boolean = false, box: Boolean = false) = v.update(JSONObject().put("type", "character").put("combat", false).put("c", JSONObject()
+            .put("win", JSONObject().put("open", true).put("ctl", true)).put("eqs", JSONObject().put("row", "eqset").put("mon", 3).put("moff", 4).put("yes", 1).put("no", 2).put("box", box)
+                .also { if (ask) it.put("ask", JSONObject().put("id", 1).put("n", "Tank").put("text", "Save?")) })
+            .also { if (key.isNotEmpty()) it.put("pad", JSONObject().put("seq", ++seq).put("k", key)) }))
+        fun picker() = (figureOf(v) as FigurePane).pick
+        fun y(ask: Boolean = false, box: Boolean = false): Boolean { doc("PAD4", ask, box); draw(v); later(20); return picker() != null }
+        doc(); later(20); draw(v); later(400); draw(v)
+        // the question is up
+        doc(ask = true); draw(v); assertFalse(y(ask = true))
+        // it came in the same breath as the press, before a frame showed it
+        doc(); draw(v); assertFalse(y(ask = true)); doc(); draw(v); assertFalse(y(box = true))
+        // it comes while the page is still being read, or over the page
+        doc(); draw(v); doc("PAD4"); draw(v); doc(ask = true); later(20); assertNull(picker())
+        doc(); draw(v); assertTrue(y()); doc(ask = true); assertNull(picker())
+        // the cursor on a slot whose card a finger closed: Y is the slot's
+        doc(); draw(v)
+        fun set(f: String, x: Any?) = CharacterView::class.java.getDeclaredField(f).also { it.isAccessible = true }.set(v, x)
+        set("focusKey", "slot:5"); set("chosenSlot", null); draw(v)
+        assertEquals("no button for it", false, CharacterView::class.java.getDeclaredField("lookShown").also { it.isAccessible = true }.get(v)); y(); assertNull(picker())
+        v.touchedOut(); set("focusKey", null); set("chosenSlot", null); draw(v)
+        // left at once: the page being read never comes up, whatever the way out
+        doc("PAD4"); draw(v); v.stopAsking(); later(20); assertNull(picker())
+        draw(v); assertTrue(y()); v.stopAsking(); assertNull(picker())
+    }
+
     /** the controller has the room: Y on the figure opens the picker, the pad is the picker's then, the add-on's B closes it and not the room */
     @Test fun theFacePickerOverTheRoom() {
         Settings.characterPicture = true

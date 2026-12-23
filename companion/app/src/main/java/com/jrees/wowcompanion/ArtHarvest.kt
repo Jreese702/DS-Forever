@@ -813,6 +813,8 @@ object ArtHarvest {
         game.use { g ->
             val okFirst = runAll(ctx, g, first, beforePlay = true)
             // Publish the nonblocking phase before waking launch waiters.
+            // (a picture due is said before Ready, or the indoor maps' builder opens a second copy of the files in between)
+            if (okFirst && FigureStep.due(ctx)) picturesOn()
             if (okFirst) set(if (later.isEmpty()) State.Ready else State.Running(false, 0f, later.first().id))
             onBeforePlayDone(okFirst)
             if (!okFirst) return
@@ -821,17 +823,20 @@ object ArtHarvest {
             try {
                 figures(ctx, g)
                 if (later.isNotEmpty() && runAll(ctx, g, later, beforePlay = false)) set(State.Ready)
-            } finally { bgPhase = false }
+            } finally { bgPhase = false; figureOn = false }
         }
     }
 
     /** the character pictures are being made (or their files opened) */
     @Volatile private var figureOn = false
+    /** a character picture is being made or waits for the game files: the indoor maps' builder lets its own copy go at once */
+    val pictureNow: Boolean get() = figureOn
+    private fun picturesOn() { if (!figureOn) { figureOn = true; IndoorSchedulerStep.nudge() } }
     /** the character pictures wished ([FigureStep]), with the game files this run has open. Not a [Step]: it is due by what the player wears, not
      *  by the build. Its failures are its own; only the run's stops leave it */
     private fun figures(ctx: Context, g: GameFiles) {
-        if (!FigureStep.due(ctx)) return
-        figureOn = true; currentStep = FigureStep.ID
+        if (!FigureStep.due(ctx)) { figureOn = false; return }
+        picturesOn(); currentStep = FigureStep.ID
         // left by a stop, the step's name stays for the pause's log line, as a step's does
         try {
             FigureStep.run(ctx, g, { checkpoint(); if (filesBusy()) throw FigureLater() }, { letGoAsked() || filesBusy() })
@@ -862,10 +867,10 @@ object ArtHarvest {
             // the start screen can be back a moment before the game's screen is gone; a launch or Play's hold is never waited out
             for (i in 0 until 10) { if (!LauncherHooks.gameUp() || PlayGate.streamingNow()) break; Thread.sleep(1_000); if (stopping || yieldBg) break }
             checkStop()
-            figureOn = true
-            for (i in 0 until 30) { if (FigureStep.enough() || filesBusy()) break; Thread.sleep(1_000); checkStop() }
+            picturesOn()
+            val why = FigureStep.waitToOpen({ IndoorSchedulerStep.holdsFiles() }, { FigureStep.enough() }, { filesBusy() }) { Thread.sleep(1_000); checkStop() }
             if (filesBusy()) return
-            if (!FigureStep.enough()) { Log.i(TAG, "harvest: no character picture now, low memory"); return }
+            if (why != null) { FigureStep.openFailed(why, FigureStep.SOON_MS); return }
             val game = GameFiles.openLocal(ctx) ?: run { FigureStep.openFailed(GameFiles.lastWhy ?: "the game files could not be opened"); return }
             openedFiles = true
             game.use { checkStop(); figures(ctx, it) }

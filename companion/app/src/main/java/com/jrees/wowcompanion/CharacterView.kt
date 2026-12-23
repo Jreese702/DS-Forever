@@ -113,7 +113,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     private var figure: FigurePane? = null
     private var figureEnded = false
     private val figureUi = android.os.Handler(android.os.Looper.getMainLooper())
-    /** the last frame showed the line that opens the face picker (its button works then) */
+    /** the last frame showed the button that opens the face picker: it works then, and only then */
     private var lookShown = false
     init { figureCheck(); context.atHostEnd(Settings.onChange { figureUi.post { figureCheck() } }); context.atHostEnd { figureEnded = true; figure?.end(); figure = null } }
     private fun figureCheck() {
@@ -127,10 +127,15 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     /** the doll's middle with no piece chosen */
     private fun emblem(c: Canvas, r: RectF) {
         val own = { UiKit.emblem(c, r, model.who?.clsFile ?: "") }
-        if (figure?.draw(c, r, own, if (active) yGlyph() else null) { box, act -> lookShown = true; hit(box, "look", act = act) } != true) own()
+        val f = figure ?: return own()
+        val y = active && lookFree() && focusKey?.startsWith("slot:") != true         // on a slot Y is the slot's
+        if (!f.draw(c, r, own, if (y) yGlyph() else null) { box, act -> lookShown = y; hit(box, "look", act = act) }) own()
     }
+    /** nothing lies over the room: no menu or list of its own, no question of its own or the game's, no Bind box */
+    private fun lookFree() = railFor == null && moreFor == null && kitFor == null &&
+        model.setPad.let { it == null || it.ask == null && !it.box && !it.gameAsks }
     /** the face picker over the room; the add-on holds B for it as for the kit list, so B closes it and not the room */
-    private fun openLook() { closeMore(); figure?.openPick { moreSeen = false; model.setPad?.moreOn?.let { setTap("more on (look)", it) } } }
+    private fun openLook() { if (lookFree()) figure?.openPick(::lookFree) { moreSeen = false; model.setPad?.moreOn?.let { setTap("more on (look)", it) } } }
 
     /** the room holds the controller, as the last CURRENT document said (a document replayed from the log's backlog at app start
      *  tells who held it THEN, and must not leave a stale "held" behind: a later room change would tap `close` for nothing) */
@@ -178,6 +183,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
      */
     fun stopAsking() {
         roomShown = false; openWanted = false
+        figure?.closePick()                                 // also one still being read: it never comes up in a room that was left
     }
 
     fun touchedOut(): Boolean {
@@ -186,7 +192,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         stopAsking(); holdSent = false
         // b-fix (the user on 1462: "... leaves the menu open"): the room left = its More menu / lists are gone with it (never drawn again
         // on the next visit); the add-on forgets its own when the controller goes (onLost / the leave), so nothing is tapped for it here
-        moreFor = null; kitFor = null; moreSeen = false; subSeen = false; closeRailNow(); figure?.closePick()
+        moreFor = null; kitFor = null; moreSeen = false; subSeen = false; closeRailNow()
         return tapCell("out", cell)
     }
 
@@ -252,6 +258,8 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         if ("pad" in changed) model.pad?.let { key -> model.pad = null; pending.addLast(key) }
         if ("eqs" in changed && current) watchTick()                  // bags-gear1 (C6): the game's question pauses the watch
         if ("eqs" in changed && current) model.setPad?.let { sp ->
+            // a question goes over the face picker (nothing told: `moreoff` would drop the question too)
+            if (sp.ask != null || sp.box) figure?.closePick()
             // uneq1: the add-on's `more` went false while the menu is open (B closed it there): one step back here too
             // bags-gear1 (C12): the slide-out too (B on the pad: the add-on closed it, the rail goes back in)
             if (sp.more) moreSeen = true else if (moreSeen && (moreFor != null || kitFor != null || railFor != null || figure?.pick != null)) { moreSeen = false; closeMore(tell = false) }
@@ -1064,7 +1072,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
             // bags-gear1: X = the slide-out (an empty slot too, the ammo slot too); Y = Enchant / Bind on a worn piece
             if (key == "PAD3" && k != null) { chosenSlot = k; openRail(k); return }
             if (key == "PAD4" && k != null && wornHas(k)) { chosenSlot = k; openY(k); return }
-            if (key == "PAD4" && k == null && lookShown) { openLook(); return }
+            if (key == "PAD4" && lookShown) { openLook(); return }
         }
         val cur = current() ?: return
         when (key) {
@@ -1454,7 +1462,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     private fun setQuestion(c: Canvas, w: Float, h: Float) {
         val pad = model.setPad ?: return
         val ask = pad.ask ?: return
-        hits.clear(); focusables.clear(); tabCursors.clear()
+        hits.clear(); focusables.clear(); tabCursors.clear(); lookShown = false
         UiKit.cover(c, RectF(0f, -RoomTabRow.DY, w, h))          // the whole view: the page is drawn RoomTabRow.DY lower
         val r = RectF((w - 980f) / 2f, 260f - RoomTabRow.DY, (w + 980f) / 2f, 640f - RoomTabRow.DY)     // where it stood on the screen
         UiKit.dialog(c, r)

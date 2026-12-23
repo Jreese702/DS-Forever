@@ -1,6 +1,6 @@
 set 551
 2c5b330371fb283170ce1f9817151490  WowCompanion/ActionBar.lua
-16ca318682312e79eb2513e175fa6c09  WowCompanion/Bags.lua
+f5f0a0c7ebefaf71bc02770ece45e917  WowCompanion/Bags.lua
 db0a9115f7945d66f345b32e70b1ee31  WowCompanion/Chat.lua
 922cc518a3522afacf7f7387a47dd4c2  WowCompanion/Coords.lua
 62238d1830cf24f71828b9b2f3cd5be7  WowCompanion/Core.lua

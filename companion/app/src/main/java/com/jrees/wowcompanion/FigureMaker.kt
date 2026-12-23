@@ -27,7 +27,9 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
     class No(val why: String, val missing: List<FigureNeed> = emptyList(), val again: Boolean = missing.isNotEmpty(), val later: Boolean = false) : Result
 
     /** not now: nothing is wrong with what was asked */
-    class Low(why: String) : Exception(why)
+    open class Low(why: String) : Exception(why)
+    /** a table of the game that is not on this device */
+    class NoTable(why: String) : Low(why)
 
     private val packed = HashMap<Int, ByteArray?>()
     /** a table was not here: the app's cache was cleared, not the outfit's fault, so never a no for good */
@@ -56,7 +58,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
      *  null = none, the picker then has its names, colours and numbers. A choice whose files are not here is left out. Throws
      *  [Low] when nothing is wrong with them */
     fun heads(outfit: FigureOutfit, choices: List<Int>, options: List<FigureRules.Option>): FigureFace.Sheet? = try {
-        val tables = source({ pause(); readTable(it) ?: throw Low("the game's table $it is not here") }, ::raw)
+        val tables = source({ pause(); readTable(it) ?: throw NoTable("the game's table $it is not here") }, ::raw)
         val face = FigureFace.full(options, choices)
         val open = HashMap<Int, ByteArray?>()                                      // unpacked textures
         fun head(c: List<Int>, near: Boolean): IntArray? {
@@ -144,11 +146,13 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
 
     companion object {
         const val W = 420; const val H = 600
-        /** the free memory to start with and to go on with, in MB (the indoor maps' own numbers) */
-        const val START_MB = 1024L; const val GO_ON_MB = 384L
+        /** the free memory to go on with, in MB (the indoor maps' own number) */
+        const val GO_ON_MB = 384L
         /** to begin a picture with the game files open already (they are the big part) */
         const val OPEN_MB = 640L
         private val OWN_FILE = Regex("no texture file (\\d+)")
+        /** before they are open: what is left must still do ([OPEN_MB]); opening takes 500 to 630 MB */
+        const val START_MB = OPEN_MB + 640L
         private const val BIG = 4 shl 20
     }
 }

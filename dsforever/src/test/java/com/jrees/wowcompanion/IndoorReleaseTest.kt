@@ -42,6 +42,30 @@ class IndoorReleaseTest {
         assertTrue(logs.any { it.contains("let go") })
     }
 
+    /** two open copies of the game files are over 1 GB: a picture that is due does not wait a minute for the builder's */
+    @Test fun aCharacterPictureGetsThemAtOnce() {
+        val root = Files.createTempDirectory("indoor3").toFile()
+        val sig = Sig(busyNow = true)
+        val s = IndoorScheduler(IndoorBakeStore(root), root, "build", Gen(), object : IndoorScheduler.Signals by sig { override fun picture() = true }, File(root, "data"))
+        assertEquals(IndoorScheduler.Outcome.RELEASED, s.run())
+        assertEquals("not one nap", 0L, sig.t)
+    }
+
+    /** a building's missing files can take minutes to fetch: that ends for the picture too, or it gives up waiting */
+    @Test fun aCharacterPictureEndsTheFetches() {
+        val root = Files.createTempDirectory("indoor4").toFile()
+        val sig = Sig(busyNow = false); var due = false; var asked = { false }; val said = ArrayList<Boolean>()
+        val gen = object : IndoorGenerator by Gen() {
+            override fun letGo(check: () -> Boolean) { asked = check }
+            override fun produce(work: IndoorBakeStore.Work, out: File, yield: IndoorGenerator.Yield) {
+                said += asked(); due = true; sig.busyNow = true; said += asked(); yield.point()
+            }
+        }
+        val s = IndoorScheduler(IndoorBakeStore(root), root, "0123456789abcdef0123456789abcdef", gen, object : IndoorScheduler.Signals by sig { override fun picture() = due }, File(root, "data"))
+        assertEquals(IndoorScheduler.Outcome.RELEASED, s.run())
+        assertEquals(listOf(false, true), said)
+    }
+
     @Test fun noPauseRunsToTheEnd() {
         val root = Files.createTempDirectory("indoor2").toFile()
         val s = IndoorScheduler(IndoorBakeStore(root), root, "0123456789abcdef0123456789abcdef", Gen(), Sig(busyNow = false), File(root, "data"))

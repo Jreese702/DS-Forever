@@ -43,7 +43,7 @@ class FigurePaneTest {
     private var emblems = 0
     private val taps = ArrayList<RectF>()
 
-    @After fun clean() { pane.end(); dir.deleteRecursively() }
+    @After fun clean() { FigureStep.resetForTest(); pane.end(); dir.deleteRecursively() }
 
     private fun who(name: String = "Sample") = CharWho(name, "", 34, "", "Druid", "DRUID", "Night Elf", "", "", 4, 3, true, true)
     private fun gear(chest: Int, look: Int? = chest * 10) = JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 5).put("id", chest).also { if (look != null) it.put("look", look) }))
@@ -126,6 +126,7 @@ class FigurePaneTest {
         pane.note(me, who(), gear(1), false); later(4_000)
         store.options(store.wish(me)!!, listOf(FigureRules.Option(31, listOf(1, 2), 1)))
         pane.openPick { throw AssertionError("opened") }; pane.closePick(); later(20); assertNull(pane.pick)
+        pane.openPick({ false }) { throw AssertionError("over something else") }; later(20); assertNull(pane.pick)
         var n = 0; pane.openPick { n++ }; later(20); assertNotNull(pane.pick); assertEquals(1, n)
     }
 
@@ -139,7 +140,17 @@ class FigurePaneTest {
         tryIt(IllegalStateException("odd")); assertEquals(1, store.headsDue("").size)
         tryIt(IllegalStateException("odd")); assertTrue("not at every close", store.headsDue("").isEmpty())
         assertEquals(listOf(5), store.heads(me)!!.second)
+        // a table that is not on the device may never come: the same
+        store.choose(me, listOf(3)); make(); val t = store.headsDue("").single().key
+        repeat(2) { assertTrue(FigureStep.begin(store, t)); FigureStep.tried(store, t) { throw FigureMaker.NoTable("no table") } }
+        FigureStep.appExit(); assertTrue("the app's close does not take that mark away", store.headsDue("").isEmpty())
         try { FigureStep.save(IntArray(4), 2, 2, File(dir, "none/x.webp")); throw AssertionError("written") } catch (_: java.io.IOException) { }
+    }
+
+    /** opened, and too little is left to draw: the next return to the start screen does not open it all again */
+    @Test fun lowMemoryAfterTheOpenRests() {
+        FigureStep.resetForTest(); assertFalse(FigureStep.tooLittle(FigureMaker.OPEN_MB)); assertFalse(FigureStep.tooLittle(null)); assertFalse(FigureStep.resting)
+        assertTrue(FigureStep.tooLittle(FigureMaker.OPEN_MB - 1)); assertTrue(FigureStep.resting)
     }
 
     @Test fun aFightAndAnotherCharacterWishNothing() {

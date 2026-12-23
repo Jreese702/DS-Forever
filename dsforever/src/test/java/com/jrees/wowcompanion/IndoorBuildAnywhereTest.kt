@@ -471,9 +471,16 @@ class IndoorBuildAnywhereTest {
         assertTrue("a stop since the open: let go", IndoorSchedulerStep.letGoAfterOpen(null, stopping = true))
         assertFalse("nothing since: it builds", IndoorSchedulerStep.letGoAfterOpen(null, stopping = false))
         assertFalse("a pause as ever (the scheduler's own gate)", IndoorSchedulerStep.letGoAfterOpen(PlayGate.PLAYER_MOVING, stopping = false))
+        assertTrue("a character picture waits for them", IndoorSchedulerStep.letGoAfterOpen(PlayGate.ART_FIRST, stopping = false, picture = true))
+        // the claim is seen by whoever asks from then on, and given back when a wait came up meanwhile
+        var seen = false
+        assertFalse(IndoorSchedulerStep.claimFiles { seen = IndoorSchedulerStep.holdsFiles(); PlayGate.ART_FIRST })
+        assertTrue("said before it asks", seen); assertFalse(IndoorSchedulerStep.holdsFiles())
+        try { assertTrue(IndoorSchedulerStep.claimFiles { null }); assertTrue(IndoorSchedulerStep.holdsFiles()) } finally { f.setBoolean(IndoorSchedulerStep, false) }
         val run = src("companion/app/src/main/java/com/jrees/wowcompanion/IndoorSchedulerStep.kt")
             .substringAfter("private fun runOnce(").substringBefore("factory.open(g)")
-        assertTrue("the open is marked before it starts", run.indexOf("filesOpening = true") in 0 until run.indexOf("GameFiles.open(ctx)"))
+        assertTrue("no gap between opening and open", src("companion/app/src/main/java/com/jrees/wowcompanion/IndoorSchedulerStep.kt").contains("holdsFiles(): Boolean = filesOpening || filesOpen "))
+        assertTrue("the open is marked before it starts", run.indexOf("if (!claimFiles {") in 0 until run.indexOf("GameFiles.open(ctx)"))
         assertTrue("and checked right after it", run.indexOf("letGoAfterOpen(") > run.indexOf("GameFiles.open(ctx)"))
     }
 

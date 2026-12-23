@@ -137,6 +137,55 @@ class FigureStoreTest {
         store().begin(k); assertTrue(store().due("1", now, wifi = true).isEmpty()); assertNull(store().view("A", "1").file)
     }
 
+    /** Android's kill or an app update in the middle of a drawing leaves the same mark as a crash */
+    @Test fun aCrashIsHeldAgainstAPictureForADay() {
+        val s = store(); s.wish("A", a); val k = s.due("1").single().key; val hour = 3_600_000L
+        s.begin(k); now += hour; s.begin(k); assertTrue(s.due("1").isEmpty())
+        now += 23 * hour; assertTrue("not a day since the last", store().due("1").isEmpty())
+        now += hour; assertEquals(1, store().due("1").size)
+        // from the start again, and what lapsed goes from the file
+        val t = store(); t.begin("other"); assertFalse(k in File(dir, "state.json").readText()); t.begin(k); assertEquals(1, t.due("1").size)
+        t.begin(k); assertTrue(t.due("1").isEmpty())
+        // the heads the same
+        t.wish("B", b); t.made(t.due("1").single(), ::picture); val h = t.headsDue("1").single().key; t.begin(h); t.begin(h); assertTrue(t.headsDue("1").isEmpty())
+        now += 25 * hour; assertEquals(h, t.headsDue("1").single().key)
+    }
+
+    @Test fun theAppsOwnCloseIsNoCrash() {
+        val s = store(); s.wish("A", a); val k = s.due("1").single().key
+        FigureStep.resetForTest()
+        try {
+            repeat(3) { assertTrue(FigureStep.begin(s, k)); FigureStep.appExit(); FigureStep.resetForTest() }
+            assertEquals(1, store().due("1").size); assertFalse(k in File(dir, "state.json").readText())
+            FigureStep.appExit(); assertFalse("nothing is begun while the app closes", FigureStep.begin(s, k)); assertFalse(k in File(dir, "state.json").readText())
+        } finally { FigureStep.resetForTest() }
+    }
+
+    @Test fun theGameFilesAreOpenedOnceTheBuilderAndTheMemoryAllow() {
+        var naps = 0; var held = 5; var free = 9
+        fun ask(busy: () -> Boolean = { false }) = FigureStep.waitToOpen({ held > 0 }, { held <= 0 && free <= 0 }, busy) { naps++; if (held > 0) held-- else free-- }
+        assertNull(ask()); assertEquals("first the builder's copy, then the memory", 14, naps)
+        naps = 0; held = 1000; assertTrue(ask()!!.contains("indoor maps")); assertTrue("$naps", naps in 60..90)
+        naps = 0; held = 0; free = 1000; assertEquals("low memory", ask()); assertTrue("$naps", naps in 20..40)
+        naps = 0; held = 1000; ask { true }; assertEquals("the game's files are being written: at once", 0, naps)
+        // opening costs up to 630 MB: with less than this an open could only be for nothing
+        assertTrue(FigureMaker.START_MB - 630 >= FigureMaker.OPEN_MB)
+    }
+
+    /** Done in the picker with nothing changed: the same face, so the same picture and the same heads */
+    @Test fun theDefaultsKeptOnPurposeAreTheSamePicture() {
+        val s = store(); val me = "Sample-Realm"; s.wish(me, a)
+        val j = s.due("1").single()                                          // keyed before anybody knows the options
+        s.options(a, listOf(FigureRules.Option(31, listOf(1, 2, 3), 2), FigureRules.Option(32, listOf(9), 9)))
+        s.made(j, ::picture); s.headsMade(s.headsDue("1").single(), listOf(1, 2), ::picture)
+        fun same() = s.view(me, "1").let { !it.old && it.key == j.key } && s.due("1").isEmpty() && s.headsDue("1").isEmpty()
+        assertTrue(same()); s.choose(me, listOf(2, 9)); assertTrue("Done", same()); assertFalse(s.view(me, "1").unchosen)
+        s.choose(me, listOf(77, 9)); assertTrue("not allowed any more: drawn as the default", same())
+        s.choose(me, listOf(3, 9)); assertTrue(s.view(me, "1").old); assertEquals(listOf(3, 9), s.due("1").single().choices)
+        s.made(s.due("1").single(), ::picture); assertEquals(1, s.headsDue("1").size)
+        s.choose(me, emptyList()); assertTrue("Reset", s.view(me, "1").let { it.key == j.key && it.unchosen })
+    }
+
     @Test fun aFullDiskAndACutPicture() {
         val s = store(); s.wish("A", a); val j = s.due("1").single()
         // the picture does not fit: nothing of it stays, and the outfit is still to be drawn
@@ -314,7 +363,7 @@ class FigureStoreTest {
         // asked to let go: the run's own reason, never "there are none"
         var stop = false
         try { of(pen { stop = true; null }, check = { if (stop) throw Stop() }).heads(bare, emptyList(), o); throw AssertionError("went on") } catch (_: Stop) { }
-        try { FigureMaker({ null }, { null }, q, { 2000 }, {}).heads(bare, emptyList(), o); throw AssertionError("none for good") } catch (_: FigureMaker.Low) { }
+        try { FigureMaker({ null }, { null }, q, { 2000 }, {}).heads(bare, emptyList(), o); throw AssertionError("none for good") } catch (_: FigureMaker.NoTable) { }
     }
 
     @Test fun lowMemoryAndStopsAreNotTheOutfitsFault() {
