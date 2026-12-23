@@ -37,6 +37,27 @@ class GameFiles private constructor(private val handle: Long, val root: File, va
      */
     @Volatile private var closed = false
 
+    /**
+     * THE CHARACTER'S PICTURE READS ONLY WHAT IS HERE: the whole file by fileDataID from this device (the game's folder or this app's own
+     * cache), or null. Never a download, whatever the network ([read] fetches a missing file by itself). It is also left out of the counts
+     * that judge the folder (DataStaleness, [missWindow], the damage marks): most gear art is not on a device, and that is normal.
+     */
+    fun readLocal(fid: Int): ByteArray? = local("file $fid", fid) { CascNative.read(handle, fid) }
+    /** [readLocal] for a table's bytes (the encrypted parts come as zeros; [Db2] skips them) */
+    fun readLocalTable(fid: Int): ByteArray? = local("table $fid", fid) { CascNative.readDb2(handle, fid) }
+
+    private fun local(label: String, fid: Int, load: () -> ByteArray?): ByteArray? = synchronized(accessLock) {
+        log?.fids?.add(fid)
+        lastReadWhy = null
+        if (closed) { lastReadWhy = "$label: the game files are closed (the art run let go)"; return@synchronized null }
+        CascNative.takeNeed()
+        val bytes = load()
+        status = CascNative.lastStatus()
+        CascNative.takeNeed()              // the miss leaves a wish for the file behind: dropped, or a later read would fetch it
+        if (bytes == null) lastReadWhy = "$label: not read from this device (status $status, CascLib error ${CascNative.lastReadError()})"
+        bytes
+    }
+
     private fun readAsset(label: String, load: () -> ByteArray?): ByteArray? = synchronized(accessLock) {
         lastReadWhy = null
         if (closed) { lastReadWhy = "$label: the game files are closed (the art run let go)"; return@synchronized null }
