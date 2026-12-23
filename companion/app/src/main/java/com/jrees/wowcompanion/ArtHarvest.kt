@@ -754,7 +754,7 @@ object ArtHarvest {
     @Volatile private var openedFiles = false
 
     private fun work(ctx: Context, onBeforePlayDone: (Boolean) -> Unit) {
-        openedFiles = false
+        openedFiles = false; figureTurn = true
         if (GameFiles.activeBuild(GameFiles.gameRoot(ctx)) == null) {
             set(State.Failed("no game files found in ${GameFiles.gameRoot(ctx).path}"))
             onBeforePlayDone(false)
@@ -829,13 +829,15 @@ object ArtHarvest {
 
     /** the character pictures are being made (or their files opened) */
     @Volatile private var figureOn = false
+    /** this pass of the worker makes the pictures now or still comes to them. After that only maps and icons are built: Play waits for none of it */
+    @Volatile private var figureTurn = false
     /** a character picture is being made or waits for the game files: the indoor maps' builder lets its own copy go at once */
     val pictureNow: Boolean get() = figureOn
     private fun picturesOn() { if (!figureOn) { figureOn = true; IndoorSchedulerStep.nudge() } }
     /** the character pictures wished ([FigureStep]), with the game files this run has open. Not a [Step]: it is due by what the player wears, not
      *  by the build. Its failures are its own; only the run's stops leave it */
     private fun figures(ctx: Context, g: GameFiles) {
-        if (!FigureStep.due(ctx)) { figureOn = false; return }
+        if (!FigureStep.due(ctx)) { figureOn = false; figureTurn = false; return }
         picturesOn(); currentStep = FigureStep.ID
         // left by a stop, the step's name stays for the pause's log line, as a step's does
         try {
@@ -844,7 +846,7 @@ object ArtHarvest {
         } catch (e: PausedForGame) { FigureStep.cut(begun = true); throw e
         } catch (e: FigureLater) { Log.i(TAG, "harvest: the character picture waits: the game's files are being written")
         } catch (e: InterruptedException) { throw e } catch (e: Throwable) { Log.w(TAG, "figures", e)
-        } finally { figureOn = false }
+        } finally { figureOn = false; figureTurn = false }
         currentStep = null
     }
     /** the pictures wait for another run; the art run itself goes on */
@@ -852,16 +854,27 @@ object ArtHarvest {
     /** the game's update, an install or Repair writes the game's files. The run may say Ready by now, so those do not stop it first */
     private fun filesBusy(): Boolean = runCatching { LauncherHooks.filesBusy() }.getOrDefault(false)
     /** all other art is there (the usual case): the game files open for the pictures alone, only with the game closed and memory to spare,
-     *  which comes back over some seconds after the game went. Never a download, never a failure of the art. With the game up the worker
+     *  which comes back over some seconds after the game went. No download but [openFetching]'s, never a failure of the art. With the game up the worker
      *  ends, as it does without a picture (parked with nothing pending, asked icons would wake it over and over): the start screen
      *  after the game starts the art again */
     private fun figuresAlone(ctx: Context) {
-        if (!FigureStep.due(ctx)) return
-        try { figuresOpened(ctx) } finally { figureOn = false; currentStep = null; synchronized(waiters) { bgPhase = false } }
+        if (!FigureStep.due(ctx)) { figureTurn = false; return }
+        try { figuresOpened(ctx) } finally { figureOn = false; figureTurn = false; currentStep = null; synchronized(waiters) { bgPhase = false } }
         // asked while the last picture was drawn ([start] and [stopForUpdate] count on this run to answer)
         if (stopping) throw StoppedForUpdate()
         if (yieldBg) throw YieldToRequired()
     }
+    /** the game's file list is gone from the app's cache (cleared, or trimmed by Android), and with all other art made nothing else would bring it
+     *  back: fetched as after a game update, on Wi-Fi, once in a run of the app. null = not that, or it did not come ([GameFiles.lastWhy]) */
+    private fun openFetching(ctx: Context): GameFiles? {
+        if (listFetched || FigureSays.codeOf(GameFiles.lastWhy.orEmpty()) != FigureSays.Code.LIST || !FigureNet.wifi(ctx)) return null
+        listFetched = true; FigureStep.say("the game's file list is fetched again")
+        GameFiles.onTables = { checkStop() }
+        val g = try { GameFiles.open(ctx) } finally { GameFiles.onTables = null }
+        if (g == null) checkStop()                                 // a stop is not a failure
+        return g
+    }
+    @Volatile private var listFetched = false
     private fun figuresOpened(ctx: Context) {
         bgPhase = true
         try {
@@ -872,7 +885,7 @@ object ArtHarvest {
             val why = FigureStep.waitToOpen({ IndoorSchedulerStep.holdsFiles() }, { FigureStep.enough() }, { filesBusy() }) { Thread.sleep(1_000); checkStop() }
             if (filesBusy()) return
             if (why != null) { FigureStep.openFailed(why, FigureStep.SOON_MS); return }
-            val game = GameFiles.openLocal(ctx) ?: run { FigureStep.openFailed(GameFiles.lastWhy ?: "the game files could not be opened"); return }
+            val game = GameFiles.openLocal(ctx) ?: openFetching(ctx) ?: run { FigureStep.openFailed(GameFiles.lastWhy ?: "the game files could not be opened"); return }
             openedFiles = true
             // Play mostly comes during the open, its longest single step
             game.use { try { checkStop() } catch (e: PausedForGame) { FigureStep.cut(begun = true); throw e }; figures(ctx, it) }
@@ -885,12 +898,12 @@ object ArtHarvest {
     /** Play was pressed with a character picture on its way: a question to ask again and again, true = wait on (never past
      *  [FigureStep.GRACE_MS]). null = nothing to wait for, as always with the setting off. Asked before Play holds the art */
     fun pictureBeforePlay(ctx: Context): (() -> Boolean)? {
-        if (!Settings.characterPicture || worker?.isAlive != true) return null
+        if (!Settings.characterPicture || !figureTurn || worker?.isAlive != true) return null
         val store = FigureStore.of(ctx); val from = store.now()
         val key = FigureStep.graceKey(ctx) ?: return null
         val end = System.nanoTime() + FigureStep.GRACE_MS * 1_000_000L
         FigureStep.say("Play waits for the picture")
-        return { graceOn(System.nanoTime() < end, worker?.isAlive == true, FigureStep.resting, store.settled(key, from)) }
+        return { graceOn(System.nanoTime() < end, figureTurn && worker?.isAlive == true, FigureStep.resting, store.settled(key, from)) }
     }
     /** pure (the tests) */
     internal fun graceOn(time: Boolean, alive: Boolean, resting: Boolean, settled: Boolean): Boolean = time && alive && !resting && !settled

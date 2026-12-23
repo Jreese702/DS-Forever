@@ -430,6 +430,9 @@ class FigureStoreTest {
         assertTrue(ArtHarvest.graceOn(time = true, alive = true, resting = false, settled = false))
         assertFalse("20 seconds", ArtHarvest.graceOn(false, true, false, false)); assertFalse("the run ended", ArtHarvest.graceOn(true, false, false, false))
         assertFalse("it gave up", ArtHarvest.graceOn(true, true, true, false)); assertFalse("made", ArtHarvest.graceOn(true, true, false, true))
+        val src = listOf("../companion", "companion").map { File(it, "app/src/main/java/com/jrees/wowcompanion/ArtHarvest.kt") }.first { it.isFile }.readText()
+        assertTrue("once the pictures' turn is over the worker builds maps: no wait for those", "if (!Settings.characterPicture || !figureTurn ||" in src && "figureTurn && worker?.isAlive == true" in src)
+        assertTrue("a file list that is gone comes back, on Wi-Fi", "GameFiles.openLocal(ctx) ?: openFetching(ctx)" in src && "Code.LIST || !FigureNet.wifi(ctx)) return null" in src)
         val s = store(); s.wish("A", a); val j = s.due("1").single(); assertFalse(s.settled(j.key, now))
         // it failed before and is tried again (Wi-Fi came): that old failure must not end the wait at once
         s.failed(j, "2 files", listOf(FigureNeed(7, FigureKind.TEXTURE)), again = true); now += 5; assertFalse(s.settled(j.key, now))

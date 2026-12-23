@@ -55,7 +55,7 @@ object BottomTiles {
     const val INPUT = "input"
     /** the character's own picture in the Character room (Settings.characterPicture, [FigureStep]) */
     const val FIGURE = "figure"
-    const val FIGURE_SAYS = "Updates the next time you start the game. Missing art: Wi-Fi only, about 2 MB per outfit"
+    const val FIGURE_SAYS = "Updates at the next start. Missing art: Wi-Fi only, about 2 MB per outfit, more after a game update"
 
     /** what the tiles read besides the settings: Spells' D-pad state (the DS WoW toolbar; null = an older add-on), the character */
     data class Env(val dpad: PadMapModel.Dpad?, val who: String?)
