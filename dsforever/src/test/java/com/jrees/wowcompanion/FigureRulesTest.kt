@@ -207,6 +207,60 @@ class FigureRulesTest {
         assertEquals(listOf("part 1410 1411 6 1", "part 1412 1413 5 1"), lines(figure(w, mapOf(FigureRules.SHOULDER to 140))).filter { it.startsWith("part") })
     }
 
+    /** the game's own answer has the left shoulder's look apart from the right one's */
+    @Test fun twoShoulderLooks() {
+        val w = World()
+        for ((id, m, t) in listOf(Triple(140, 141, 906), Triple(142, 143, 907))) { w.item(id, m = m, m2 = m, t = t); w.paint(t); w.gear(m, m * 10, side = 0); w.gear(m, m * 10 + 2, side = 1) }
+        w.put(FigureTable.ITEM_LOOK, 77343, 999, 0, 24531); w.put(FigureTable.APPEARANCE, 24531, 0)
+        fun on(look: Int?, left: Int?) = FigureRules.dress(FigureRules.Look(1, 0, 1, mapOf(FigureRules.SHOULDER to FigureRules.Worn(140, look, left))), w)
+        fun parts(look: Int?, left: Int?) = lines(on(look, left) as FigureRules.Figure).filter { it.startsWith("part") || it.startsWith("ptex") }
+        val left = listOf("part 1410 1411 6 1", "ptex 2 906"); val right = listOf("part 1412 1413 5 1", "ptex 2 906")
+        assertEquals("the item's own on both", left + right, parts(null, null))
+        assertEquals("another one on the left", listOf("part 1430 1431 6 1", "ptex 2 907") + right, parts(1400, 1420))
+        assertEquals("another one on the right", left + listOf("part 1432 1433 5 1", "ptex 2 907"), parts(1420, 1400))
+        assertEquals("the left one hidden", right, parts(1400, 77343))
+        assertEquals("the right one hidden", left, parts(77343, 1400))
+        assertEquals("both hidden", emptyList<String>(), parts(77343, null))
+        w.put(FigureTable.DISPLAY_PAINT, 9, 0, 906, 142)
+        assertTrue("one paints the body, the other does not: not told apart by the tables", "differently" in why(on(1400, 1420)))
+        assertEquals("both the same one that paints", 2, parts(1420, null).count { it.startsWith("part") })
+    }
+
+    /** the game's hidden looks have an ItemAppearance row whose display is 0 */
+    @Test fun aHiddenLookShowsNothing() {
+        val w = World()
+        w.item(110, m = 120, t = 904, rule = 5); w.paint(904); w.gear(120, 1200); w.put(FigureTable.HELMET, 1, 0, 0, 5)
+        w.item(100, geo = listOf(0, 0, 1)); w.put(FigureTable.DISPLAY_PAINT, 1, 0, 904, 100)
+        w.put(FigureTable.ITEM_LOOK, 77344, 999, 0, 29124); w.put(FigureTable.APPEARANCE, 29124, 0)
+        fun on(look: Int?) = FigureRules.dress(FigureRules.Look(1, 0, 1, mapOf(FigureRules.HEAD to FigureRules.Worn(110, look), FigureRules.CHEST to FigureRules.Worn(100, look))), w)
+        assertTrue("worn: the hair is hidden", 2 !in geosets(on(null) as FigureRules.Figure))
+        val f = on(77344) as FigureRules.Figure
+        assertEquals("as with nothing worn", lines(figure(w, emptyMap())), lines(f)); assertTrue(f.leftOut.isEmpty())
+        w.put(FigureTable.APPEARANCE, 29124, 4711)
+        assertTrue("a display the tables do not have is still refused", "not in the game's tables" in why(on(77344)))
+        w.rows[FigureTable.APPEARANCE]!!.remove(29124); w.put(FigureTable.APPEARANCE, 1, 1)
+        assertTrue("so is an appearance they do not have", "not in the game's tables" in why(on(77344)))
+    }
+
+    @Test fun aHelmThatBringsItsOwnTexture() {
+        val w = World(); w.item(110, m = 120); w.gear(120, 1200)
+        assertTrue("its model wants a texture nobody names", "texture of type 2" in why(answer(w, mapOf(FigureRules.HEAD to 110))))
+        w.models[1200] = FigureModel(1201, listOf(FigureModel.Piece(0, intArrayOf(0), intArrayOf(7000))), setOf(0))
+        val f = figure(w, mapOf(FigureRules.HEAD to 110))
+        assertEquals(listOf("part 1200 1201 11 1"), lines(f).filter { it.startsWith("p") }); assertTrue(f.leftOut.isEmpty())
+        w.item(110, m = 120, t = 999)
+        assertEquals("one that names a texture without a file", listOf(FigureRules.HEAD), figure(w, mapOf(FigureRules.HEAD to 110)).leftOut)
+    }
+
+    @Test fun theGuildsOwnTabardIsLeftOff() {
+        val w = World(); w.paint(904); w.item(103, geo = listOf(1)); w.item(104, geo = listOf(1))
+        w.put(FigureTable.APPEARANCE, 104, FigureRules.GUILD_TABARD); w.put(FigureTable.DISPLAY, FigureRules.GUILD_TABARD, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0)
+        w.put(FigureTable.DISPLAY_PAINT, 1, 0, 904, FigureRules.GUILD_TABARD)
+        assertTrue("another tabard is drawn", 1202 in geosets(figure(w, mapOf(FigureRules.TABARD to 103))))
+        val f = figure(w, mapOf(FigureRules.TABARD to 104))
+        assertEquals("the rest of the figure stays", lines(figure(w, emptyMap())), lines(f)); assertTrue(f.leftOut.isEmpty() && "crest" in f.notes.single())
+    }
+
     @Test fun theShownLookBeatsTheItem() {
         val w = World()
         w.item(150, geo = listOf(0)); w.item(151, geo = listOf(1))
@@ -222,8 +276,10 @@ class FigureRulesTest {
         assertTrue("race 77" in why(answer(w, emptyMap(), race = 77)))
         assertTrue("sex" in why(answer(w, emptyMap(), sex = 2)))
         assertTrue("an item without a look", "item 160" in why(answer(w, mapOf(FigureRules.CHEST to 160))))
-        w.item(161, m = 5)
+        w.item(161, m = 5, t = 901)
         assertTrue("a chest with a model of its own", "a model of its own" in why(answer(w, mapOf(FigureRules.CHEST to 161))))
+        w.item(161, m = 5, m2 = 5)
+        assertEquals("one that names no texture for it is a chest like any other", lines(figure(w, emptyMap())), lines(figure(w, mapOf(FigureRules.CHEST to 161))))
         w.item(162); w.put(FigureTable.DISPLAY_PAINT, 9, 0, 999, 162)
         assertTrue("a texture no table names", "texture" in why(answer(w, mapOf(FigureRules.CHEST to 162))))
         w.item(163, m = 164, t = 907, kind = 17, sheathe = 1, cls = 2); val g = World().also { it.item(163, m = 164, kind = 17, sheathe = 1, cls = 2); it.gear(164, 1640) }

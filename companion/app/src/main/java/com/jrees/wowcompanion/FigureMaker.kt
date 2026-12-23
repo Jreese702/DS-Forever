@@ -32,6 +32,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
     private val packed = HashMap<Int, ByteArray?>()
     /** a table was not here: the app's cache was cleared, not the outfit's fault, so never a no for good */
     private var noTable = false
+    private fun noMemory(said: String) = said == "out of memory" || said == "std::bad_alloc"
     /** a file as it is on the device (a body: cut down), read once; null = not here */
     private fun raw(id: Int): ByteArray? {
         if (packed.containsKey(id)) return packed[id]
@@ -63,7 +64,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
             val blobs = a.files.map { n -> (if (n.kind == FigureKind.TEXTURE) open.getOrPut(n.file) { raw(n.file)?.let(::texture) } else raw(n.file)) ?: return null }
             pause()
             return native.draw(a.text + (if (near) "head 1.15\n" else "head 1.7\n"), blobs.toTypedArray(), FigureFace.PX, FigureFace.PX)
-                .also { if (it == null && native.lastError() == "stopped") { checkpoint(); throw Low("stopped") } }
+                .also { if (it == null) native.lastError().let { said -> if (said == "stopped") checkpoint(); if (said == "stopped" || noMemory(said)) throw Low(said) } }
         }
         val own = arrayOf(head(face, false), head(face, true))
         val keep = open.keys.toSet()
@@ -109,7 +110,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
         val asked = a.plain.map { it.file }.toHashSet()
         val lacks = ArrayList<FigureNeed>()
         for (round in 0 until 4) {
-            val ids = (native.needs(text.toString(), blobs.toTypedArray()) ?: return No(native.lastError())).filter { asked.add(Math.abs(it)) }
+            val ids = (native.needs(text.toString(), blobs.toTypedArray()) ?: return native.lastError().let { No(it, again = noMemory(it)) }).filter { asked.add(Math.abs(it)) }
             if (ids.isEmpty()) break
             for (i in ids) {
                 val id = Math.abs(i); val kind = if (i < 0) FigureKind.TEXTURE else FigureKind.SKIN
@@ -124,10 +125,12 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
         val said = native.lastError()
         if (argb == null) {
             if (said == "stopped") checkpoint()                                // throws the run's own reason
-            return No(said.ifEmpty { "the drawing gave no picture" }, later = said == "stopped")
+            return No(said.ifEmpty { "the drawing gave no picture" }, again = noMemory(said), later = said == "stopped")
         }
         val notes = said.lines().filter { it.isNotBlank() }
-        notes.firstOrNull { it.startsWith("skipped") }?.let { return No(it, lacks) }
+        // the rules leave out a texture a model names itself when it is not here; where it was the piece's main one it is needed after all
+        val cut = notes.filter { it.startsWith("skipped") }
+        if (cut.isNotEmpty()) return No(cut[0], (lacks + cut.mapNotNull { OWN_FILE.find(it)?.groupValues?.get(1)?.toIntOrNull() }.map { FigureNeed(it, FigureKind.TEXTURE) }).distinct())
         return Made(argb, blobs.size, a.notes + notes)
     }
 
@@ -145,6 +148,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
         const val START_MB = 1024L; const val GO_ON_MB = 384L
         /** to begin a picture with the game files open already (they are the big part) */
         const val OPEN_MB = 640L
+        private val OWN_FILE = Regex("no texture file (\\d+)")
         private const val BIG = 4 shl 20
     }
 }

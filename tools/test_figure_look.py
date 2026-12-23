@@ -1,4 +1,4 @@
-"""THE CHARACTER PICTURE'S FACTS from the add-on (Character.lua c22, Bags.lua bags-look1; the owner, 2026-12-22: "Yes, build it"),
+"""THE CHARACTER PICTURE'S FACTS from the add-on (Character.lua c22, Bags.lua bags-look2; the owner, 2026-12-22: "Yes, build it"),
 off-device: the REAL Safety / TapPad / Bags / Character files in Lua 5.1 with stand-in game functions.
   A  who: raceId, sex, helm, cloak as numbers / flags; each worn row a figure shows carries `look`; neck, rings, trinkets are never asked
   B  hidden values: a secret raises when compared, indexed or written out, and says "number" to type(); left out, nothing raised
@@ -6,6 +6,7 @@ off-device: the REAL Safety / TapPad / Bags / Character files in Lua 5.1 with st
   D  a fight: nothing is read; a changed piece has no look, the others keep theirs; after the fight it is read and sent, once
   E  nothing sent twice: the same gear again sends nothing; the helm switched is sent with the next heartbeat
   F  the log line: once, not in a fight, no name in it
+  H  two shoulder looks: the left one's own goes out as `look2`, on slot 3 only, with the same checks and the same rests as `look`
   G  no CVar, binding or macro written; the added bytes and the cost of a collect (printed)
 Run: python -B tools/test_figure_look.py
 """
@@ -36,7 +37,7 @@ def check(ok, what, got=None):
 WORLD = r'''
 WORNC = { [1] = 100, [2] = 200, [5] = 500, [11] = 1100, [13] = 1300, [15] = 1500, [16] = 1600 }
 LOOKC = { [1] = 9001, [5] = 9005, [15] = 9015, [16] = 9016 }
-ASKED, READS = {}, 0
+ASKED, READS, LEFTC = {}, 0, {}
 function GetInventoryItemID(u, slot) return WORNC[slot] end
 function GetInventoryItemLink(u, slot) return WORNC[slot] and ("|Hitem:" .. WORNC[slot] .. "|h") end
 ItemLocation = { CreateFromEquipmentSlot = function(self, slot) return { equipmentSlotIndex = slot } end }
@@ -50,7 +51,10 @@ C_Item.GetCurrentItemTransmogInfo = function(loc)
     if LOOKMODE == "secretinfo" then return SEC end
     if LOOKMODE == "empty" then return {} end
     if LOOKMODE == "zero" then return { appearanceID = 0, secondaryAppearanceID = 0, illusionID = 0 } end
-    return { appearanceID = LOOKC[loc.equipmentSlotIndex], secondaryAppearanceID = 0, illusionID = 0 }
+    if LOOKMODE == "secondraises" and loc.equipmentSlotIndex == 3 then
+        return setmetatable({ appearanceID = LOOKC[3] }, { __index = function() error("no") end })
+    end
+    return { appearanceID = LOOKC[loc.equipmentSlotIndex], secondaryAppearanceID = LEFTC[loc.equipmentSlotIndex] or 0, illusionID = 0 }
 end
 LOOKMODE = "ok"
 RACE, SEX, HELM, CLOAK, WHOREADS = 95, 3, true, false, 0
@@ -195,6 +199,28 @@ n = nsent(D)
 D.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 2)')
 check((who(D, n) or {}).get('raceId') == 95 and equipped(bags(D, n)) == OK, "D. ...all of it after the fight", (who(D, n), equipped(bags(D, n))))
 
+# --------------------------------------------------------------- H two shoulder looks
+def left(e):
+    return {r['slot']: r['look2'] for r in e['slots'] if 'look2' in r}
+
+
+H = boot('WORNC[3] = 300; LOOKC[3] = 9003; LEFTC = { [3] = 9103, [5] = 9105, [16] = 9116 }')
+check(left(eq(H)) == {3: 9103} and looks(eq(H)) == {**OK, 3: 9003}, "H. the left shoulder's own look, on slot 3 only", left(eq(H)))
+r0 = H.eval('READS')
+H.execute('LEFTC[3] = 9203; COMBAT = true; fire("PLAYER_REGEN_DISABLED"); fire("TRANSMOGRIFY_SUCCESS"); runTimers(NOW + 1)')
+check(left(eq(H)) == {3: 9103} and H.eval('READS') == r0, "H. in a fight: the last one, nothing read", left(eq(H)))
+n = nsent(H)
+H.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 2)')
+d = bags(H, n)
+check(len(d) == 1 and left(d[-1]['bags']['equipped']) == {3: 9203}, "H. only the left one changed: one document with it", len(d))
+check(left(eq(H)) == {3: 9203} and H.eval('READS') == r0 + 5, "H. ...and not read again", H.eval('READS') - r0)
+for what, pre in (("the same on both", 'LEFTC = { [3] = 9003 }'), ("none", 'LEFTC = {}'), ("a negative number", 'LEFTC = { [3] = -1 }'),
+                  ("text", 'LEFTC = { [3] = "9103" }'), ("a hidden value", 'LEFTC = { [3] = SEC }'), ("an error", 'LOOKMODE = "secondraises"')):
+    X = boot('WORNC[3] = 300; LOOKC[3] = 9003; ' + pre)
+    check(left(eq(X)) == {} and looks(eq(X)).get(3) == 9003 and X.eval('SECUSED') == 0, "H. %s: no second look, the first stays" % what, eq(X))
+X = boot('WORNC[3] = 300; LOOKC[3] = 0; LEFTC = { [3] = 9103 }')
+check(left(eq(X)) == {3: 9103} and 3 not in looks(eq(X)), "H. only the left one has another look", eq(X))
+
 # --------------------------------------------------------------- F the log line, with the heartbeat's ride
 CATCH = 'WowCompanion.snapshot = function() end; WowCompanion.onSnapshot = function(n, fn) if n == "character" then RIDER = fn end end'
 
@@ -234,7 +260,7 @@ else:
     check(f and f[0]['look'].get('zero') == 4 and 'none' not in f[0]['look'], "F. a call that answers 0 is told apart from one that answers nothing", f)
 
 # --------------------------------------------------------------- G no writes; size and cost
-check(all(x.eval('WRITES') == 0 for x in (L, B, C, D, R)), "G. no CVar, binding, macro or helm / cloak write")
+check(all(x.eval('WRITES') == 0 for x in (L, B, C, D, H, R)), "G. no CVar, binding, macro or helm / cloak write")
 G = boot('for i = 1, 19 do WORNC[i] = 10000 + i; LOOKC[i] = 100000 + i end')
 e = eq(G)
 nb = [r for r in e['slots'] if 'look' in r]
