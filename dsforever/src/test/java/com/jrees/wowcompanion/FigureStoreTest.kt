@@ -40,7 +40,7 @@ class FigureStoreTest {
         assertEquals("rings are not on a figure, an empty slot neither", setOf(1, 5, 15), o.worn.keys)
         assertEquals(10 to 11, o.worn[1]); assertEquals("no answer: the item's own look later", 50 to null, o.worn[5])
         assertEquals("woman", 1, o.sex); assertEquals("a druid", 11, o.cls)
-        assertEquals("hidden pieces are left out", setOf(5), FigureOutfit.of(who(helm = false, cloak = false), eq)!!.worn.keys)
+        assertEquals("the game says hidden for a helm that shows: what is worn is drawn", FigureOutfit.of(who(), eq), FigureOutfit.of(who(helm = false, cloak = false), eq))
         for (w in listOf(null, who(sex = null), who(sex = 1), who(race = null))) assertNull("not enough told", FigureOutfit.of(w, eq))
         assertNull(FigureOutfit.of(who(), null))
         assertEquals("saved and read the same", o, FigureOutfit.of(o.json()))

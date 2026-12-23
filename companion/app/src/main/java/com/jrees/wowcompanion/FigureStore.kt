@@ -7,7 +7,7 @@ import java.io.File
 import java.security.MessageDigest
 
 /** what a character wears, as the picture needs it: [sex] 0 man, 1 woman; [worn] slot -> item and the look the game shows for it (null = the
- *  item's own look). A hidden helm or cloak is not in [worn]. [left]: the left shoulder's own look, null = both show the same. */
+ *  item's own look). Whatever is worn is drawn, helm and cloak too. [left]: the left shoulder's own look, null = both show the same. */
 data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map<Int, Pair<Int, Int?>>, val left: Int? = null) {
     fun look(choices: List<Int>) = FigureRules.Look(race, sex, cls, worn.mapValues { (s, w) -> FigureRules.Worn(w.first, w.second, left.takeIf { s == FigureRules.SHOULDER }) }, choices = choices)
 
@@ -31,7 +31,8 @@ data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map
             for (i in 0 until slots.length()) {
                 val o = slots.optJSONObject(i) ?: continue
                 val s = o.optInt("slot"); val item = o.optInt("id")
-                if (s !in SLOTS || item <= 0 || s == FigureRules.HEAD && who.helm == false || s == FigureRules.BACK && who.cloak == false) continue
+                // who.helm / who.cloak are not asked: this game answers "hidden" for a helm everybody sees, and its switch does nothing (the owner's Thor, 2026-12-23)
+                if (s !in SLOTS || item <= 0) continue
                 worn[s] = item to looks[s]
             }
             return FigureOutfit(race, sex, cls, worn, wornLeftShoulder(equipped).takeIf { FigureRules.SHOULDER in worn })
