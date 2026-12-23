@@ -211,7 +211,7 @@ def main():
     shutil.copy2(candidates[0], apk)
     with zipfile.ZipFile(apk) as archive:
         verify_packaged_components(archive, components)
-        for name in ("libcasc.so", "libinteriors.so", "libfigure.so"):
+        for name in ("libcasc.so", "libinteriors.so", "libfigure.so", "libfiguredraw.so"):
             if "lib/arm64-v8a/" + name not in archive.namelist():
                 raise ValueError("Missing native integration library: " + name)
             if archive.read('lib/arm64-v8a/' + name) != (companion / 'app/src/main/jniLibs/arm64-v8a' / name).read_bytes():

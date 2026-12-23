@@ -1,5 +1,6 @@
 # libfigure: one still picture of the player's character, one C++ source set for the phone (libfigure.so, arm64-v8a) and the PC
-# (figure_host.exe, tests, figure.dll for a JVM). No dependencies. Neither build nor tests read game files; game art never goes into git.
+# (figure_host.exe, tests, figure.dll for a JVM), and the drawing as a program (libfiguredraw.so / figuredraw.exe). No dependencies.
+# Neither build nor tests read game files; game art never goes into git.
 #   FIGURE_ASAN=ON   the tests with the address sanitizer (MSVC, clang)
 cmake_minimum_required(VERSION 3.16)
 project(wc_figure LANGUAGES CXX)
@@ -30,8 +31,16 @@ else()
     target_compile_options(wc_figure_core PRIVATE -Wall -Wextra -O2 -ffp-contract=off -ffunction-sections -fdata-sections)
 endif()
 
+# the same drawing as a program of its own, for pictures made while the game runs (draw/figuredraw.cpp)
+add_executable(figuredraw draw/figuredraw.cpp draw/job.cpp)
+target_link_libraries(figuredraw PRIVATE wc_figure_core)
+
 if(ANDROID)
-    add_library(figure SHARED jni/figure_jni.cpp)
+    # a program, but named like a library: only those are unpacked into the folder Android lets an app start programs from
+    set_target_properties(figuredraw PROPERTIES PREFIX lib SUFFIX .so POSITION_INDEPENDENT_CODE ON CXX_VISIBILITY_PRESET hidden)
+    target_compile_options(figuredraw PRIVATE -Wall -Wextra -fPIE)
+    target_link_options(figuredraw PRIVATE -pie -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-z,max-page-size=16384)
+    add_library(figure SHARED jni/figure_jni.cpp jni/spawn_jni.cpp)
     target_link_libraries(figure PRIVATE wc_figure_core)
     target_link_options(figure PRIVATE -Wl,--gc-sections -Wl,--exclude-libs,ALL -Wl,-soname,libfigure.so -Wl,-z,max-page-size=16384)
     set_target_properties(figure PROPERTIES CXX_VISIBILITY_PRESET hidden)
@@ -48,6 +57,10 @@ else()
     add_executable(figure_fuzz tests/figure_fuzz.cpp)
     target_link_libraries(figure_fuzz PRIVATE wc_figure_core)
     add_test(NAME figure_fuzz COMMAND figure_fuzz 4000)
+    add_executable(figuredraw_tests tests/figuredraw_tests.cpp draw/job.cpp)
+    target_link_libraries(figuredraw_tests PRIVATE wc_figure_core)
+    add_dependencies(figuredraw_tests figuredraw)
+    add_test(NAME figuredraw_tests COMMAND figuredraw_tests $<TARGET_FILE:figuredraw>)
 
     # the same JNI layer as a DLL, to call it from a PC's JVM
     find_package(JNI QUIET)

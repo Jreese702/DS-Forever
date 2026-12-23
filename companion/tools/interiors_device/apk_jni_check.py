@@ -67,6 +67,9 @@ CALLBACKS = [
     ("Lcom/jrees/wowcompanion/FigureNative;", "slim", "([B)[B"),
     ("Lcom/jrees/wowcompanion/FigureNative;", "skinOf", "([B)I"),
     ("Lcom/jrees/wowcompanion/FigureNative;", "lastError", "()Ljava/lang/String;"),
+    # the drawing as a program for pictures made while the game runs (FigureHelper): how it is started and asked (jni/spawn_jni.cpp)
+    ("Lcom/jrees/wowcompanion/FigureNative;", "start", "([Ljava/lang/String;)I"),
+    ("Lcom/jrees/wowcompanion/FigureNative;", "ended", "(IZ)I"),
 ]
 
 # native libraries the APK must carry for arm64-v8a, each with the JNI symbols it must define (llvm-nm -D --defined-only)
@@ -81,7 +84,9 @@ LIBS = [
     # test build 1561 (fix/duo-city-memory): the phone's own Vulkan driver's BC answer, its own prebuilt library (tools/bc-probe/dsf_bc_probe.c)
     ("lib/arm64-v8a/libdsf_bc_probe.so", ["Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read"]),
     ("lib/arm64-v8a/libfigure.so", ["Java_com_jrees_wowcompanion_FigureNative_" + n for n in
-                                    ("draw", "drawUntil", "needs", "slim", "skinOf", "lastError")]),
+                                    ("draw", "drawUntil", "needs", "slim", "skinOf", "lastError", "start", "ended")]),
+    # that program itself: no JNI, only present
+    ("lib/arm64-v8a/libfiguredraw.so", []),
 ]
 
 
