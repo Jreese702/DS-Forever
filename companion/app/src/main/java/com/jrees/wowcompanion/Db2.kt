@@ -88,7 +88,8 @@ class Db2(private val d: ByteArray, private val name: String = "db2") {
             if (o < 0 || o + 4 > d.size) return null
             val cnt = u32(o); o += 4
             if (cnt < 0 || cnt > (d.size - o) / 4) return null
-            if (s.idListSize != 0 && cnt * 4 != s.idListSize) return null
+            // the ids of copied rows are in the count too (ItemDisplayInfo, Item: 5 rows + 4 copies = 9)
+            if (s.idListSize != 0 && cnt * 4 != s.idListSize && cnt != s.idListSize / 4 + s.copyTableCount) return null
             o += cnt * 4
         }
         return o
@@ -140,6 +141,88 @@ class Db2(private val d: ByteArray, private val name: String = "db2") {
         }
         return out
     }
+
+    /**
+     * ONLY THE ASKED FIELDS, UNBOXED (the character's picture reads tables of 120,000 rows; [rows] makes an object of every value): row
+     * ids, one IntArray per wanted field, the parent ids when asked for. Copied rows are in it, after the rows of their section, with
+     * everything of the row they copy. A wanted field is its index, or for an indexed array [item] (index, element).
+     */
+    fun columns(wanted: IntArray, parents: Boolean = false): Columns {
+        for (w in wanted) {
+            val st = storage.getOrNull(w and 0xFFFF) ?: error("$name: no field ${w and 0xFFFF}")
+            if (st.type == ST_INDEXED_ARRAY) check((w ushr 16) < st.arrayCount) { "$name: field ${w and 0xFFFF} has ${st.arrayCount} elements" }
+            else check(w ushr 16 == 0 && st.sizeBits <= 32) { "$name: field ${w and 0xFFFF} is not a plain number" }
+        }
+        val open = sections.filter { it.tact == 0L && it.recordCount > 0 }
+        // a cut or damaged table must not answer with zeros, nor ask for memory its size cannot fill
+        for (s in open) check(minOf(s.fileOffset, s.recordCount, s.stringTableSize, s.idListSize, s.copyTableCount, s.relationshipDataSize) >= 0 &&
+            s.fileOffset + s.recordCount.toLong() * recordSize + s.stringTableSize + s.idListSize + s.copyTableCount * 8L + s.relationshipDataSize <= d.size) {
+            "$name: cut short"
+        }
+        val max = open.sumOf { it.recordCount + it.copyTableCount }
+        val ids = IntArray(max)
+        val cols = Array(wanted.size) { IntArray(max) }
+        val par = if (parents) IntArray(max) else null
+        var n = 0
+        for (sec in open) {
+            check(sec.offsetMapIdCount == 0) { "$name: records of varying size" }
+            val first = n
+            var o = sec.fileOffset + sec.recordCount * recordSize + sec.stringTableSize
+            var listed: IntArray? = null
+            if (sec.idListSize != 0) {
+                check(sec.idListSize == sec.recordCount * 4) { "$name: id list size mismatch" }
+                val at = o
+                listed = IntArray(sec.recordCount) { u32(at + it * 4) }
+                o += sec.idListSize
+            }
+            val copyAt = o
+            o += sec.copyTableCount * 8
+            for (r in 0 until sec.recordCount) {
+                val rec = sec.fileOffset + r * recordSize
+                val id = listed?.get(r) ?: value(rec, idIndex, storage[idIndex], r, null)
+                ids[n] = id
+                for ((c, w) in wanted.withIndex()) {
+                    val fi = w and 0xFFFF
+                    val st = storage[fi]
+                    cols[c][n] = when (st.type) {
+                        ST_COMMON -> common[fi]?.get(id) ?: st.c0
+                        ST_INDEXED_ARRAY -> {
+                            val at = (bits(rec, st.offsetBits, st.sizeBits) * st.arrayCount + (w ushr 16)) * 4
+                            check(at + 4 <= st.additional) { "$name: array field $fi outside palette" }
+                            le32(pallet, palletOffsets[fi] + at.toInt())
+                        }
+                        else -> value(rec, fi, st, r, listed)
+                    }
+                }
+                n++
+            }
+            if (par != null && sec.relationshipDataSize != 0) {
+                val cnt = u32(o)
+                check(12 + cnt * 8 == sec.relationshipDataSize) { "$name: relationship block size mismatch" }
+                for (k in 0 until cnt) {
+                    val row = u32(o + 12 + k * 8 + 4)
+                    check(row in 0 until sec.recordCount) { "$name: relationship outside its section" }
+                    par[first + row] = u32(o + 12 + k * 8)
+                }
+            }
+            if (sec.copyTableCount == 0) continue
+            // a copy's source is found by its id among the rows read so far
+            val byId = LongArray(n) { (ids[it].toLong() shl 32) or it.toLong() }.also { it.sort() }
+            for (k in 0 until sec.copyTableCount) {
+                val at = byId.binarySearch(u32(copyAt + k * 8 + 4).toLong() shl 32).let { if (it < 0) -it - 1 else it }
+                val src = byId.getOrNull(at)?.takeIf { (it shr 32).toInt() == u32(copyAt + k * 8 + 4) }?.toInt() ?: continue
+                ids[n] = u32(copyAt + k * 8)
+                for (c in cols) c[n] = c[src]
+                if (par != null) par[n] = par[src]
+                n++
+            }
+        }
+        return if (n == max) Columns(ids, cols, par)
+        else Columns(ids.copyOf(n), Array(cols.size) { cols[it].copyOf(n) }, par?.copyOf(n))
+    }
+
+    /** [columns]' answer: row r has the id ids[r] and the values cols[wanted][r] */
+    class Columns(val ids: IntArray, val cols: Array<IntArray>, val parents: IntArray?)
 
     /**
      * The COPY TABLE of every readable section: a copied row's id -> the id of the row it copies ([rows] does not emit copies, as
@@ -232,6 +315,8 @@ class Db2(private val d: ByteArray, private val name: String = "db2") {
     private fun u64(o: Int): Long = (le32(d, o).toLong() and 0xFFFFFFFFL) or (le32(d, o + 4).toLong() shl 32)
 
     companion object {
+        /** [columns]: element [i] of the indexed array field [f] */
+        fun item(f: Int, i: Int) = f or (i shl 16)
         const val ST_NONE = 0; const val ST_BITPACKED = 1; const val ST_COMMON = 2; const val ST_INDEXED = 3
         const val ST_INDEXED_ARRAY = 4; const val ST_SIGNED = 5
         fun le32(b: ByteArray, o: Int) = (b[o].toInt() and 0xFF) or ((b[o + 1].toInt() and 0xFF) shl 8) or
