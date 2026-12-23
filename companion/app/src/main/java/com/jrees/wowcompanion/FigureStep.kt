@@ -23,11 +23,16 @@ object FigureStep {
     fun due(ctx: Context): Boolean = runCatching {
         dueNow(Settings.characterPicture, resting || LauncherHooks.filesBusy(), { FigureNative.available }) {
             val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second
-            if (build == null) 0 else FigureStore.of(ctx).let { dueJobs(ctx, it, build).size + it.headsDue(build).size }
+            if (build == null) 0 else FigureStore.of(ctx).let { dueJobs(ctx, it, build).size + it.headsDue(build).size + if (kitDue(ctx, it, build)) 1 else 0 }
         }
     }.getOrDefault(false)
 
     private fun dueJobs(ctx: Context, store: FigureStore, build: String) = store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx))
+
+    /** what a picture during play is made from ([FigureKit]) is missing, and this build can draw one then */
+    private fun kitDue(ctx: Context, store: FigureStore, build: String): Boolean =
+        build.isNotEmpty() && LiveFigure.able(ctx) && !store.gaveUp(FigureKit.stamp(build)) && FigureKit.due(kitRoot(ctx), build, store.bodies())
+    fun kitRoot(ctx: Context) = File(ctx.applicationContext.noBackupFilesDir, "figure-kit")
 
     /** the gates in their order: a switch that is off asks nothing further. Pure (the tests) */
     internal fun dueNow(on: Boolean, waiting: Boolean, library: () -> Boolean, wished: () -> Int): Boolean = on && !waiting && library() && wished() > 0
@@ -65,11 +70,15 @@ object FigureStep {
     /** how long Play may wait for a picture that is on its way: most players press it seconds after the app opens and leave through the
      *  menu's Exit game, which closes the app, so the start screen never had the time */
     const val GRACE_MS = 20_000L
-    /** the picture Play may wait for, or null (off, nothing due, resting, or waited for before). Counts the wait */
-    fun graceKey(ctx: Context): String? = runCatching {
+    /** what Play may wait for, as a question: is it done? null = nothing (off, nothing due, resting, or waited for before). The picture and
+     *  what a picture during play is made from, each counted for itself, both within the one [GRACE_MS] */
+    fun grace(ctx: Context): (() -> Boolean)? = runCatching {
         if (!dueNow(Settings.characterPicture, resting || LauncherHooks.filesBusy(), { FigureNative.available }) { 1 }) return null
-        val store = FigureStore.of(ctx)
-        GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second?.let { dueJobs(ctx, store, it) }?.firstOrNull()?.key?.takeIf { store.grace(it) }
+        val store = FigureStore.of(ctx); val from = store.now()
+        val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second ?: return null
+        val picture = dueJobs(ctx, store, build).firstOrNull()?.key?.takeIf { store.grace(it) }
+        val kit = kitDue(ctx, store, build) && FigureKit.work(kitRoot(ctx), build, store.bodies())?.let(store::grace) == true
+        if (picture == null && !kit) null else ({ (picture == null || store.settled(picture, from)) && (!kit || !kitDue(ctx, store, build)) })
     }.getOrNull()
 
     // ---- the mark of a crash ([FigureStore.begin]) and the app's own close, which is none
@@ -98,12 +107,21 @@ object FigureStep {
         val store = FigureStore.of(ctx)
         val jobs = dueJobs(ctx, store, g.buildKey)
         val log = g.log; g.log = null
+        val read = HashSet<Int>()
         try {
             for (j in jobs) {
                 checkpoint()
                 if (!Settings.characterPicture) return             // switched off meanwhile
                 if (tooLittle(GameLife.memAvailableMiB())) return
-                one(ctx, store, g, j, checkpoint, letGoAsked)?.let { openFailed(it); return }
+                one(ctx, store, g, j, read, checkpoint, letGoAsked)?.let { openFailed(it); return }
+            }
+            if (LiveFigure.able(ctx)) FigureKit.came(kitRoot(ctx), g.buildKey, read)      // a model the kit had to do without
+            // before the heads: Play often comes within seconds
+            if (kitDue(ctx, store, g.buildKey)) {
+                checkpoint()
+                if (!Settings.characterPicture) return
+                if (tooLittle(GameLife.memAvailableMiB())) return
+                kit(ctx, store, g, checkpoint)
             }
             for (j in store.headsDue(g.buildKey)) {
                 checkpoint()
@@ -119,12 +137,12 @@ object FigureStep {
 
     /** one outfit: drawn, or what it lacks is brought (Wi-Fi only) and it is drawn again, in the same run. Not null = why the
      *  others wait too: low memory, or files that were asked for and did not come */
-    private fun one(ctx: Context, store: FigureStore, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean): String? {
+    private fun one(ctx: Context, store: FigureStore, g: GameFiles, j: FigureStore.Job, read: MutableSet<Int>, checkpoint: () -> Unit, letGoAsked: () -> Boolean): String? {
         val net = FigureNet.of(ctx)
         var lost = false; var brought = ""
         // a model names its textures only once it is here
         for (round in 0..ROUNDS) {
-            val r = attempt(store, net, g, j, checkpoint, letGoAsked) ?: return null
+            val r = attempt(store, net, g, j, read, checkpoint, letGoAsked) ?: return null
             if (r.later) return r.why
             var wifi = false; var more = false
             if (r.missing.isNotEmpty() && round < ROUNDS) {
@@ -149,14 +167,14 @@ object FigureStep {
     }
 
     /** null = done (or nothing can be saved), else why there is no picture */
-    private fun attempt(store: FigureStore, net: FigureNet, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean): FigureMaker.No? {
+    private fun attempt(store: FigureStore, net: FigureNet, g: GameFiles, j: FigureStore.Job, read: MutableSet<Int>, checkpoint: () -> Unit, letGoAsked: () -> Boolean): FigureMaker.No? {
         val t0 = System.currentTimeMillis(); val m0 = GameLife.memAvailableMiB()
         var low = m0 ?: 0L
         val what = "race ${j.outfit.race} sex ${j.outfit.sex}, ${j.outfit.worn.size} pieces, ${j.outfit.worn.values.count { it.second != null }} looks told"
         // a full disk: the picture could not be kept either
         if (!runCatching { begin(store, j.key) }.getOrElse { openFailed("nothing can be saved (${it.message})"); return null }) return null
         val r = try {
-            val maker = FigureMaker(g::readLocalTable, { n -> g.readLocal(n) ?: net.keptBy { g.contentKey(n) } }, Drawing(letGoAsked), { GameLife.memAvailableMiB()?.also { low = minOf(low, it) } }, checkpoint)
+            val maker = FigureMaker(g::readLocalTable, { n -> (g.readLocal(n) ?: net.keptBy { g.contentKey(n) })?.also { read += n } }, Drawing(letGoAsked), { GameLife.memAvailableMiB()?.also { low = minOf(low, it) } }, checkpoint)
             maker.make(j.outfit, j.choices) { store.options(j.outfit, it) }.also { if (it is FigureMaker.Made) store.made(j) { f -> save(it, f) } }
         } catch (e: InterruptedException) { throw e
         } catch (e: OutOfMemoryError) { FigureMaker.No("out of memory", again = true)
@@ -170,6 +188,19 @@ object FigureStep {
                 ran(FigureSays.codeOf(r.why), "no picture, $t: ${r.why}")
                 r
             }
+        }
+    }
+
+    /** what a picture during play is made from. A stop keeps the pieces that are done; a fault is tried once more, then tomorrow */
+    private fun kit(ctx: Context, store: FigureStore, g: GameFiles, checkpoint: () -> Unit) {
+        val t0 = System.currentTimeMillis(); val key = FigureKit.stamp(g.buildKey); val root = kitRoot(ctx); val net = FigureNet.of(ctx)
+        if (!runCatching { begin(store, key) }.getOrElse { openFailed("nothing can be saved (${it.message})"); return }) return
+        tried(store, key, "kit for pictures during play") {
+            FigureKit.make(root, g.buildKey, store.bodies(), FigureKit.From(g::readLocalTable, { n -> g.readLocal(n) ?: net.keptBy { g.contentKey(n) } }, g::keys, FigureNative::slim)) {
+                checkpoint()
+                GameLife.memAvailableMiB()?.let { if (it < FigureMaker.GO_ON_MB) throw FigureMaker.Low("low memory ($it MB)") }
+            }
+            say("kit for pictures during play: ${FigureKit.say(root, g.buildKey)}, ${System.currentTimeMillis() - t0} ms")
         }
     }
 
@@ -189,14 +220,14 @@ object FigureStep {
     /** the heads' failures. No memory or a full disk is not their fault; any other leaves the mark of a crash behind ([FigureStore.begin]):
      *  one more try, not again at every close, and the heads of the face before stay. A table that is not here is such a fault too: it may
      *  never come */
-    fun tried(store: FigureStore, key: String, work: () -> Unit) {
+    fun tried(store: FigureStore, key: String, what: String = "heads", work: () -> Unit) {
         var fault = false
         try { work() } catch (e: InterruptedException) { throw e
-        } catch (e: FigureMaker.NoTable) { fault = true; say("no heads: ${e.message}")
-        } catch (e: FigureMaker.Low) { openFailed("heads: ${e.message}")
-        } catch (e: java.io.IOException) { openFailed("the heads cannot be saved (${e.message})")
+        } catch (e: FigureMaker.NoTable) { fault = true; say("no $what: ${e.message}")
+        } catch (e: FigureMaker.Low) { openFailed("$what: ${e.message}")
+        } catch (e: java.io.IOException) { openFailed("the $what cannot be saved (${e.message})")
         } catch (e: Throwable) {
-            fault = true; Log.w(TAG, "heads", e); say("no heads: ${e.toString().take(160)}")
+            fault = true; Log.w(TAG, what, e); say("no $what: ${e.toString().take(160)}")
         } finally { if (!fault) end(store, key) else synchronized(this) { marked = null } }     // that mark stays, whatever comes
     }
 

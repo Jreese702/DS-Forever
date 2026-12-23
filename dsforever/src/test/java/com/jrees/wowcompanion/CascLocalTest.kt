@@ -221,6 +221,38 @@ class CascLocalTest {
         assertTrue(scan.problems.isEmpty())
     }
 
+    /** THE PICTURE DURING PLAY reads one file at a time, beside the game: found by its key, whole, right, or "not here" */
+    @Test fun oneFileAtATime() {
+        // all in bucket 0, whose index the storage above writes
+        fun inZero(make: (Int) -> ByteArray): Triple<ByteArray, ByteArray, String> = generateSequence(0) { it + 1 }.map { i -> make(i).let { t -> zlib(t).let { (b, k) -> Triple(t, b, k) } } }
+            .first { (_, _, k) -> CascLocal.bucketOf(k.chunked(2).map { it.toInt(16).toByte() }.toByteArray()) == 0 }
+        val all = List(5) { n -> inZero { i -> "file $n try $i ".repeat(200).toByteArray() } }.sortedBy { it.third }
+        fun keys(t: Triple<ByteArray, ByteArray, String>) = FigureNet.Keys(hex(md5(t.first)), t.third)
+        val puts = realStorage(*all.map { it.second to it.third }.toTypedArray(), aliased = setOf(0, 2))
+        // the index is sorted in a real install; the segment's header comes first here too
+        val idx = File(data, "0000000002.idx"); val raw = idx.readBytes()
+        val rows = (0 until (raw.size - 0x28) / 18).map { raw.copyOfRange(0x28 + 18 * it, 0x28 + 18 * it + 18) }.sortedWith { a, b -> (0 until 9).firstNotNullOfOrNull { i -> ((a[i].toInt() and 255) - (b[i].toInt() and 255)).takeIf { it != 0 } } ?: 0 }
+        fun index(rows: List<ByteArray>, name: String = idx.name) = File(data, name).writeBytes(raw.copyOf(0x20) + le32(18L * rows.size) + ByteArray(4) + rows.fold(ByteArray(0)) { a, b -> a + b })
+        index(rows)
+        fun read(i: Int, most: Long = 1 shl 20, k: FigureNet.Keys = keys(all[i])) = CascLocal.Finder(data).use { it.read(k, most) }
+        for (i in all.indices) assertTrue("file $i, named twice or once", all[i].first.contentEquals(read(i)))
+        assertNull("too long to be asked for", read(1, most = 40)); assertNull("another file under that key", read(1, k = keys(all[1]).copy(content = keys(all[2]).content)))
+        assertNull("not here", read(1, k = keys(all[1]).copy(encoded = "00".repeat(16))))
+        // damaged, cut off, moved, only partly here: not here, and nothing raised
+        val seg = File(data, "data.000"); val good = seg.readBytes()
+        seg.writeBytes(good.copyOf().also { it[(puts[1].offset + 30 + 20).toInt()] = 77 }); assertNull(read(1)); assertTrue(all[3].first.contentEquals(read(3)))
+        seg.writeBytes(good.copyOf((puts[4].offset + 50).toInt())); assertNull(read(4)); seg.writeBytes(good)
+        val k9 = all[1].third.take(18)
+        fun hex9(r: ByteArray) = hex(r.copyOf(9))
+        index(rows.map { r -> if (hex9(r) == k9) r.copyOf().also { it[13] = (it[13] + 31).toByte() } else r }); assertNull("the game moved it", read(1))
+        index(rows.map { r -> if (hex9(r) == k9) r.copyOf(14) + le32(60) else r }); assertNull("the beginning only", read(1))
+        // a moved entry beside the right one: the right one is found
+        index(rows.flatMap { r -> if (hex9(r) == k9) listOf(r.copyOf().also { it[13] = (it[13] + 31).toByte() }, r) else listOf(r) }); assertTrue(all[1].first.contentEquals(read(1)))
+        // the newest index is the one in use; one that does not read is none
+        index(rows.filter { hex9(it) != k9 }, "0000000003.idx"); assertNull(read(1)); assertTrue(all[0].first.contentEquals(read(0)))
+        File(data, "0000000004.idx").writeBytes(ByteArray(64)); assertNull(read(0)); assertNull(CascLocal.Finder(File(tmp, "nothing")).use { it.read(keys(all[0]), 1 shl 20) })
+    }
+
     @Test fun onlyTheNewestIndexOfABucketIsRead() {
         File(data, "0000000001.idx").writeBytes(ByteArray(64))                 // an older, unreadable version: never read
         storage(framed("a".toByteArray()))

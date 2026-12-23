@@ -151,6 +151,28 @@ JNIEXPORT void JNICALL Java_com_jrees_wowcompanion_CascNative_setDownloadRoot(JN
     env->ReleaseStringUTFChars(jdir, d);
 }
 
+// THE CHARACTER PICTURE DURING PLAY: the content key and the encoded key of many files (32 bytes each, zeros = not in this build's index), so the
+// app finds them later without this storage open. Only the tables in memory are asked: nothing is read and nothing is asked for.
+JNIEXPORT jbyteArray JNICALL Java_com_jrees_wowcompanion_CascNative_keys(JNIEnv *env, jclass, jlong jh, jintArray jids) {
+    if (!jh || !jids) return nullptr;
+    const jsize n = env->GetArrayLength(jids);
+    std::vector<jint> ids((size_t)n);
+    env->GetIntArrayRegion(jids, 0, n, ids.data());
+    std::vector<unsigned char> out((size_t)n * 32, 0);
+    for (jsize i = 0; i < n; i++) {
+        HANDLE fh = nullptr;
+        if (!CascOpenFile((HANDLE)(intptr_t)jh, CASC_FILE_DATA_ID((unsigned)ids[(size_t)i]), 0, CASC_OPEN_BY_FILEID, &fh)) continue;
+        unsigned char *k = out.data() + (size_t)i * 32;
+        size_t need = 0;
+        const bool ok = CascGetFileInfo(fh, CascFileContentKey, k, 16, &need) && CascGetFileInfo(fh, CascFileEncodedKey, k + 16, 16, &need);
+        CascCloseFile(fh);
+        if (!ok) for (int b = 0; b < 32; b++) k[b] = 0;
+    }
+    jbyteArray r = env->NewByteArray(n * 32);
+    if (r) env->SetByteArrayRegion(r, 0, n * 32, (const jbyte *)out.data());
+    return r;
+}
+
 JNIEXPORT jint JNICALL Java_com_jrees_wowcompanion_CascNative_lastStatus(JNIEnv *, jclass) { return g_status; }
 JNIEXPORT jint JNICALL Java_com_jrees_wowcompanion_CascNative_lastReadError(JNIEnv *, jclass) { return g_readErr; }
 

@@ -244,6 +244,88 @@ object CascLocal {
         }
     }
 
+    /** the bucket of an encoding key: its first 9 bytes folded into 4 bits */
+    internal fun bucketOf(key: ByteArray): Int = (0 until 9).fold(0) { x, i -> x xor (key[i].toInt() and 0xff) }.let { (it and 15) xor (it ushr 4) }
+
+    /**
+     * ONE FILE AT A TIME OUT OF THIS STORAGE, BESIDE THE RUNNING GAME (the character's picture during play): found by a search in its
+     * bucket's newest index, nothing kept but the open files. Only a file that is all here counts: the entry holding its parts, every
+     * hash of it checked. Whatever is partly here, moved meanwhile, cut or damaged is "not here", and nobody is told that the game's
+     * files are damaged: the game writes them just now. For one thread and one run; [close] it.
+     */
+    class Finder(private val dataDir: File) : java.io.Closeable {
+        private class Index(val f: RandomAccessFile, val n: Int, val bits: Int)
+        private val names by lazy(LazyThreadSafetyMode.NONE) { runCatching { indexesInUse(dataDir).associateBy { it.name.substring(0, 2).lowercase() } }.getOrDefault(emptyMap()) }
+        private val indexes = HashMap<Int, Index?>()
+        private val segments = HashMap<Int, RandomAccessFile?>()
+        /** what was read of the files so far */
+        var bytes = 0L; private set
+
+        /** null = not here. [most]: a longer one is left alone (packed or not) */
+        fun read(keys: FigureNet.Keys, most: Long): ByteArray? = try { find(keys, most) } catch (_: java.io.IOException) { null } catch (_: RuntimeException) { null }
+
+        private fun find(keys: FigureNet.Keys, most: Long): ByteArray? {
+            val key = ByteArray(16) { keys.encoded.substring(2 * it, 2 * it + 2).toInt(16).toByte() }
+            val t = entries(key) ?: return null
+            if (t.n == 0) return null
+            val part = BooleanArray(t.n); val partial = HashMap<Int, LongArray>()
+            residentParts(t, part, partial)
+            for (i in 0 until t.n) {
+                if (part[i] || i in partial || t.size[i] <= LOCAL_HEADER + 8 || t.size[i] - LOCAL_HEADER > most) continue
+                val seg = segments.getOrPut(t.archive[i]) { open(File(dataDir, "data.%03d".format(t.archive[i]))) } ?: continue
+                val b = ByteArray((t.size[i] - LOCAL_HEADER).toInt())
+                try { if (t.offset[i] + t.size[i] > seg.length()) continue; seg.seek(t.offset[i] + LOCAL_HEADER); seg.readFully(b) } catch (_: java.io.IOException) { continue }
+                bytes += b.size
+                if (unpacked(b) > most) continue
+                try { return FigureNet.unpack(b, keys) } catch (_: java.io.IOException) { }
+            }
+            return null
+        }
+        /** as its frame table says, 0 = it does not */
+        private fun unpacked(b: ByteArray): Long {
+            if (be32(b, 4) == 0 || b.size < 12) return 0L
+            val n = be32(b, 8) and 0xFFFFFF
+            return if (12L + 24L * n > b.size) 0L else (0 until n).sumOf { be32(b, 16 + 24 * it).toLong() and 0xffffffffL }
+        }
+        private fun open(f: File): RandomAccessFile? = runCatching { RandomAccessFile(f, "r") }.getOrNull()
+
+        private fun index(bucket: Int): Index? = indexes.getOrPut(bucket) {
+            val f = names["%02x".format(bucket)]?.let(::open) ?: return@getOrPut null
+            val h = ByteArray(0x28)
+            val whole = runCatching { f.readFully(h); f.length() }.getOrDefault(0L)
+            val block = le32(h, 0x20).toLong() and 0xffffffffL
+            // the layout [readIndexInto] reads, and no other
+            if (whole < 0x28 || le32(h, 0) != 0x10 || h[8].toInt() != 7 || h[9].toInt() != 0 || h[12].toInt() != 4 || h[13].toInt() != 5 || h[14].toInt() != 9 ||
+                h[15].toInt() !in 1..39 || block <= 0 || 0x28 + block > whole || block % ENTRY != 0L) { f.close(); return@getOrPut null }
+            Index(f, (block / ENTRY).toInt(), h[15].toInt())
+        }
+
+        /** every entry of [key], in the index's order (which is by key) */
+        private fun entries(key: ByteArray): Table? {
+            val x = index(bucketOf(key)) ?: return null
+            val e = ByteArray(ENTRY)
+            fun at(i: Int): Int {
+                x.f.seek(0x28L + i.toLong() * ENTRY); x.f.readFully(e)
+                for (k in 0 until 9) { val d = (e[k].toInt() and 0xff) - (key[k].toInt() and 0xff); if (d != 0) return d }
+                return 0
+            }
+            var lo = 0; var hi = x.n
+            while (lo < hi) { val m = (lo + hi) ushr 1; if (at(m) < 0) lo = m + 1 else hi = m }
+            val t = Table(8)
+            while (lo < x.n && at(lo) == 0) {
+                if (t.n == PARTS) return null                          // no picture's file is in so many parts
+                var s = 0L
+                for (k in 9 until 14) s = (s shl 8) or (e[k].toLong() and 0xff)
+                t.add(e, 0, (s ushr x.bits).toInt(), s and ((1L shl x.bits) - 1), le32(e, 14).toLong() and 0xffffffffL)
+                lo++
+            }
+            return t
+        }
+
+        override fun close() { (indexes.values.map { it?.f } + segments.values).forEach { runCatching { it?.close() } }; indexes.clear(); segments.clear() }
+        private companion object { const val ENTRY = 18; const val PARTS = 20_000 }
+    }
+
     /** [s] to [e] (body offsets) lie in one of the resident parts [r] (null = the whole file is there) */
     internal fun resident(r: LongArray?, s: Long, e: Long): Boolean {
         if (r == null) return true

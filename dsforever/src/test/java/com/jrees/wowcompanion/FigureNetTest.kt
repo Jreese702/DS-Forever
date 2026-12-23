@@ -237,10 +237,10 @@ class FigureNetTest {
         assertEquals("one place brings files", 1, Regex("""\.bring\(""").findAll(step).count())
         assertTrue(step.contains("if (r.missing.isNotEmpty() && round < ROUNDS) {"))
         assertTrue("left for memory in the middle: the rest waits, or every start opened the files again", step.contains("if (r.later) return r.why") &&
-            step.contains("one(ctx, store, g, j, checkpoint, letGoAsked)?.let { openFailed(it); return }"))
+            step.contains("one(ctx, store, g, j, read, checkpoint, letGoAsked)?.let { openFailed(it); return }"))
         assertTrue(step.contains("= store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx))"))
         assertTrue("the switch off stops it", File(src, "FigureNet.kt").readText().contains("wanted = { Settings.characterPicture }"))
-        assertEquals("nobody else does", listOf("FigureNet.kt", "FigureStep.kt"), src.listFiles()!!.filter { Regex("""FigureNet\.(of|source)\(|fun bring\(""").containsMatchIn(it.readText()) }.map { it.name }.sorted())
+        assertEquals("nobody else does", listOf("FigureNet.kt", "FigureStep.kt", "LiveFigure.kt"), src.listFiles()!!.filter { Regex("""FigureNet\.(of|source)\(|fun bring\(""").containsMatchIn(it.readText()) }.map { it.name }.sorted())
         // the local reads stay local
         val g = File(src, "GameFiles.kt").readText()
         val keys = g.substring(g.indexOf("fun missingKeys("), g.indexOf("private fun readAsset("))
@@ -273,6 +273,24 @@ class FigureNetTest {
     }
 
     /** the list of the archives: a folder copied from a PC has none. Its name is its hash; the big indexes are never asked for */
+    /** without the combined index every archive's own one is opened: a fight ends that walk at the next one */
+    @Test fun aStopEndsTheWalkThroughTheArchives() {
+        val root = File(dir, "game"); val cdn = "cd".repeat(16); val names = (1..9).map { "%032x".format(it) }; val key = "ee".repeat(16)
+        File(root, "Data/config/cd/cd").mkdirs(); File(root, "Data/config/cd/cd/$cdn").writeText("archives = ${names.joinToString(" ")}\n")
+        File(root, "Data/indices").mkdirs()
+        for ((i, n) in names.withIndex()) {
+            val k = if (i == 8) ByteArray(16) { 0xee.toByte() } else ByteArray(16) { 0xff.toByte() }
+            val b = ByteBuffer.allocate(4096 + 24 + 28).put(k).putInt(70).putInt(5)
+            b.position(4096); b.put(k).putLong(0).putLong(0).put(1).put(0).put(0).put(4).put(4).put(4).put(16).put(8).putInt(1).putLong(0)
+            File(root, "Data/indices/$n.index").writeBytes(b.array())
+        }
+        fun go(stop: () -> Boolean) = CdnArchives.locate(root, dir, cdn, ByteArray(16) { 0xee.toByte() }, { _, _ -> throw AssertionError("nothing is fetched") }, stop = stop)
+        assertEquals(key.length, 32); CdnArchives.forget()
+        var asked = 0; assertNull(go { ++asked > 3 }); assertEquals("not one more", 4, asked)
+        go { false }!!.let { assertEquals(names[8], it.archive); assertEquals(70, it.size); assertEquals(5L, it.offset) }
+        CdnArchives.forget()
+    }
+
     @Test fun theListOfTheArchives() {
         val b = "archives = ${"ab".repeat(16)}\n".toByteArray(); val name = hex(md5(b)); val rel = "config/${name.take(2)}/${name.substring(2, 4)}/$name"
         val asked = ArrayList<String>(); var body = b

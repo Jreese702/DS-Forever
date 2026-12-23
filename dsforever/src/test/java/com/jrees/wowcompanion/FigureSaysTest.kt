@@ -18,7 +18,7 @@ class FigureSaysTest {
         for (s in said) assertTrue("short: $s", s.length <= 48)
         val files = listOf("es", "fr").map { l -> JSONObject(File("../companion/app/src/main/assets/companion/i18n/$l.json").takeIf { it.isFile }?.readText()
             ?: File("companion/app/src/main/assets/companion/i18n/$l.json").readText()).getJSONObject("templates") }
-        val texts = said + "Cannot be drawn: %s" + FigurePane.UPDATES + BottomTiles.FIGURE_SAYS
+        val texts = said + "Cannot be drawn: %s" + FigureSays.NEXT_START + BottomTiles.FIGURE_SAYS + BottomTiles.FIGURE_SAYS_LIVE + LiveRun.State.entries.mapNotNull { FigureSays.live(it) }
         for (f in files) for (t in texts) assertTrue(t, f.has(t))
     }
 
@@ -38,6 +38,6 @@ class FigureSaysTest {
     /** the setting's line keeps what a download costs, and its usual words while nothing is wrong */
     @Test fun theSettingsLine() {
         assertNull(FigureSays.settingWords(FigureSays.Why(Code.NOTED), "x")); assertEquals("x", FigureSays.settingWords(FigureSays.Why(Code.WIFI), "x"))
-        assertTrue("Wi-Fi only" in BottomTiles.FIGURE_SAYS)
+        assertTrue("Wi-Fi only" in BottomTiles.FIGURE_SAYS && "Wi-Fi only" in BottomTiles.FIGURE_SAYS_LIVE)
     }
 }

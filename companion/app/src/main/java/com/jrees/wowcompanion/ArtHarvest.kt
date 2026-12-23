@@ -899,11 +899,10 @@ object ArtHarvest {
      *  [FigureStep.GRACE_MS]). null = nothing to wait for, as always with the setting off. Asked before Play holds the art */
     fun pictureBeforePlay(ctx: Context): (() -> Boolean)? {
         if (!Settings.characterPicture || !figureTurn || worker?.isAlive != true) return null
-        val store = FigureStore.of(ctx); val from = store.now()
-        val key = FigureStep.graceKey(ctx) ?: return null
+        val done = FigureStep.grace(ctx) ?: return null
         val end = System.nanoTime() + FigureStep.GRACE_MS * 1_000_000L
         FigureStep.say("Play waits for the picture")
-        return { graceOn(System.nanoTime() < end, figureTurn && worker?.isAlive == true, FigureStep.resting, store.settled(key, from)) }
+        return { graceOn(System.nanoTime() < end, figureTurn && worker?.isAlive == true, FigureStep.resting, done()) }
     }
     /** pure (the tests) */
     internal fun graceOn(time: Boolean, alive: Boolean, resting: Boolean, settled: Boolean): Boolean = time && alive && !resting && !settled

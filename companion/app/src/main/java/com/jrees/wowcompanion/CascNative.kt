@@ -32,6 +32,8 @@ object CascNative {
     @JvmStatic external fun readDb2(handle: Long, fileDataId: Int): ByteArray?
     /** the whole file by its game path (e.g. "interface/worldmap/elwynn/elwynnhighlight.blp"), or null */
     @JvmStatic external fun readName(handle: Long, name: String): ByteArray?
+    /** 32 bytes for each of [fileDataIds]: its content key and its encoded key, zeros = not known to this build. Nothing is read */
+    @JvmStatic external fun keys(handle: Long, fileDataIds: IntArray): ByteArray?
     @JvmStatic external fun lastStatus(): Int
     @JvmStatic external fun lastReadError(): Int
     /** Register a key supplied by the installed game's own TactKey tables, never by the APK. */

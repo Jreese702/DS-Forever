@@ -9,6 +9,10 @@ import java.security.MessageDigest
 /** what a character wears, as the picture needs it: [sex] 0 man, 1 woman; [worn] slot -> item and the look the game shows for it (null = the
  *  item's own look). Whatever is worn is drawn, helm and cloak too. [left]: the left shoulder's own look, null = both show the same. */
 data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map<Int, Pair<Int, Int?>>, val left: Int? = null) {
+    /** the pieces whose look nobody has told yet. "The game has no other look" is an answer too (`look` 0, Bags.lua bags-look3): such a
+     *  piece shows its item's own look and is waited for no longer. Not part of what the outfit is: the same picture either way */
+    var silent: Set<Int> = worn.filterValues { it.second == null }.keys; private set
+
     fun look(choices: List<Int>) = FigureRules.Look(race, sex, cls, worn.mapValues { (s, w) -> FigureRules.Worn(w.first, w.second, left.takeIf { s == FigureRules.SHOULDER }) }, choices = choices)
 
     internal fun json(): JSONObject = JSONObject().put("race", race).put("sex", sex).put("cls", cls).put("worn", JSONArray().also { a ->
@@ -27,15 +31,16 @@ data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map
             val cls = CLASSES[who.clsFile] ?: return null
             val slots = equipped?.optJSONArray("slots") ?: return null
             val looks = wornLooks(equipped)
-            val worn = HashMap<Int, Pair<Int, Int?>>()
+            val worn = HashMap<Int, Pair<Int, Int?>>(); val silent = HashSet<Int>()
             for (i in 0 until slots.length()) {
                 val o = slots.optJSONObject(i) ?: continue
                 val s = o.optInt("slot"); val item = o.optInt("id")
                 // who.helm / who.cloak are not asked: this game answers "hidden" for a helm everybody sees, and its switch does nothing (the owner's Thor, 2026-12-23)
                 if (s !in SLOTS || item <= 0) continue
                 worn[s] = item to looks[s]
+                if (o.opt("look") !is Number) silent += s
             }
-            return FigureOutfit(race, sex, cls, worn, wornLeftShoulder(equipped).takeIf { FigureRules.SHOULDER in worn })
+            return FigureOutfit(race, sex, cls, worn, wornLeftShoulder(equipped).takeIf { FigureRules.SHOULDER in worn }).also { it.silent = silent }
         }
 
         internal fun of(o: JSONObject): FigureOutfit {
@@ -58,15 +63,16 @@ class FigureWish {
 
     /** [who]'s outfit now; the one to save, or null = not yet (ask again in [waitMs]) or nothing new */
     fun step(who: String?, now: FigureOutfit?, fight: Boolean, at: Long): FigureOutfit? {
-        if (who != this.who || now != outfit || fight) { this.who = who; outfit = now; since = at }
+        if (who != this.who || now != outfit || fight) { this.who = who; since = at }
+        outfit = now                                       // the same one may have more of its looks told by now
         return if (who == null || now == null || fight || at - since < need(now)) null else now
     }
     /** how long until [step] may say yes; null = not without another document */
     fun waitMs(at: Long, fight: Boolean): Long? = outfit?.takeIf { who != null && !fight }?.let { (need(it) - (at - since)).coerceAtLeast(0L) }
 
-    private fun need(o: FigureOutfit) = if (o.worn.values.all { it.second != null }) SETTLE_MS else ASKING_MS
+    private fun need(o: FigureOutfit) = if (o.silent.isEmpty()) SETTLE_MS else ASKING_MS
 
-    companion object { const val SETTLE_MS = 3_000L; const val ASKING_MS = 20_000L }
+    companion object { const val SETTLE_MS = 1_250L; const val ASKING_MS = 20_000L }
 }
 
 /**
@@ -203,6 +209,19 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
      *  another try, [wifi] = they may come now (so is what only waited for that) */
     @Synchronized fun due(build: String, since: Long = 0L, wifi: Boolean = false): List<Job> =
         wishes(build).filter { !file(it.key).isFile && mayTry(it.key, since, wifi) }.take(PER_RUN)
+
+    /** the picture [who] waits for while the game runs ([LiveFigure]): the outfit noted last and the face chosen last. null = it is there,
+     *  cannot be drawn at all, or took the app down twice. What only failed for its files or for memory may be tried */
+    @Synchronized fun liveJob(who: String, build: String): Job? {
+        val h = hash(who); val o = wishOf(h) ?: return null; val face = faceOf(h)
+        val j = Job(h, key(build, o, faceKey(o, face)), o, face)
+        val e = part("failed").optJSONObject(j.key)
+        return j.takeUnless { file(it.key).isFile || crashes(it.key) || e != null && !e.optBoolean("again") && !e.optBoolean("wifi") }
+    }
+    /** the bodies the kit needs: of every character noted, as (race, sex) */
+    @Synchronized fun bodies(): Set<Pair<Int, Int>> = part("wish").let { p -> p.keys().asSequence().toList().mapNotNull { wishOf(it) }.map { it.race to it.sex }.toSet() }
+    /** two failed tries within a day ([begin]) */
+    @Synchronized fun gaveUp(key: String): Boolean = crashes(key)
 
     private fun wishes(build: String): List<Job> {
         val p = part("wish")

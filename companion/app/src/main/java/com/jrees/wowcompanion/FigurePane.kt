@@ -43,6 +43,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     /** the open face picker */
     var pick: FigurePick? = null; private set
     private val off = store.onChange { ui.post { load() } }
+    private val offLive = LiveFigure.onState { ui.post { liveTold() } }
     /** the game build, read once in each run of the game: its folder is not touched again then. This pane outlives the game and its updates */
     private var buildRead = ""; private var buildRun = -1L
     private fun build(): String {
@@ -53,13 +54,13 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     private var why: FigureSays.Why? = null
     init { tellWhy(FigureSays.Why(FigureSays.Code.GAME)); load() }
 
-    fun end() { ended = true; off(); FigureSays.line = null; FigureSays.setting = null; ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
+    fun end() { ended = true; off(); offLive(); LiveFigure.show(context, this, store, null); FigureSays.old = FigureSays.NEXT_START; FigureSays.line = null; FigureSays.setting = null; ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
 
     /** the character's and the worn gear's documents as last told ([character] = "Name-Realm") */
     fun note(character: String?, whoDoc: CharWho?, equipped: JSONObject?, inFight: Boolean) {
         // two documents, two moments: at a character change the one of the character before says nothing about this one
         val mine = character != null && whoDoc != null && (character == whoDoc.name || character.startsWith(whoDoc.name + "-"))
-        if (mine && character != who) { who = character; pick = null; why = null; load() }
+        if (mine && character != who) { who = character; pick = null; why = null; LiveFigure.show(context, this, store, who); load() }
         if (!mine) outfit = null
         else if (whoDoc != lastDoc || equipped !== lastGear || outfit == null) outfit = FigureOutfit.of(whoDoc, equipped)
         lastDoc = whoDoc; lastGear = equipped
@@ -73,8 +74,15 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         if (ended) return
         val w = who
         val o = wish.step(w, outfit, fight, SystemClock.uptimeMillis())
-        if (o != null && w != null) { if (told != w to o) { told = w to o; io.execute { runCatching { val new = store.wish(w) != o; store.wish(w, o); if (new) FigureStep.say("outfit noted, ${o.worn.size} pieces, ${o.worn.values.count { it.second != null }} looks told") } } } }
+        if (o != null && w != null) { if (told != w to o) { told = w to o; io.execute { runCatching { val new = store.wish(w) != o; store.wish(w, o); if (new) FigureStep.say("outfit noted, ${o.worn.size} pieces, ${o.worn.values.count { it.second != null }} looks told"); LiveFigure.ask() } } } }
         else wish.waitMs(SystemClock.uptimeMillis(), fight)?.let { ui.postDelayed(tick, it + 20L) }
+    }
+    /** how the picture during play stands: the room's lines say so ([draw] reads them on this thread) */
+    private fun liveTold() {
+        if (ended) return
+        val l = FigureSays.live(LiveFigure.oldState) ?: FigureSays.NEXT_START
+        if (l != FigureSays.old) { FigureSays.old = l; redraw() }
+        why?.let(::tellWhy)
     }
     private var told: Pair<String, FigureOutfit>? = null
 
@@ -95,7 +103,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
                 if (ended || w != who) return@post
                 can = known; if (say != null) tellWhy(say)
                 if (v?.key == null || v.key != had) { picture = b; fadeFrom = if (b != null) SystemClock.uptimeMillis() else 0L }
-                shownWho = w; view = v; redraw()
+                shownWho = w; view = v; liveTold(); redraw()
             }
         }
     }
@@ -110,11 +118,12 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     private fun tellWhy(w: FigureSays.Why) {
         why = w
         whyPiece = w.piece?.let { FigureSays.piece(it, ::nameOf) }
-        val l = FigureSays.words(w.copy(piece = whyPiece))
-        FigureSays.setting = FigureSays.settingWords(w, l)
+        val live = if (w.code == FigureSays.Code.FINE || w.code == FigureSays.Code.GAME) null else FigureSays.live(LiveFigure.state)
+        val l = live ?: FigureSays.words(w.copy(piece = whyPiece))
+        FigureSays.setting = live ?: FigureSays.settingWords(w, l)
         if (l == FigureSays.line) return
         FigureSays.line = l; redraw()
-        io.execute { runCatching { DiagLog.event("figure", "the room says: ${w.code.name.lowercase()}") } }      // the code: a piece's name stays out of the log
+        if (live == null) io.execute { runCatching { DiagLog.event("figure", "the room says: ${w.code.name.lowercase()}") } }      // the code: a piece's name stays out of the log
     }
     /** a worn piece's name as the game told it, by its slot or its item */
     private fun nameOf(slot: Int?, item: Int?): String? {
@@ -135,7 +144,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
             val sheet = heads?.let { runCatching { BitmapFactory.decodeFile(it.first.path) }.getOrNull() }
             ui.post {
                 if (ended || w != who || ask != asks || pick != null || options.none { it.choices.size > 1 } || !may()) return@post
-                pick = FigurePick(options, face, sheet, if (sheet == null) emptyList() else heads!!.second) { l -> io.execute { runCatching { store.choose(w, l) } } }
+                pick = FigurePick(options, face, sheet, if (sheet == null) emptyList() else heads!!.second) { l -> io.execute { runCatching { store.choose(w, l) }; LiveFigure.settle(); LiveFigure.ask() } }
                 open(); redraw()
             }
         }
@@ -208,7 +217,8 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     }
 
     companion object {
-        const val UPDATES = "Updates the next time you start the game"
+        /** under the outfit before: the new one is coming, or why not yet */
+        val UPDATES: String get() = FigureSays.old
         const val CHOOSE = "Choose your look"
         const val CHANGE = "Change your look"
         private const val FADE_MS = 250f

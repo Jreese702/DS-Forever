@@ -70,6 +70,11 @@ class FigureStoreTest {
         val told = outfit(5 to (100 to 1000), 7 to (300 to 3000))
         assertNull(w.step("A", told, false, 205_000))
         assertEquals("the answer came: the look, not the item", told, w.step("A", told, false, 208_000))
+        // "no other look" is an answer: that piece is not waited for
+        val zero = FigureOutfit.of(who(), worn(Triple(5, 50, 51), Triple(7, 70, 0)))!!; val silent = FigureOutfit.of(who(), worn(Triple(5, 50, 51), Triple(7, 70, null)))!!
+        assertEquals("the same picture either way", silent, zero); assertEquals(FigureStore.key("b", silent, emptyList()), FigureStore.key("b", zero, emptyList()))
+        FigureWish().let { x -> assertNull(x.step("A", silent, false, 0)); assertNull(x.step("A", silent, false, 5_000)); assertEquals("told by now", zero, x.step("A", zero, false, 5_100)) }
+        FigureWish().let { x -> x.step("A", zero, false, 0); assertTrue("a second or so", x.waitMs(0, false)!! in 1_000..1_500) }
         assertNull("another character starts over", w.step("B", told, false, 208_001))
         assertNull(w.step(null, null, false, 300_000)); assertNull(w.waitMs(300_000, false))
     }
