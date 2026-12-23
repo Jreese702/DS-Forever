@@ -74,7 +74,7 @@ class FigurePaneTest {
         pane.note(me, who(), gear(1), false); later(4_000)
         store.failed(store.due("").single(), "2 files", listOf(FigureNeed(7, FigureKind.TEXTURE), FigureNeed(8, FigureKind.MODEL)), again = true)
         pane.end(); pane = FigurePane(RuntimeEnvironment.getApplication(), store) { }; later(20)
-        assertTrue(FigureSays.setting, "Files missing: 2" in FigureSays.setting.orEmpty())
+        assertEquals("Some art is not to be had yet, tries again", FigureSays.setting)
     }
 
     /** the app stays open over a game update: the picture made for the new build is the one that shows */
