@@ -61,9 +61,9 @@ class FigureRulesTest {
             models[500] = body(0, 1, 2, 3, 401, 402, 501, 502, 702, 802, 901, 902, 1101, 1201, 1202, 1301, 1302, 1501, 1502, 1801, 2001, 2002, 2005, 3001, 3202, 3301, 3401)
             // skin (always), then hair: bald first, one for another class, one for another race, one unlocked by an achievement, two free
             put(FigureTable.OPTION, 31, 1, 1); put(FigureTable.OPTION, 32, 2, 1)
-            put(FigureTable.CHOICE, 41, 0, 1, 31)
-            put(FigureTable.CHOICE, 51, 0, 1, 32); put(FigureTable.CHOICE, 52, 61, 2, 32); put(FigureTable.CHOICE, 53, 62, 3, 32)
-            put(FigureTable.CHOICE, 54, 63, 4, 32); put(FigureTable.CHOICE, 56, 64, 6, 32); put(FigureTable.CHOICE, 55, 0, 5, 32)
+            put(FigureTable.CHOICE, 41, 0, 1, 0, 0, 31)
+            put(FigureTable.CHOICE, 51, 0, 1, 0, 0, 32); put(FigureTable.CHOICE, 52, 61, 2, 0, 0, 32); put(FigureTable.CHOICE, 53, 62, 3, 0, 0, 32)
+            put(FigureTable.CHOICE, 54, 63, 4, 0, 0, 32); put(FigureTable.CHOICE, 56, 64, 6, 0, 0, 32); put(FigureTable.CHOICE, 55, 0, 5, 0, 0, 32)
             put(FigureTable.REQUIREMENT, 61, 1, 1 shl 3, 0, 0, 0, 0)
             put(FigureTable.REQUIREMENT, 62, 1, 0, 0, 0, 1 shl 5, 0)
             put(FigureTable.REQUIREMENT, 63, 1, 0, 777, 0, 0, 0)
@@ -119,6 +119,18 @@ class FigureRulesTest {
         assertEquals("a race bit above 31", listOf(51, 55, 56), hair(95, 1))
         assertEquals("a choice that is not open falls back", listOf(41, 55), figure(w, emptyMap(), choices = listOf(53)).choices)
         assertEquals("bald when chosen", 1, geosets(figure(w, emptyMap(), choices = listOf(51))).count { it < 100 })
+    }
+
+    /** the Skyborne's feathers: "no colour" has no swatch and brings nothing; beside feathers it cannot be drawn */
+    @Test fun noColourIsNotAColour() {
+        val w = World(); fun of(o: Int) = FigureRules.options(1, 0, 1, w).first { it.id == o }
+        w.put(FigureTable.OPTION, 33, 3, 1)
+        w.put(FigureTable.CHOICE, 70, 0, 1, 0, 0, 33); w.put(FigureTable.CHOICE, 71, 0, 2, 5, 6, 33); w.put(FigureTable.CHOICE, 72, 0, 3, 7, 0, 33)
+        assertEquals(listOf(71, 72), of(33).choices); assertEquals(71, of(33).default); assertEquals(listOf(5, 6, 7, 0), of(33).colours)
+        // on and off (the undead's glowing eyes), and one without a swatch that does bring something, stay
+        w.put(FigureTable.OPTION, 34, 4, 1); w.put(FigureTable.CHOICE, 80, 0, 1, 5, 0, 34); w.put(FigureTable.CHOICE, 81, 0, 2, 0, 0, 34)
+        assertEquals(listOf(80, 81), of(34).choices)
+        assertEquals(listOf(51, 55, 56), of(32).choices)
     }
 
     @Test fun gearShapesAndPaint() {

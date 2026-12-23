@@ -91,4 +91,27 @@ class FigureRoomTest {
         Settings.characterPicture = false; later(20)
         assertEquals(before, reds(draw(v))); assertFalse(dir.list()!!.none { it.endsWith(".webp") })
     }
+
+    /** the controller has the room: Y on the figure opens the picker, the pad is the picker's then, the add-on's B closes it and not the room */
+    @Test fun theFacePickerOverTheRoom() {
+        Settings.characterPicture = true
+        val v = room(); later(4_000); make()
+        store.options(store.wish("Sample-Realm")!!, listOf(FigureRules.Option(31, listOf(1, 2, 3), 1, List(6) { 0 }, "Face", listOf("", "", "")), FigureRules.Option(32, listOf(9), 9)))
+        var seq = 0
+        fun doc(key: String = "", more: Boolean = false) = v.update(JSONObject().put("type", "character").put("combat", false).put("c", JSONObject()
+            .put("win", JSONObject().put("open", true).put("ctl", true)).put("eqs", JSONObject().put("row", "eqset").put("more", more).put("mon", 3).put("moff", 4))
+            .also { if (key.isNotEmpty()) it.put("pad", JSONObject().put("seq", ++seq).put("k", key)) }))
+        fun picker() = (figureOf(v) as FigurePane).pick
+        doc(); later(20); draw(v); later(400); draw(v)
+        assertFalse("nothing of its own open", v.stepBackByTouch())
+        doc("PAD4"); draw(v); later(20); assertNotNull("Y", picker()); draw(v)
+        doc(more = true); assertNotNull(picker())
+        for (k in listOf("PADDRIGHT", "PADDRIGHT", "PAD1")) { doc(k, more = true); draw(v) }
+        later(20); assertEquals(listOf(2, 9), store.choices("Sample-Realm"))
+        doc(more = false); assertNull("B", picker())
+        // a finger on the B disc: one step back, the same
+        doc("PAD4"); draw(v); later(20); assertNotNull(picker()); assertTrue(v.stepBackByTouch()); assertNull(picker())
+        // leaving the room takes it along
+        draw(v); doc("PAD4"); draw(v); later(20); assertNotNull(picker()); v.touchedOut(); assertNull(picker())
+    }
 }

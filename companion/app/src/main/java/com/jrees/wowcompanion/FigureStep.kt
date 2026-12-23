@@ -21,7 +21,7 @@ object FigureStep {
     fun due(ctx: Context): Boolean = runCatching {
         dueNow(Settings.characterPicture, System.currentTimeMillis() < nextTry || LauncherHooks.filesBusy(), { FigureNative.available }) {
             val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second
-            if (build == null) 0 else FigureStore.of(ctx).due(build).size
+            if (build == null) 0 else FigureStore.of(ctx).let { it.due(build).size + it.headsDue(build).size }
         }
     }.getOrDefault(false)
 
@@ -52,6 +52,12 @@ object FigureStep {
                 GameLife.memAvailableMiB()?.let { if (it < FigureMaker.OPEN_MB) { say("no picture: low memory ($it MB)"); return } }
                 one(store, g, j, checkpoint, letGoAsked)
             }
+            for (j in store.headsDue(g.buildKey)) {
+                checkpoint()
+                if (!Settings.characterPicture) return
+                if ((GameLife.memAvailableMiB() ?: Long.MAX_VALUE) < FigureMaker.OPEN_MB) return
+                heads(store, g, j, checkpoint, letGoAsked)
+            }
         } finally { g.log = log }
     }
 
@@ -78,13 +84,31 @@ object FigureStep {
         }
     }
 
+    /** the face picker's small pictures. Without them it has names, colours and numbers, so a failure is only said */
+    private fun heads(store: FigureStore, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean) {
+        val t0 = System.currentTimeMillis()
+        runCatching { store.begin(j.key) }.onFailure { openFailed("nothing can be saved (${it.message})"); return }
+        try {
+            val options = store.options(j.outfit.race, j.outfit.sex, j.outfit.cls)
+            val s = FigureMaker(g::readLocalTable, g::readLocal, Drawing(letGoAsked), { GameLife.memAvailableMiB() }, checkpoint).heads(j.outfit, j.choices, options)
+            store.headsMade(j, s?.choices.orEmpty()) { f -> save(s!!.argb, s.w, s.h, f) }
+            say("race ${j.outfit.race} sex ${j.outfit.sex}: ${s?.choices?.size ?: 0} heads, ${System.currentTimeMillis() - t0} ms")
+        } catch (e: InterruptedException) { throw e
+        } catch (e: FigureMaker.Low) { openFailed("heads: ${e.message}")
+        } catch (e: java.io.IOException) { openFailed("the heads cannot be saved (${e.message})")
+        } catch (e: Throwable) {
+            Log.w(TAG, "heads", e); say("no heads: ${e.toString().take(160)}")
+            runCatching { store.headsMade(j, emptyList()) { } }                    // not again at every close
+        } finally { runCatching { store.end(j.key) } }
+    }
+
     private fun say(l: String) { Log.i(TAG, l); runCatching { DiagLog.event("figure", l) } }
 
     /** premultiplied ARGB ints -> a WebP with a clear ground */
-    internal fun save(m: FigureMaker.Made, f: File) {
-        val b = Bitmap.createBitmap(FigureMaker.W, FigureMaker.H, Bitmap.Config.ARGB_8888)
+    internal fun save(m: FigureMaker.Made, f: File) = save(m.argb, FigureMaker.W, FigureMaker.H, f)
+    internal fun save(p: IntArray, w: Int, h: Int, f: File) {
+        val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         // a Bitmap's memory is R, G, B, A on a device, but B, G, R, A off it (the tests): asked, not assumed
-        val p = m.argb
         val red = IntArray(1); Bitmap.createBitmap(intArrayOf(0xFFFF0000.toInt()), 1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(IntBuffer.wrap(red))
         if (red[0] and 0xFF == 0xFF) for (i in p.indices) { val c = p[i]; p[i] = (c and 0xFF00FF00.toInt()) or (c ushr 16 and 0xFF) or (c and 0xFF shl 16) }
         b.copyPixelsFromBuffer(IntBuffer.wrap(p))

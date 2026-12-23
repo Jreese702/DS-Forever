@@ -26,6 +26,7 @@ struct Desc {
     std::vector<LayerLine> layers;
     std::map<int32_t, int> files;
     double turn = 0, margin = 5;
+    double head = 0;  // 0 = the whole figure
 };
 Desc parse(const std::string& text, size_t blobs);
 }  // namespace fig

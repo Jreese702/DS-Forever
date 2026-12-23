@@ -26,7 +26,8 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
     /** no picture. [missing]: files this device lacks; [again]: another day may do better; [later]: nothing is wrong with the outfit (memory) */
     class No(val why: String, val missing: List<FigureNeed> = emptyList(), val again: Boolean = missing.isNotEmpty(), val later: Boolean = false) : Result
 
-    private class Low(mb: Long) : Exception("low memory ($mb MB)")
+    /** not now: nothing is wrong with what was asked */
+    class Low(why: String) : Exception(why)
 
     private val packed = HashMap<Int, ByteArray?>()
     /** a table was not here: the app's cache was cleared, not the outfit's fault, so never a no for good */
@@ -40,7 +41,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
         packed[id] = b
         return b
     }
-    private fun pause() { checkpoint(); freeMb()?.let { if (it < GO_ON_MB) throw Low(it) } }
+    private fun pause() { checkpoint(); freeMb()?.let { if (it < GO_ON_MB) throw Low("low memory ($it MB)") } }
 
     /** [options] is told what the player may choose for this race, sex and class, also when no picture comes of it */
     fun make(outfit: FigureOutfit, choices: List<Int>, w: Int = W, h: Int = H, options: (List<FigureRules.Option>) -> Unit = {}): Result = try {
@@ -50,9 +51,39 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
         }
     } catch (e: Low) { No(e.message!!, later = true) } finally { packed.clear() }
 
+    /** the small heads ([FigureFace.pictured] options only, those a head shows a difference of), the rest of the face as [choices];
+     *  null = none, the picker then has its names, colours and numbers. A choice whose files are not here is left out. Throws
+     *  [Low] when nothing is wrong with them */
+    fun heads(outfit: FigureOutfit, choices: List<Int>, options: List<FigureRules.Option>): FigureFace.Sheet? = try {
+        val tables = source({ pause(); readTable(it) ?: throw Low("the game's table $it is not here") }, ::raw)
+        val face = FigureFace.full(options, choices)
+        val open = HashMap<Int, ByteArray?>()                                      // unpacked textures
+        fun head(c: List<Int>, near: Boolean): IntArray? {
+            val a = FigureRules.dress(outfit.copy(worn = emptyMap()).look(c), tables) { raw(it) != null } as? FigureRules.Figure ?: return null
+            val blobs = a.files.map { n -> (if (n.kind == FigureKind.TEXTURE) open.getOrPut(n.file) { raw(n.file)?.let(::texture) } else raw(n.file)) ?: return null }
+            pause()
+            return native.draw(a.text + (if (near) "head 1.15\n" else "head 1.7\n"), blobs.toTypedArray(), FigureFace.PX, FigureFace.PX)
+                .also { if (it == null && native.lastError() == "stopped") { checkpoint(); throw Low("stopped") } }
+        }
+        val own = arrayOf(head(face, false), head(face, true))
+        val keep = open.keys.toSet()
+        val out = LinkedHashMap<Int, IntArray>()
+        for ((i, o) in options.withIndex()) if (FigureFace.pictured(o)) {
+            val near = FigureRules.onlyPainted(o, tables)
+            val mine = own[if (near) 1 else 0] ?: break
+            val l = LinkedHashMap<Int, IntArray>()
+            for (c in o.choices) {
+                (if (c == face[i]) mine else head(face.toMutableList().also { it[i] = c }, near))?.let { l[c] = it }
+                (open.keys - keep).forEach { open.remove(it); packed.remove(it) }  // only what the next head shares stays
+            }
+            if (l.values.any { FigureFace.differ(it, mine) }) out += l
+        }
+        if (out.isEmpty()) null else FigureFace.sheet(out)
+    } catch (e: FigureRefused) { null } catch (e: FigureNotHere) { null } finally { packed.clear() }
+
     private fun dress(outfit: FigureOutfit, choices: List<Int>, options: (List<FigureRules.Option>) -> Unit): FigureRules.Answer {
         val tables = source({ pause(); readTable(it).also { b -> if (b == null) noTable = true } }, ::raw)
-        try { options(FigureRules.options(outfit.race, outfit.sex, outfit.cls, tables)) } catch (e: FigureRefused) { return FigureRules.Refused(e.message.orEmpty()) }
+        try { options(FigureFace.named(FigureRules.options(outfit.race, outfit.sex, outfit.cls, tables), readTable)) } catch (e: FigureRefused) { return FigureRules.Refused(e.message.orEmpty()) }
         val look = outfit.look(choices)
         val a = FigureRules.dress(look, tables) { raw(it) != null }
         if (a !is FigureRules.Figure) return a

@@ -21,6 +21,7 @@ A line kind the trial needs and this list lacks: add it HERE first, with one lin
 Added by the drawing library (step 2):
 
     margin PERCENT                                clear space on every side, whole or decimal percent; 5 when not given (the trial's sheet used 9)
+    head ROOM                                     only the head (the body's geoset group 32), the picture ROOM faces high; no shadow
     file FID #n                                   a file one of the models names itself: raw .skel / .anim, or a decoded texture. Ask `needs()` which
 
 - `layer` blend, more numbers: 7 screen, 9 and 15 alpha. **In the data 1 means a plain copy, not alpha: write the data's 1 as 0, and gear as 1.**

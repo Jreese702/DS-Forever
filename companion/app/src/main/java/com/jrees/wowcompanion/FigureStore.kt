@@ -118,9 +118,11 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
 
     /** what the player may choose, in the game's order; empty = not known yet (it is read with the first picture tried for this race) */
     @Synchronized fun options(race: Int, sex: Int, cls: Int): List<FigureRules.Option> = part("options").optJSONObject("$race.$sex.$cls")?.optJSONArray("l")
-        ?.let { a -> List(a.length()) { i -> a.getJSONArray(i).let { o -> FigureRules.Option(o.getInt(0), ints(o.getJSONArray(2)), o.getInt(1)) } } }.orEmpty()
+        ?.let { a -> List(a.length()) { i -> a.getJSONArray(i).let { o -> FigureRules.Option(o.getInt(0), ints(o.getJSONArray(2)), o.getInt(1), ints(o.optJSONArray(3)), o.optString(4),
+            o.optJSONArray(5)?.let { n -> List(n.length()) { n.getString(it) } }.orEmpty()) } } }.orEmpty()
     @Synchronized fun options(o: FigureOutfit, list: List<FigureRules.Option>) {
-        val l = JSONArray().also { a -> list.forEach { a.put(JSONArray().put(it.id).put(it.default).put(JSONArray(it.choices))) } }
+        val l = JSONArray().also { a -> list.forEach { a.put(JSONArray().put(it.id).put(it.default).put(JSONArray(it.choices))
+            .put(JSONArray(it.colours)).put(it.name).put(JSONArray(it.names))) } }
         val k = "${o.race}.${o.sex}.${o.cls}"
         if (part("options").optJSONObject(k)?.optJSONArray("l")?.toString() == l.toString()) return
         part("options").put(k, JSONObject().put("at", clock()).put("l", l)); keep("options", WISHES); save()
@@ -132,6 +134,37 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         synchronized(this) {
             if (choices(who) == choices) return
             part("face").put(hash(who), JSONObject().put("at", clock()).put("c", JSONArray(choices))); keep("face", 100); save()
+        }
+        tell()
+    }
+
+    /** the picker's small heads of [who]: the file and the choice each shows, in order; those of another character of the same race and
+     *  sex (or of the face before) until its own are made; null = none yet */
+    @Synchronized fun heads(who: String): Pair<File, List<Int>>? {
+        val h = hash(who); val o = wishOf(h) ?: return null; val p = part("heads")
+        fun of(x: String) = p.optJSONObject(x)?.takeIf { it.optInt("race") == o.race && it.optInt("sex") == o.sex }
+            ?.let { headsFile(it.optString("key")) to ints(it.optJSONArray("c")) }?.takeIf { it.second.isNotEmpty() && it.first.isFile }
+        return of(h) ?: p.keys().asSequence().toList().firstNotNullOfOrNull { of(it) }
+    }
+    private fun headsFile(key: String) = File(dir, "$key.heads")
+
+    /** the heads to make: only for a character whose own picture is there (the picker's door stands under it), again when the face or the
+     *  game changed. A race without any is remembered too */
+    @Synchronized fun headsDue(build: String): List<Job> = wishes(build).filter { file(it.key).isFile }.map { j ->
+        val o = j.outfit.copy(worn = emptyMap())
+        Job(j.who, hash("heads|" + key(build, o, j.choices)), o, j.choices)
+    }.filter { part("trying").optInt(it.key) < CRASHES && part("heads").optJSONObject(it.who)?.optString("key") != it.key }.take(HEADS_PER_RUN)
+
+    /** [shown]: the choices on the sheet that [write] writes; empty = nothing to show, not asked again */
+    fun headsMade(job: Job, shown: List<Int>, write: (File) -> Unit) {
+        val t = File(dir, "${job.key}.heads.part")
+        if (shown.isNotEmpty()) try { write(t) } catch (e: Throwable) { t.delete(); throw e }
+        synchronized(this) {
+            if (shown.isNotEmpty()) { headsFile(job.key).delete(); check(t.renameTo(headsFile(job.key))) { "the heads could not be saved" } }
+            part("heads").put(job.who, JSONObject().put("at", clock()).put("key", job.key).put("race", job.outfit.race).put("sex", job.outfit.sex).put("c", JSONArray(shown)))
+            keep("heads", WISHES); save()
+            val used = part("heads").let { p -> p.keys().asSequence().map { p.getJSONObject(it).optString("key") + ".heads" }.toSet() }
+            dir.listFiles { x -> x.name.contains(".heads") && x.name !in used }?.forEach { it.delete() }
         }
         tell()
     }
@@ -234,6 +267,8 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         /** fewer than [PICTURES]: a wished picture is never the one that goes */
         const val WISHES = 12
         const val PER_RUN = 5
+        /** a sheet of heads is some fifty small pictures */
+        const val HEADS_PER_RUN = 2
         private const val CRASHES = 2
         private val RETRY_MS = longArrayOf(20 * 60_000L, 24 * 3_600_000L, 72 * 3_600_000L, 7 * 24 * 3_600_000L)
 

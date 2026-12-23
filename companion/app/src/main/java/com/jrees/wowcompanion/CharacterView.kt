@@ -59,7 +59,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         WornMore.bLeadsHome(ownOpen(), model.setPad?.gameAsks == true, model.setPad?.bToGame == true)
 
     /** something of the room's own over it: the More menu, a list of it, the kit list, the save question */
-    private fun ownOpen(): Boolean = moreFor != null || kitFor != null || railFor != null || model.setPad?.ask != null ||
+    private fun ownOpen(): Boolean = moreFor != null || kitFor != null || railFor != null || figure?.pick != null || model.setPad?.ask != null ||
         model.setPad?.box == true                       // bags-gear1: the slide-out; the Bind box this room hosts (c19: B is the box's)
 
     /** b-fix: a touch on the B disc (Home's swirl wearing B) is B: one step back while something of the room's own is open (true =
@@ -68,6 +68,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         if (model.setPad?.gameAsks == true) return false
         return when {
             model.setPad?.box == true -> { boxKey("b"); true }                 // bags-gear1: the hosted Bind box's Back
+            figure?.pick != null -> { closeMore(); true }
             railFor != null -> { closeRail(); invalidate(); true }             // bags-gear1: the slide-out goes back in
             kitFor != null -> { closeKits(); invalidate(); true }
             moreFor != null -> { closeMore(); invalidate(); true }
@@ -112,22 +113,24 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     private var figure: FigurePane? = null
     private var figureEnded = false
     private val figureUi = android.os.Handler(android.os.Looper.getMainLooper())
-    /** the face picker's door, handed to [figure] */
-    var onChooseLook: (() -> Unit)? = null
-        set(v) { field = v; figure?.onChooseLook = v }
+    /** the last frame showed the line that opens the face picker (its button works then) */
+    private var lookShown = false
     init { figureCheck(); context.atHostEnd(Settings.onChange { figureUi.post { figureCheck() } }); context.atHostEnd { figureEnded = true; figure?.end(); figure = null } }
     private fun figureCheck() {
         if (Settings.characterPicture == (figure != null) || figureEnded) return
+        if (figure?.pick != null) closeMore()
         figure?.end()
-        figure = if (Settings.characterPicture) FigurePane(context, FigureStore.of(context)) { invalidate() }.also { it.onChooseLook = onChooseLook } else null
+        figure = if (Settings.characterPicture) FigurePane(context, FigureStore.of(context)) { invalidate() }.also { it.onChooseLook = ::openLook } else null
         figureNote(); invalidate()
     }
     private fun figureNote() { figure?.note(GameUi.character, model.who, equipped, model.combat) }
     /** the doll's middle with no piece chosen */
     private fun emblem(c: Canvas, r: RectF) {
         val own = { UiKit.emblem(c, r, model.who?.clsFile ?: "") }
-        if (figure?.draw(c, r, own) { box, act -> hit(box, "look", act = act) } != true) own()
+        if (figure?.draw(c, r, own, if (active) yGlyph() else null) { box, act -> lookShown = true; hit(box, "look", act = act) } != true) own()
     }
+    /** the face picker over the room; the add-on holds B for it as for the kit list, so B closes it and not the room */
+    private fun openLook() { closeMore(); figure?.openPick { moreSeen = false; model.setPad?.moreOn?.let { setTap("more on (look)", it) } } }
 
     /** the room holds the controller, as the last CURRENT document said (a document replayed from the log's backlog at app start
      *  tells who held it THEN, and must not leave a stale "held" behind: a later room change would tap `close` for nothing) */
@@ -183,7 +186,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         stopAsking(); holdSent = false
         // b-fix (the user on 1462: "... leaves the menu open"): the room left = its More menu / lists are gone with it (never drawn again
         // on the next visit); the add-on forgets its own when the controller goes (onLost / the leave), so nothing is tapped for it here
-        moreFor = null; kitFor = null; moreSeen = false; subSeen = false; closeRailNow()
+        moreFor = null; kitFor = null; moreSeen = false; subSeen = false; closeRailNow(); figure?.closePick()
         return tapCell("out", cell)
     }
 
@@ -251,7 +254,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         if ("eqs" in changed && current) model.setPad?.let { sp ->
             // uneq1: the add-on's `more` went false while the menu is open (B closed it there): one step back here too
             // bags-gear1 (C12): the slide-out too (B on the pad: the add-on closed it, the rail goes back in)
-            if (sp.more) moreSeen = true else if (moreSeen && (moreFor != null || kitFor != null || railFor != null)) { moreSeen = false; closeMore(tell = false) }
+            if (sp.more) moreSeen = true else if (moreSeen && (moreFor != null || kitFor != null || railFor != null || figure?.pick != null)) { moreSeen = false; closeMore(tell = false) }
             // char-more: its list flag went off while the Enchant list is open over the menu (B there): back to the menu, as B does
             if (sp.sub) subSeen = true else if (subSeen && sp.more && moreFor != null && kitFor != null) closeSub(tell = false)
         }
@@ -497,8 +500,8 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
 
     /** the whole More menu closes, with any list over it, and the slide-out; [tell] = say so to the add-on (`moreoff`) */
     private fun closeMore(tell: Boolean = true) {
-        if (moreFor == null && kitFor == null && railFor == null) return
-        moreFor = null; kitFor = null; subSeen = false
+        if (moreFor == null && kitFor == null && railFor == null && figure?.pick == null) return
+        moreFor = null; kitFor = null; subSeen = false; figure?.closePick()
         if (railFor != null) closeRail(tell = false)
         if (tell) model.setPad?.moreOff?.let { setTap("more off", it) }
         invalidate()
@@ -890,7 +893,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
             if (drawnTab == model.tab && drawnSide == model.side) press(pending.removeFirst())
             if (pending.isNotEmpty()) postInvalidateOnAnimation()
         }
-        hits.clear(); drags.clear(); focusables.clear(); tabCursors.clear()
+        hits.clear(); drags.clear(); focusables.clear(); tabCursors.clear(); lookShown = false
         // the 16:9 layout (single screen mode's DS menu): the page as on the bottom screen in the left [wideRight] px, the next page beside it
         val full = width.toFloat()
         val w = if (wideRight > 0) minOf(wideRight.toFloat(), full) else full; val h0 = height.toFloat()
@@ -928,6 +931,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         if (railFor == null) glow(c)                    // bags-gear1: the slide-out has its own gold box
         if (moreFor != null) moreMenu(c, w, h)
         if (kitFor != null) kitList(c, w, h)            // char-more: the menu's list over it
+        figure?.drawPick(c, w, h, RoomTabRow.DY, active)
         kitLine?.let { s ->
             if (android.os.SystemClock.uptimeMillis() - kitLineAt > 3000L) kitLine = null
             else c.drawText(Tr.t(s), w / 2f, h - 60f, UiKit.bodyPaint(28f, Theme.gold).apply { textAlign = android.graphics.Paint.Align.CENTER })
@@ -935,7 +939,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         // bags-gear1 (C11): the game's window switched its tab or side pane (LB / RB never reach the room): the slide-out and the menu
         // close, never left open over another tab
         if ((drawnTab != null && drawnTab != model.tab) || (drawnSide != null && drawnSide != model.side))
-            if (railFor != null || moreFor != null || kitFor != null) post { closeMore() }
+            if (railFor != null || moreFor != null || kitFor != null || figure?.pick != null) post { closeMore() }
         drawnTab = model.tab; drawnSide = model.side
         c.restore()
         if (full - w > WIDE_MIN) beside(c, RectF(w + 18f, 10f, full - 18f, h0 - 8f))
@@ -1049,6 +1053,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
      *  Y on a worn slot = Enchant / Bind (the kit list at once with Enchant alone); char-popout: A on a slot = its slide-out too, and
      *  the cursor onto a slot shows its piece */
     private fun press(key: String) {
+        figure?.pick?.let { if (it.key(key)) closeMore(); invalidate(); return }
         if (railFor != null) { railKey(key); return }
         if (kitFor != null) { kitKey(key); return }
         if (moreFor != null) { moreKey(key); return }
@@ -1059,6 +1064,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
             // bags-gear1: X = the slide-out (an empty slot too, the ammo slot too); Y = Enchant / Bind on a worn piece
             if (key == "PAD3" && k != null) { chosenSlot = k; openRail(k); return }
             if (key == "PAD4" && k != null && wornHas(k)) { chosenSlot = k; openY(k); return }
+            if (key == "PAD4" && k == null && lookShown) { openLook(); return }
         }
         val cur = current() ?: return
         when (key) {
@@ -1146,6 +1152,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
      * tab row the cursor moves with the tab; from the page it goes to the new page's own start ([startFocus])
      */
     fun shoulder(right: Boolean) {
+        figure?.pick?.let { it.step(right); invalidate(); return }
         if (railFor != null || moreFor != null || kitFor != null || model.setPad?.ask != null) return
         val to = RoomTabRow.step(model.tab.ordinal, CharTab.values().size, if (right) 1 else -1) ?: return
         val onRow = rowCursor() != null
@@ -1743,6 +1750,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     // a move past the slop drags whatever list, prose or card is under it (SPEC 8)
 
     private var downX = 0f; private var downY = 0f; private var lastY = 0f
+    private var fingerOnPick = false                // the finger went down on the open face picker: it is not the room's
     private var dragKey: String? = null
     private var moved = false
 
@@ -1753,10 +1761,12 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
     }
 
     private fun touch(e: MotionEvent): Boolean {
-        if (cardScroll.touch(e)) { invalidate(); return true }      // feat/tooltip-scroll: a finger drags a capped card
+        if (figure?.pick == null && cardScroll.touch(e)) { invalidate(); return true }      // feat/tooltip-scroll: a finger drags a capped card
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = e.x; downY = e.y; lastY = e.y; moved = false
+                figure?.pick?.let { it.down(e.x, e.y); fingerOnPick = true; removeCallbacks(slotLift); liftFired = false; return true }
+                fingerOnPick = false
                 dragKey = drags.lastOrNull { it.first.contains(e.x, e.y) }?.second
                 // char-popout: a long press on a slot opens its slide-out (Bags' long press: LIFT_MS); the lift then eats the tap
                 liftFired = false; removeCallbacks(slotLift)
@@ -1766,6 +1776,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
                 }
             }
             MotionEvent.ACTION_MOVE -> {
+                if (fingerOnPick) { figure?.pick?.move(e.y); invalidate(); return true }
                 if (!moved && abs(e.y - downY) > SLOP) moved = true
                 if (abs(e.x - downX) > SLOP || abs(e.y - downY) > SLOP) removeCallbacks(slotLift)
                 val k = dragKey
@@ -1783,6 +1794,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
             MotionEvent.ACTION_CANCEL -> { removeCallbacks(slotLift); liftFired = false }
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(slotLift)
+                if (fingerOnPick) { fingerOnPick = false; if (figure?.pick?.up(e.x, e.y) == true) closeMore(); invalidate(); return true }
                 if (liftFired) { liftFired = false; return true }      // char-popout: the long press opened the slide-out already
                 if (kitFor != null) {
                     // the list: a row applies, Close / outside closes

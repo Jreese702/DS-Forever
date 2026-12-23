@@ -6,7 +6,7 @@
 namespace fig {
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-constexpr int kMaxPicture = 2048, kStand = 0, kHandClosed = 15, kRightHand = 1, kLeftHand = 2;
+constexpr int kMaxPicture = 2048, kStand = 0, kHandClosed = 15, kRightHand = 1, kLeftHand = 2, kFace = 32;
 
 const Blob& pick(const std::vector<Blob>& blobs, int i) {
     require(i >= 0 && static_cast<size_t>(i) < blobs.size(), "a blob is missing");
@@ -189,6 +189,27 @@ Camera frame(const std::vector<Placed>& all, int w, int h, double turn, double m
     return c;
 }
 
+// comes closer until the picture is 'room' faces high; the place looked from stays, so nothing gets behind it
+void closeUp(Camera& c, const Placed& body, double room) {
+    Vec3 lo{1e18, 1e18, 1e18}, hi{-1e18, -1e18, -1e18};
+    double feet = 1e18, top = -1e18;
+    for (const Vec3& p : body.shape.p) feet = std::min(feet, p.z), top = std::max(top, p.z);
+    bool any = false;
+    for (const SubMesh& m : body.model->subs)
+        if (m.id / 100 == kFace)
+            for (size_t i = 0; i < m.count; ++i) {
+                const Vec3& p = body.shape.p[body.model->tris[m.start + i]];
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)}, hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                any = true;
+            }
+    require(any, "the body has no face to look at");
+    const double size = std::max(std::max(hi.z - lo.z, hi.y - lo.y), (top - feet) * .02);
+    const Vec3 at = c.project({(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2 + .08 * size});
+    c.side = c.w / 2.0 - at.x, c.up = c.h / 2.0 - at.y;
+    const double near = std::min(c.w, c.h) / (room * size) / (c.focus / at.z);
+    c.focus *= near, c.side *= near, c.up *= near;
+}
+
 struct Item {
     size_t which;
     const Batch* batch;
@@ -279,7 +300,8 @@ std::vector<float> shadow(const std::vector<Placed>& all, const std::vector<Item
 void paint(Scene& s, int w, int h, Picture& out) {
     require(w >= 16 && h >= 16 && w <= kMaxPicture && h <= kMaxPicture, "a picture of a silly size");
     std::vector<Placed> all = build(s);
-    const Camera cam = frame(all, w, h, s.d.turn, s.d.margin / 100);
+    Camera cam = frame(all, w, h, s.d.turn, s.d.margin / 100);
+    if (s.d.head > 0) closeUp(cam, all[0], s.d.head);
     for (Placed& x : all) {
         project(cam, x.shape.p, x.shape.screen);
         for (size_t i = 0; i + 2 < x.shape.n.size(); i += 3) {
@@ -324,7 +346,7 @@ void paint(Scene& s, int w, int h, Picture& out) {
         }
     }
     s.check();
-    const std::vector<float> dark = shadow(all, items, cam, w, h, work);
+    const std::vector<float> dark = s.d.head > 0 ? std::vector<float>(static_cast<size_t>(w) * static_cast<size_t>(h), 0) : shadow(all, items, cam, w, h, work);
     out.w = w, out.h = h;
     out.argb.resize(static_cast<size_t>(w) * static_cast<size_t>(h));
     const float part = 1.f / (kFine * kFine);

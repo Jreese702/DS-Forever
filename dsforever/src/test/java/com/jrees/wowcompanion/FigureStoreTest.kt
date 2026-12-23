@@ -152,10 +152,47 @@ class FigureStoreTest {
 
     @Test fun thePickersOptions() {
         val s = store(); assertTrue(s.options(4, 1, 11).isEmpty())
-        s.options(a, listOf(FigureRules.Option(31, listOf(41), 41), FigureRules.Option(32, listOf(51, 55), 55)))
+        s.options(a, listOf(FigureRules.Option(31, listOf(41), 41), FigureRules.Option(32, listOf(51, 55), 55, listOf(1, 0, -2, 7), "Hair", listOf("", "Long"))))
         val o = store().options(4, 1, 11)
         assertEquals(listOf(31, 32), o.map { it.id }); assertEquals(listOf(51, 55), o[1].choices); assertEquals(55, o[1].default)
+        assertEquals(listOf(1, 0, -2, 7), o[1].colours); assertEquals("Hair", o[1].name); assertEquals(listOf("", "Long"), o[1].names)
         assertTrue(s.options(4, 0, 11).isEmpty())
+    }
+
+    @Test fun theHeadsFollowTheFigure() {
+        val s = store(); val me = "Sample-Realm"; s.wish(me, a)
+        assertTrue("no figure, no door, no heads", s.headsDue("1").isEmpty())
+        s.made(s.due("1").single(), ::picture)
+        val j = s.headsDue("1").single(); assertTrue("without the gear", j.outfit.worn.isEmpty()); assertNull(s.heads(me))
+        s.headsMade(j, listOf(5, 6), ::picture)
+        assertTrue(s.headsDue("1").isEmpty()); assertTrue(store().headsDue("1").isEmpty()); assertEquals(listOf(5, 6), store().heads(me)!!.second)
+        // other gear asks for no new ones; another face does, and the old ones serve until then
+        s.wish(me, b); s.made(s.due("1").single(), ::picture); assertTrue(s.headsDue("1").isEmpty())
+        s.choose(me, listOf(6)); s.made(s.due("1").single(), ::picture)
+        val k = s.headsDue("1").single(); assertEquals(listOf(6), k.choices); assertEquals(listOf(5, 6), s.heads(me)!!.second)
+        s.headsMade(k, listOf(5, 6, 7), ::picture); assertEquals("only the used sheet stays", 1, dir.list()!!.count { ".heads" in it })
+        // a second character of the same race and sex sees them at once; one of another race does not
+        s.wish("Two-Realm", a); assertEquals(listOf(5, 6, 7), s.heads("Two-Realm")!!.second)
+        s.wish("Two-Realm", a.copy(race = 5)); assertNull(s.heads("Two-Realm"))
+        // nothing to show, or it took the app down: not asked at every close
+        s.wish("Two-Realm", a.copy(race = 5)); s.made(s.due("1").single(), ::picture)
+        s.headsMade(s.headsDue("1").single(), emptyList()) { throw AssertionError("written") }; assertTrue(s.headsDue("1").isEmpty())
+        s.choose(me, listOf(7)); s.made(s.due("1").single(), ::picture); val c = s.headsDue("1").single().key; s.begin(c); s.begin(c); assertTrue(s.headsDue("1").isEmpty())
+        assertFalse("no name on the disk", dir.walk().filter { it.isFile }.any { "Sample" in it.readText() })
+    }
+
+    @Test fun whatThePickerShowsOfAChoice() {
+        val faces = FigureRules.Option(1, listOf(11, 12), 11, listOf(0, 0, 0, 0)); val skins = FigureRules.Option(2, listOf(21, 22), 21, listOf(0x102030, 0, -1, 5))
+        assertTrue(FigureFace.pictured(faces)); assertFalse("colours tell them apart", FigureFace.pictured(skins))
+        assertTrue("two of one colour", FigureFace.pictured(FigureRules.Option(3, listOf(1, 2), 1, listOf(7, 0, 7, 0))))
+        assertFalse("nothing to choose", FigureFace.pictured(FigureRules.Option(3, listOf(1), 1, listOf(0, 0))))
+        assertEquals(0xFF102030.toInt() to 0xFF102030.toInt(), FigureFace.colour(skins, 0)); assertEquals(-1 to 0xFF000005.toInt(), FigureFace.colour(skins, 1)); assertNull(FigureFace.colour(faces, 0))
+        assertEquals("not allowed any more: the default", listOf(12, 21), FigureFace.full(listOf(faces, skins), listOf(99, 12)))
+        val n = FigureFace.PX * FigureFace.PX
+        val sh = FigureFace.sheet((1..9).associateWith { v -> IntArray(n) { v } })
+        assertEquals(2 * FigureFace.PX, sh.h); assertEquals(1, sh.argb[0]); assertEquals(2, sh.argb[FigureFace.PX]); assertEquals(9, sh.argb[FigureFace.PX * sh.w]); assertEquals(0, sh.argb.last())
+        val x = IntArray(n); assertFalse(FigureFace.differ(x, x.clone().also { it[3] = -1 })); assertTrue(FigureFace.differ(x, x.clone().also { it.fill(-1, 0, 200) }))
+        assertEquals("no tables: numbers", listOf("", ""), FigureFace.named(listOf(faces)) { null }[0].names)
     }
 
     @Test fun offAsksNothing() {
@@ -225,6 +262,34 @@ class FigureStoreTest {
         fun no(table: (Int) -> ByteArray?) = FigureMaker(table, { null }, Pen(), { 2000 }, {}).make(bare, emptyList()) as FigureMaker.No
         assertTrue("the app's cache was cleared", no { null }.again)
         assertFalse("a table this version cannot read", no { ByteArray(64) }.again)
+    }
+
+    @Test fun theSmallHeads() {
+        val o = listOf(FigureRules.Option(31, listOf(41), 41, listOf(0, 0)), FigureRules.Option(32, listOf(51, 55, 56), 55, List(6) { 0 }))
+        fun pen(gives: (Int) -> IntArray?) = object : FigureMaker.Native {
+            val descs = ArrayList<String>()
+            override fun slim(m2: ByteArray) = byteArrayOf(9)
+            override fun needs(desc: String, blobs: Array<ByteArray>) = IntArray(0)
+            override fun draw(desc: String, blobs: Array<ByteArray>, w: Int, h: Int): IntArray? { descs += desc; assertEquals(FigureFace.PX, w); return gives(descs.size) }
+            override fun lastError() = "stopped"
+        }
+        val n = FigureFace.PX * FigureFace.PX
+        fun of(p: FigureMaker.Native, here: (Int) -> Boolean = { true }, check: () -> Unit = {}): FigureMaker {
+            val w = FigureRulesTest.World()
+            return FigureMaker({ null }, { if (here(it)) ByteArray(4) else null }, p, { 2000 }, check, { Blp.Image(1, 1, intArrayOf(0)) }) { _, file -> object : FigureSource {
+                override fun table(t: FigureTable) = w.table(t)
+                override fun model(f: Int): FigureModel { file(f) ?: throw FigureNotHere(FigureNeed(f, FigureKind.MODEL)); return w.model(f) } } }
+        }
+        val p = pen { i -> IntArray(n) { i } }
+        assertNull("no head shows a difference: names", of(p).heads(bare, emptyList(), o))
+        assertTrue(p.descs.all { Regex("\nhead [0-9.]+\n$").containsMatchIn(it) }); assertEquals("the look itself (near and far), then two others", 4, p.descs.size)
+        val q = pen { i -> IntArray(n) { if (i > 2) -1 else 0 } }
+        assertEquals(listOf(51, 55, 56), of(q).heads(bare, emptyList(), o)!!.choices)
+        assertEquals("one whose model is not here is left out", listOf(51, 55), of(pen { i -> IntArray(n) { if (i > 2) -1 else 0 } }, here = { it != 650 }).heads(bare, emptyList(), o)!!.choices)
+        // asked to let go: the run's own reason, never "there are none"
+        var stop = false
+        try { of(pen { stop = true; null }, check = { if (stop) throw Stop() }).heads(bare, emptyList(), o); throw AssertionError("went on") } catch (_: Stop) { }
+        try { FigureMaker({ null }, { null }, q, { 2000 }, {}).heads(bare, emptyList(), o); throw AssertionError("none for good") } catch (_: FigureMaker.Low) { }
     }
 
     @Test fun lowMemoryAndStopsAreNotTheOutfitsFault() {

@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
  * once the room draws. Whatever is not certain shows the emblem. UI thread.
  */
 class FigurePane(private val context: Context, private val store: FigureStore, private val redraw: () -> Unit) {
-    /** the face picker's door (null = none in this build: "Choose your look" is not shown) */
+    /** the face picker's door (null = none: no line about it) */
     var onChooseLook: (() -> Unit)? = null
 
     private val ui = Handler(Looper.getMainLooper())
@@ -39,15 +39,18 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     private var picture: Bitmap? = null
     private var asked = false                       // the room drew: from now on the picture is kept up
     private var fadeFrom = 0L                       // 0 = whole
+    private var can = false                         // what may be chosen is known
+    /** the open face picker */
+    var pick: FigurePick? = null; private set
     private val off = store.onChange { ui.post { if (asked) load() } }
 
-    fun end() { ended = true; off(); ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null }
+    fun end() { ended = true; off(); ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
 
     /** the character's and the worn gear's documents as last told ([character] = "Name-Realm") */
     fun note(character: String?, whoDoc: CharWho?, equipped: JSONObject?, inFight: Boolean) {
         // two documents, two moments: at a character change the one of the character before says nothing about this one
         val mine = character != null && whoDoc != null && (character == whoDoc.name || character.startsWith(whoDoc.name + "-"))
-        if (mine && character != who) { who = character; if (asked) load() }
+        if (mine && character != who) { who = character; pick = null; if (asked) load() }
         if (!mine) outfit = null
         else if (whoDoc != lastDoc || equipped !== lastGear || outfit == null) outfit = FigureOutfit.of(whoDoc, equipped)
         lastDoc = whoDoc; lastGear = equipped
@@ -73,27 +76,56 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
             val v = runCatching { store.view(w, GameFiles.activeBuild(GameFiles.gameRoot(context))?.second ?: "") }.getOrNull()
             val b = if (v?.file == null || v.key == had) null else runCatching {
                 BitmapFactory.decodeFile(v.file.path).also { if (it == null && v.key != null) store.broken(v.key) } }.getOrNull()
+            val known = runCatching { store.wish(w)?.let { store.options(it.race, it.sex, it.cls).isNotEmpty() } }.getOrNull() == true
             ui.post {
                 if (ended || w != who) return@post
+                can = known
                 if (v?.key == null || v.key != had) { picture = b; fadeFrom = if (b != null) SystemClock.uptimeMillis() else 0L }
                 shownWho = w; view = v; redraw()
             }
         }
     }
 
-    /** in the emblem's box; false = nothing to show, the emblem stays. [hit] registers the tap on "Choose your look" */
-    fun draw(c: Canvas, r: RectF, emblem: () -> Unit, hit: (RectF, () -> Unit) -> Unit): Boolean {
+    /** the face picker comes over the room, once its choices and small pictures are read; [open] is told on the UI thread */
+    fun openPick(open: () -> Unit) {
+        val w = who ?: return
+        if (ended || pick != null) return
+        io.execute {
+            val o = store.wish(w) ?: return@execute
+            val options = store.options(o.race, o.sex, o.cls); val face = store.choices(w)
+            val heads = runCatching { store.heads(w) }.getOrNull()
+            val sheet = heads?.let { runCatching { BitmapFactory.decodeFile(it.first.path) }.getOrNull() }
+            ui.post {
+                if (ended || w != who || pick != null || options.none { it.choices.size > 1 }) return@post
+                pick = FigurePick(options, face, sheet, if (sheet == null) emptyList() else heads!!.second) { l -> io.execute { runCatching { store.choose(w, l) } } }
+                open(); redraw()
+            }
+        }
+    }
+    fun closePick() { if (pick != null) { pick = null; redraw() } }
+    /** the picker over the room's page ([w] x [h], the view [above] px higher) */
+    fun drawPick(c: Canvas, w: Float, h: Float, above: Float, cursor: Boolean) { pick?.draw(c, w, h, above, picture, view?.old != false, cursor) }
+
+    /** in the emblem's box; false = nothing to show, the emblem stays. [hit] registers the tap on the face picker's line, [glyph] = the
+     *  button that opens it while the controller is here */
+    fun draw(c: Canvas, r: RectF, emblem: () -> Unit, glyph: String? = null, hit: (RectF, () -> Unit) -> Unit): Boolean {
         if (!asked) { asked = true; load() }
-        val b = picture ?: return false
         val v = view ?: return false
         if (shownWho != who) return false
+        val pick = onChooseLook.takeIf { can }
+        val b = picture
+        if (b == null) {
+            // a chosen face that cannot be drawn must not lock its own door
+            if (v.unchosen || pick == null) return false
+            emblem(); look(c, r, r.bottom - LINE - 8f, CHANGE, glyph, pick, hit)
+            return true
+        }
         val t = if (fadeFrom == 0L) 1f else ((SystemClock.uptimeMillis() - fadeFrom) / FADE_MS).coerceIn(0f, 1f)
         if (t < 1f) { emblem(); c.saveLayerAlpha(r, (t * 255).toInt()); redraw() } else fadeFrom = 0L
         ground(c, r)
         val lines = ArrayList<String>()
         if (v.old) lines += UPDATES
-        val pick = onChooseLook.takeIf { v.unchosen }
-        if (pick != null) lines += CHOOSE
+        if (pick != null) lines += if (v.unchosen) CHOOSE else CHANGE
         // the whole picture above its lines, its own proportions kept
         val box = RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 8f - lines.size * LINE)
         val k = minOf(box.width() / b.width, box.height() / b.height)
@@ -101,15 +133,24 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         c.drawBitmap(b, null, RectF(box.centerX() - w / 2f, box.bottom - h, box.centerX() + w / 2f, box.bottom), pBmp)
         for ((i, l) in lines.withIndex()) {
             val y = box.bottom + i * LINE
-            val s = Tr.t(l)
-            val p = UiKit.bodyPaint(26f, if (l == CHOOSE) Theme.gold else Theme.dim).apply { textAlign = Paint.Align.CENTER }
-            val room = r.width() - 20f
-            if (p.measureText(s) > room) p.textSize = p.textSize * room / p.measureText(s)
-            c.drawText(s, r.centerX(), y + LINE / 2f - (p.ascent() + p.descent()) / 2f, p)
-            if (l == CHOOSE && pick != null) hit(RectF(r.left, y - 8f, r.right, y + LINE), pick)
+            if (l == UPDATES || pick == null) line(c, r, y, l, null) else look(c, r, y, l, glyph, pick, hit)
         }
         if (t < 1f) c.restore()
         return true
+    }
+
+    private fun look(c: Canvas, r: RectF, y: Float, l: String, glyph: String?, open: () -> Unit, hit: (RectF, () -> Unit) -> Unit) {
+        line(c, r, y, l, glyph)
+        hit(RectF(r.left, y - 8f, r.right, y + LINE), open)
+    }
+    private fun line(c: Canvas, r: RectF, y: Float, l: String, glyph: String?) {
+        val s = Tr.t(l)
+        val p = UiKit.bodyPaint(26f, if (l == CHOOSE) Theme.gold else Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        val g = if (glyph != null) 46f else 0f
+        val room = r.width() - 20f - g
+        if (p.measureText(s) > room) p.textSize = p.textSize * room / p.measureText(s)
+        c.drawText(s, r.centerX() + g / 2f, y + LINE / 2f - (p.ascent() + p.descent()) / 2f, p)
+        if (glyph != null) UiKit.pad(c, glyph, r.centerX() - p.measureText(s) / 2f - 4f, y + LINE / 2f, 40f)
     }
 
     private val pGround = Paint()
@@ -124,6 +165,7 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     companion object {
         const val UPDATES = "Updates after you close the game"
         const val CHOOSE = "Choose your look"
+        const val CHANGE = "Change your look"
         private const val FADE_MS = 250f
         private const val LINE = 40f
         private val pBmp = Paint(Paint.FILTER_BITMAP_FLAG)

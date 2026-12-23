@@ -8,12 +8,13 @@ constexpr int kFine = 2;
 
 struct Camera {  // looks along -X at a figure that faces +X; the turn moves the figure
     double cosT = 1, sinT = 0, dist = 1, focus = 1, mid = 0, offX = 0, offY = 0;
+    double side = 0, up = 0;  // of the middle, in pixels (a close-up)
     int w = 0, h = 0;  // of the fine canvas
     Vec3 turned(const Vec3& v) const { return {cosT * v.x - sinT * v.y, sinT * v.x + cosT * v.y, v.z}; }
     Vec3 project(const Vec3& v) const {
         const Vec3 p = turned({v.x - offX, v.y - offY, v.z});
         const double d = dist - p.x;
-        return {w / 2.0 + focus * p.y / d, h / 2.0 - focus * (p.z - mid) / d, d};
+        return {w / 2.0 + side + focus * p.y / d, h / 2.0 + up - focus * (p.z - mid) / d, d};
     }
 };
 

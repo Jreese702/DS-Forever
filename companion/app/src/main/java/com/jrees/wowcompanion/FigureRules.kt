@@ -30,8 +30,10 @@ object FigureRules {
     /** cannot be drawn (yet). [missing]: files that must be on the device before the rules can answer; empty = no download helps */
     class Refused(val why: String, val missing: List<FigureNeed> = emptyList()) : Answer
 
-    /** one thing a player can choose about the face or body, with the choices open to this race and class in the game's order */
-    class Option(val id: Int, val choices: List<Int>, val default: Int)
+    /** one thing a player can choose about the face or body, with the choices open to this race and class in the game's order;
+     *  [colours]: two per choice, the game's own swatch (0 = none); [name] and [names] (one per choice, "" = none): [FigureFace.named] */
+    class Option(val id: Int, val choices: List<Int>, val default: Int, val colours: List<Int> = emptyList(), val name: String = "",
+                 val names: List<String> = emptyList())
 
     /** UnitSex: 2 = man, 3 = woman; anything else is not known */
     fun sexOf(unitSex: Int): Int? = when (unitSex) { 2 -> 0; 3 -> 1; else -> null }
@@ -49,10 +51,25 @@ object FigureRules {
         val model = bodyOf(race, sex, src)
         val options = src.table(FigureTable.OPTION); val choices = src.table(FigureTable.CHOICE)
         return options.where(1, model).sortedWith(compareBy({ options.at(it, 0) }, { options.id(it) })).mapNotNull { o ->
-            val open = choices.where(2, options.id(o)).sortedWith(compareBy({ choices.at(it, 1) }, { choices.id(it) }))
-                .filter { open(choices.at(it, 0), race, cls, src) }.map { choices.id(it) }
-            if (open.isEmpty()) null else Option(options.id(o), open, firstOf(open, src))
+            val rows = choices.where(4, options.id(o)).sortedWith(compareBy({ choices.at(it, 1) }, { choices.id(it) }))
+                .filter { open(choices.at(it, 0), race, cls, src) }.let { noColourGone(it, src) }
+            val open = rows.map { choices.id(it) }
+            if (open.isEmpty()) null else Option(options.id(o), open, firstOf(open, src), rows.flatMap { listOf(choices.at(it, 2), choices.at(it, 3)) })
         }
+    }
+
+    /** "no colour" among the colours of feathers or tattoos belongs to having none of them, which is a choice of its own: beside
+     *  feathers it cannot be drawn. It has no swatch and brings nothing, all the others have one */
+    private fun noColourGone(rows: List<Int>, src: FigureSource): List<Int> {
+        val choices = src.table(FigureTable.CHOICE)
+        val (none, colours) = rows.partition { choices.at(it, 2) == 0 && choices.at(it, 3) == 0 }
+        return if (none.size == 1 && colours.size >= 2 && src.table(FigureTable.ELEMENT).where(0, choices.id(none[0])).isEmpty()) colours else rows
+    }
+
+    /** is an option only paint and the face's own shape (faces, marks): its picture may come close. Hair and horns need room */
+    fun onlyPainted(o: Option, src: FigureSource): Boolean {
+        val e = src.table(FigureTable.ELEMENT)
+        return o.colours.all { it == 0 } && o.choices.all { c -> e.where(0, c).all { e.at(it, 2) == 0 && e.at(it, 3) == 0 } }
     }
 
     /** the first allowed choice, but not the bald head as the first picture of a hair style (group 0 is the hair; the option's name is translated) */

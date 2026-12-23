@@ -62,6 +62,26 @@ int main() {
         for (uint32_t v : s.pic.argb) CHECK((v >> 24) >= (v >> 16 & 255) && (v >> 24) >= (v >> 8 & 255) && (v >> 24) >= (v & 255));
         CHECK(shoot(head + "geosets 0\n" + sheet + "margin 20\n", blobs).bottom() == 95);
     }
+    {  // a close-up: the face fills the picture whatever the figure's size, no shadow; without a face, or a silly room, none
+        Files h = body();
+        uint32_t subs = 0;
+        std::memcpy(&subs, &h.skin[32], 4);
+        h.skin[subs + 96] = 3201 & 255, h.skin[subs + 97] = 3201 >> 8;  // the slab in front, .4 of the 2 high
+        const std::string d = head + "geosets 0,3201\n" + sheet + "file 902 #3\n";
+        const auto greens = [](const Shot& s) {
+            int n = 0;
+            for (int y = 0; y < s.pic.h; ++y)
+                for (int x = 0; x < s.pic.w; ++x) n += s.g(x, y) > 60 && s.r(x, y) == 0;
+            return n;
+        };
+        const std::vector<Bytes> b{h.m2, h.skin, red, green};
+        const Shot whole = shoot(d, b), near = shoot(d + "head 1\n", b), far = shoot(d + "head 2\n", b);
+        CHECK(whole.ok && near.ok && far.ok && greens(near) > 60 * 70 && greens(near) > 3 * greens(far) && greens(far) > greens(whole));
+        CHECK(near.g(40, 60) > 60 && far.g(40, 60) > 60);
+        for (uint32_t v : near.pic.argb) CHECK((v >> 24) == 0 || (v & 0xffffff) != 0);
+        CHECK(!shoot(head + "geosets 0\n" + sheet + "head 1\n", blobs).ok);
+        CHECK(!shoot(d + "head 0\n", b).ok && !shoot(d + "head 1\nhead 1\n", b).ok);
+    }
     {  // layer blends by the data's numbers
         const auto mid = [&](const char* blend, uint32_t over) {
             std::vector<Bytes> b = blobs;

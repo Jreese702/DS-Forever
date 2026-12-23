@@ -57,8 +57,8 @@ enum class FigureTable(val file: Int, val layout: Int, val fields: IntArray, val
     LAYER(3548976, 0xd0583fb4.toInt(), intArrayOf(0, 1, 3, 4, Db2.item(7, 0)), true),
     /** 0 order, 1 ChrModel */
     OPTION(3384247, 0xdcc2a86e.toInt(), intArrayOf(11), true),
-    /** 0 requirement, 1 order, 2 option */
-    CHOICE(3450554, 0x9559c358.toInt(), intArrayOf(3, 5), true),
+    /** 0 requirement, 1 order, 2-3 the colours of its swatch (0 = none), 4 option */
+    CHOICE(3450554, 0x9559c358.toInt(), intArrayOf(3, 5, Db2.item(10, 0), Db2.item(10, 1)), true),
     /** 0 kind (bit 0 = players), 1 class mask, 2 achievement, 3 item, 4-5 race mask */
     REQUIREMENT(3450453, 0xca154412.toInt(), intArrayOf(1, 2, 5, 7, Db2.item(8, 0), Db2.item(8, 1))),
     /** 0 choice, 1 only beside this choice, 2 geoset, 3 second model, 4 material, 5 face shape, 6 geoset swap */

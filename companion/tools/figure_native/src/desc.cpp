@@ -94,7 +94,7 @@ Desc parse(const std::string& text, size_t blobs) {
             first = false;
             continue;
         }
-        if (kind == "body" || kind == "geosets" || kind == "canvas" || kind == "turn" || kind == "margin")
+        if (kind == "body" || kind == "geosets" || kind == "canvas" || kind == "turn" || kind == "margin" || kind == "head")
             if (!once.insert(kind).second) l.bad("a second line");
         if (kind == "body") {
             d.body.m2 = l.blob();
@@ -155,6 +155,8 @@ Desc parse(const std::string& text, size_t blobs) {
             d.turn = l.decimal(-360, 360);
         } else if (kind == "margin") {
             d.margin = l.decimal(0, 40);
+        } else if (kind == "head") {
+            d.head = l.decimal(.5, 10);
         } else {
             l.bad("an unknown line");
         }

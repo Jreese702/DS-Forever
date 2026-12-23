@@ -3245,6 +3245,8 @@
 "%s is %s's double tap spell.": "%s est le sort 2 appuis de %s.",
 "%s is %s's combat spell.": "%s est le sort de combat de %s.",
 "%s is this button's combat spell.": "%s est le sort de combat de ce bouton.",
+"Change your look": "Changez votre apparence",
+"Pictures come after you close the game": "Les images arrivent après la fermeture du jeu",
 "Character picture": "Image du personnage",
 "Updates after you close the game": "Mise à jour après la fermeture du jeu",
 "Choose your look": "Choisissez votre apparence"
