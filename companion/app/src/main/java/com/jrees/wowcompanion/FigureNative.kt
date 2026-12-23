@@ -31,4 +31,10 @@ internal object FigureNative {
     /** Of this thread's last call: why there is no picture, or notes on one that was drawn, a line each ("skipped ..." = a piece is
      *  missing, show the emblem; "plain ..." = only its shine is missing). */
     @JvmStatic external fun lastError(): String
+
+    /** For [FigureHelper] only: starts a program without copying this process first; its number, or minus the error. */
+    @JvmStatic external fun start(command: Array<String>): Int
+    /** -1 = still at work ([kill]: ended now, ask again), its exit code, 256 + the signal that ended it, -2 = not ours to ask.
+     *  After any answer but -1 the number is no longer its own. */
+    @JvmStatic external fun ended(pid: Int, kill: Boolean): Int
 }

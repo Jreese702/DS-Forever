@@ -39,3 +39,12 @@ Added by the drawing library (step 2):
 From FigureRules (step 1): the textures a model names itself (type 0) are written by FigureRules as `file` lines already, so `needs()` names only those that are not on this device (`Figure.plain`; the notes then say `plain ...`, the picture is fine); a texture type with no `tex` / `ptex` / `file` line = that batch is skipped, not an error. No model met needs .skel or .anim: the 10 bodies keep Stand and the closed hand inside the .m2.
 "hand closed" is not sent: a `part` at ATTACH 1 / 2 closes the right / left hand (trial rule). A `second` model takes its textures from the body's canvas and `tex` lines.
 Not on the device: `FigureRules.dress(look, tables, has)` leaves out a missing `.bone` (12 faces' shapes are in no build: all undead men, two night elf women) and missing own textures, and lists them in `Figure.plain`. Every file in `Figure.files` is needed: never send an empty blob in its place (the library refuses it).
+
+The drawing as a program, for pictures made while the game runs (`libfiguredraw.so slim|needs|draw <in> <out>`, FigureHelper.kt; draw/job.h):
+
+- in: `FGJ1`, int32 w, h, int32 descLen, desc, int32 n, n x (int32 len, bytes). slim: n = 1, no desc; w and h count for draw only. Nothing may follow.
+- out: `FGO1`, int32 kind, int32 len (bytes), payload, int32 noteLen, notes. kind 1 = slim's bytes, 2 = needs' int32s, 3 = the picture, 0 = refused, the notes say why.
+  Written to `<out>.part`, then renamed.
+- exit: 0 = there is an answer (a refusal too), 3 = out of memory, 4 = bad input, 5 = the answer could not be written; a signal = a crash.
+- `needs` never looks into unpacked textures: their first 12 bytes will do.
+- `FigureNative.start` / `ended` start it with posix_spawn and vfork. Java's ProcessBuilder may fork, which copies the page tables of the launcher.
