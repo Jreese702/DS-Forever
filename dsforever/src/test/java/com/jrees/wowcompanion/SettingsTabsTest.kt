@@ -88,7 +88,7 @@ class SettingsTabsTest {
             G.CAST_BAR to listOf("Tap-to-cast bar", "Show in combat", "More bars"),     // cb14 (D5b): the row renamed; More bars (issue 653, 2026-12-15)
             G.MAP to listOf("Minimap zoom outdoors", "Minimap zoom indoors", "World map"),
             G.CHAT to listOf("Message input"),
-            G.CHARACTER to listOf("Character picture"),
+            G.CHARACTER to listOf("Character picture", "Get missing art"),
             // the layout editor's row; HUD height and HUD scale moved into its page (the width stays a row)
             G.LAYOUT to listOf("Edit layout"),
             G.HUD to listOf("Resource bar", "Pet bar", "HUD width"),
@@ -220,7 +220,7 @@ class SettingsTabsTest {
             // issue 715's follow-up (12-18): General > Graphics, Shader cache's Clear (inside the launcher)
             listOf("Shader cache") +
             // the owner, 2026-12-22 ("Yes, build it"): Bottom screen > Character
-            listOf("Character picture")
+            listOf("Character picture", "Get missing art")
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")

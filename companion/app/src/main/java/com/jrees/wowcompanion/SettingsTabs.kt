@@ -129,7 +129,7 @@ object SettingsTabs {
         CAST_BAR(Group.CAST_BAR, "Tap-to-cast bar", listOf("Tap-to-cast bar", "Show in combat", HomeWidgetMenus.MORE_BARS_LABEL), Drawer.HOME),     // cb14 (D5b)
         MAP(Group.MAP, "Map", listOf("Minimap zoom outdoors", "Minimap zoom indoors", "World map")),
         CHAT(Group.CHAT, "Chat", listOf("Message input")),
-        CHARACTER(Group.CHARACTER, "Character", listOf("Character picture")),
+        CHARACTER(Group.CHARACTER, "Character", listOf("Character picture", "Get missing art")),
         // ---- Top screen (GameUiSection's parts: the same rows, ids, taps and channels as on QOL / Top screen before)
         // the layout editor's one row: its own page (LayoutView); shown once the add-on set has the editor (a "lay" document came)
         // hub61 (the beautify design 7): drawn as a tile by GameUiSection's LAYOUT part ("Edit layout": A opens the page, no band)

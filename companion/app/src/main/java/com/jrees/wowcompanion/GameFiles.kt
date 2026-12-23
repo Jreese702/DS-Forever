@@ -53,9 +53,19 @@ class GameFiles private constructor(private val handle: Long, val root: File, va
         CascNative.takeNeed()
         val bytes = load()
         status = CascNative.lastStatus()
-        CascNative.takeNeed()              // the miss leaves a wish for the file behind: dropped, or a later read would fetch it
+        lacked = CascNative.takeNeed()     // the miss leaves a wish for the file behind: taken, or a later read would fetch it
         if (bytes == null) lastReadWhy = "$label: not read from this device (status $status, CascLib error ${CascNative.lastReadError()})"
         bytes
+    }
+
+    /** the file CascLib asked for at the last [local] miss */
+    private var lacked: String? = null
+    /** a file this device lacks: its content key and its encoded key (hex), for [FigureNet]; null = it is here, or this build does not know it */
+    fun missingKeys(fid: Int): Pair<String, String>? = synchronized(accessLock) {
+        if (readLocal(fid) != null) return@synchronized null
+        val encoded = Regex("""data/[0-9a-f]{2}/[0-9a-f]{2}/([0-9a-f]{32})$""").find(lacked.orEmpty())?.groupValues?.get(1) ?: return@synchronized null
+        val content = contentKey(fid)?.takeIf { k -> k.size == 16 && k.any { it.toInt() != 0 } } ?: return@synchronized null
+        content.joinToString("") { "%02x".format(it.toInt() and 0xff) } to encoded
     }
 
     private fun readAsset(label: String, load: () -> ByteArray?): ByteArray? = synchronized(accessLock) {
