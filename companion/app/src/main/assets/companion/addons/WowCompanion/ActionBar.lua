@@ -2,6 +2,7 @@
 -- nbar1 (issue #195 "Adaptative layout for action bars port to main screen", the user 2026-11-12: a "Nintendo" choice next to On / Off /
 -- Dynamic for the top screen's action bar, DS Forever's Nintendo-layout bar REPLACING the stock one in the same spot, the live layer
 -- only, cooldown + charge sweeps by the duration-object route with a dim fallback): WC.nbar / WC.nbarSet, at "THE NINTENDO BAR" below.
+-- nbar60 THE BUTTON LEGEND HAS ONE KEEPER (WC.legend, lg1): it came back at the top left when a room or an NPC window ended.
 -- nbar59 PLAYSTATION IS DRAWN AS SHAPES (a player, 2026-12-22: "i see "Y" even though i made the buttons ps style and it should be a
 -- triangle", and the bars "are nintendo buttons not ps buttons again"): the game HAS the PlayStation art (Gamepad_Shp_*, gamepad-ps-*); one
 -- word for the set (WC.padGlyphSet), the bumpers and triggers follow it too (they followed the ABXY location), a change shows at once.
@@ -3087,10 +3088,43 @@ local function installHooks()
     end
 end
 
+-- lg1 THE GAME'S BUTTON LEGEND (GamepadPersistentInputLegend, top left; the owner, 2026-12-23: "the controller tips is showing in the top left
+-- again"). Its alpha had two writers: the controller bars' switch here, and Interact, which kept the alpha it found when a room or an NPC
+-- window took over and put it back after. Hidden by the switch in between, it came back with the room's end while WC.hudHidden said hidden,
+-- so nothing put it away again. Now this is the one keeper: hidden while ANY reason stands, given back once none does. A post-hook puts
+-- the 0 back when somebody else writes an alpha meanwhile: no look per frame. Alpha only, free in a fight.
+WC.legend = { V = "lg1", room = false, held = false, was = 1, back = 0 }
+function WC.legend.apply()
+    local G, lg = WC.legend, _G.GamepadPersistentInputLegend
+    if type(lg) ~= "table" then return end
+    local want = WC.hudHidden == true or WC.nbarOn == true or G.room == true
+    if want then
+        if not G.held then G.was = num(MS(lg, "GetAlpha")) or 1 end
+        G.held = true
+        if G.hooked ~= lg and type(hooksecurefunc) == "function" and pcall(hooksecurefunc, lg, "SetAlpha", function(self)
+            if not G.held or G.own then return end
+            G.own = true
+            setAlpha(self, 0)
+            G.own, G.back = false, G.back + 1
+        end) then G.hooked = lg end
+        G.own = true
+        setAlpha(lg, 0)
+        G.own = false
+    elseif G.held then
+        G.held = false                        -- first: the hook reads it
+        setAlpha(lg, G.was)
+    end
+end
+-- Interact: a room or an NPC window has the controller (on), or nobody has
+function WC.legend.hold(on)
+    WC.legend.room = on == true
+    WC.legend.apply()
+end
+
 function WC.hudHide()
     WC.hudHidden = true                       -- flag FIRST: the OnShow hook reads it
     setAlpha(mainFrame(), 0)
-    setAlpha(_G.GamepadPersistentInputLegend, 0)
+    WC.legend.apply()
     layoutSoon(0)
 end
 
@@ -3098,14 +3132,14 @@ function WC.hudShow()
     WC.hudHidden = false                      -- flag FIRST, then restore
     -- nbar1: while the Nintendo bar stands in, the stock bar stays at alpha 0 (its own switch gives it back)
     setAlpha(mainFrame(), WC.nbarOn and 0 or 1)
-    setAlpha(_G.GamepadPersistentInputLegend, WC.nbarOn and 0 or 1)
+    WC.legend.apply()
     layoutSoon(0)
 end
 
 local function reapplyAlpha()
     if WC.hudHidden or WC.nbarOn then         -- nbar1: the Nintendo bar's stand-in too
         setAlpha(mainFrame(), 0)
-        setAlpha(_G.GamepadPersistentInputLegend, 0)
+        WC.legend.apply()
     end
 end
 
@@ -3147,7 +3181,7 @@ end
 -- nbar7: the fight form "Wings" (NB.TOP / NB.top, after WC.nbarSet), the halves placed by NB.hx / NB.hy (the joined bar: -DX / DX)
 -- nbar11: B the square (D-pad) slot, BC the round (face) slot - the band's 40 / 38 units x 1.15; INSET the icon inside its ring; GLYPH the
 -- badge at the ring's top-right (GLYPH_AT: its centre from the slot's, circles lower as drawSlot's), FOCUS the glow past the slot
-local NB = { V = "nbar59", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
+local NB = { V = "nbar60", on = false, built = false, B = 46, BC = 44, INSET = 3.5, GLYPH_AT = { 13.2, 13.2, 9.8 }, FOCUS = 30,
              -- nbar13: the game's controller events after which NB.idx (the held layer's button numbers) is looked up again
              PAD_EV = { "GAME_PAD_CONNECTED", "GAME_PAD_DISCONNECTED", "GAME_PAD_ACTIVE_CHANGED", "GAME_PAD_CONFIGS_CHANGED" },
              PAD_SET = { GAME_PAD_CONNECTED = true, GAME_PAD_DISCONNECTED = true, GAME_PAD_ACTIVE_CHANGED = true, GAME_PAD_CONFIGS_CHANGED = true },
@@ -5255,7 +5289,7 @@ function WC.nbarSet(on)
     NB.on, WC.nbarOn = on, on
     if on then
         setAlpha(mainFrame(), 0)
-        setAlpha(_G.GamepadPersistentInputLegend, 0)
+        WC.legend.apply()
         NB.build()
         NB.place()
         NB.f:Show()
@@ -5265,8 +5299,8 @@ function WC.nbarSet(on)
     else
         if not WC.hudHidden then
             setAlpha(mainFrame(), 1)
-            setAlpha(_G.GamepadPersistentInputLegend, 1)
         end
+        WC.legend.apply()
         if NB.f and not NB.top.shown then NB.f:Hide() end       -- nbar7: the Wings keep it to their own end (then gone)
         NB.top.form = "fade"
     end
