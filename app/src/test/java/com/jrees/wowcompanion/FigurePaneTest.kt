@@ -38,7 +38,7 @@ class FigurePaneTest {
     private val store = FigureStore(dir)
     private val me = "Sample-Realm"
     private var redraws = 0
-    private val pane = FigurePane(RuntimeEnvironment.getApplication(), store) { redraws++ }
+    private var pane = FigurePane(RuntimeEnvironment.getApplication(), store) { redraws++ }
     private val box = RectF(0f, 0f, 420f, 620f)
     private var emblems = 0
     private val taps = ArrayList<RectF>()
@@ -46,7 +46,7 @@ class FigurePaneTest {
     @After fun clean() { FigureStep.resetForTest(); pane.end(); dir.deleteRecursively() }
 
     private fun who(name: String = "Sample") = CharWho(name, "", 34, "", "Druid", "DRUID", "Night Elf", "", "", 4, 3, true, true)
-    private fun gear(chest: Int, look: Int? = chest * 10) = JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 5).put("id", chest).also { if (look != null) it.put("look", look) }))
+    private fun gear(chest: Int, look: Int? = chest * 10) = JSONObject().put("slots", JSONArray().put(JSONObject().put("slot", 5).put("id", chest).put("item", "Vest $chest").also { if (look != null) it.put("look", look) }))
     /** time goes by: the pane's own thread too */
     private fun later(ms: Long) { for (i in 0..7) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(if (i < 4) ms / 4 else 0L)); Thread.sleep(40) }; shadowOf(Looper.getMainLooper()).idle() }
     private fun red(): FigureMaker.Made {
@@ -69,18 +69,39 @@ class FigurePaneTest {
     }
     private fun redAt(x: Int, y: Int) = last.getPixel(x, y).let { Color.red(it) > 150 && Color.blue(it) < 60 }
 
+    /** the start screen after a restart: the game has told nobody, the outfit noted before still has its line in the setting */
+    @Test fun theSettingBeforeTheGameTellsWho() {
+        pane.note(me, who(), gear(1), false); later(4_000)
+        store.failed(store.due("").single(), "2 files", listOf(FigureNeed(7, FigureKind.TEXTURE), FigureNeed(8, FigureKind.MODEL)), again = true)
+        pane.end(); pane = FigurePane(RuntimeEnvironment.getApplication(), store) { }; later(20)
+        assertTrue(FigureSays.setting, "Files missing: 2" in FigureSays.setting.orEmpty())
+    }
+
+    /** the app stays open over a game update: the picture made for the new build is the one that shows */
+    @Test fun aGameUpdateWhileTheAppStaysOpen() {
+        val game = File(dir, "game").apply { mkdirs() }
+        fun build(b: String) = File(game, ".build.info").writeText("Branch!STRING:0|Active!DEC:1|Build Key!HEX:16|Product!STRING:0\neu|1|$b|wowf\n")
+        RuntimeEnvironment.getApplication().getSharedPreferences("wow_forever", 0).edit().putString("game_path", game.path).apply()
+        try {
+            build("aa"); pane.note(me, who(), gear(1), false); later(4_000); draw(); later(20)
+            build("bb"); val m = red(); store.made(store.due("bb").single()) { f -> FigureStep.save(m, f) }; later(400)
+            assertTrue(draw()); assertNull("the new build's picture shows", FigureSays.line)
+        } finally { RuntimeEnvironment.getApplication().getSharedPreferences("wow_forever", 0).edit().clear().apply() }
+    }
+
     @Test fun fromTheEmblemToTheFigure() {
         pane.note(me, who(), gear(1), false)
         assertNull("not before the gear has settled", store.wish(me))
-        assertFalse("nothing yet: the emblem", draw())
+        assertEquals("The game has not told race and gear yet", FigureSays.line)
         later(4_000)
         assertEquals(1, store.wish(me)!!.worn.getValue(5).first)
-        assertFalse(draw())
+        assertFalse("what is there is still being read: the emblem alone", draw()); later(20)
+        assertTrue(draw("figure_noted")); assertEquals("the emblem, and why", "Comes the next time you start the game", FigureSays.line)
         make(); later(20)
         emblems = 0
         assertTrue(draw()); assertEquals("it fades in over the emblem", 1, emblems)
         later(400); emblems = 0
-        assertTrue(draw("figure")); assertEquals(0, emblems)
+        assertTrue(draw("figure")); assertEquals(0, emblems); assertNull(FigureSays.line)
         if (System.getenv("FIGURE_SHOTS_PICTURE") == null) {
             assertTrue("the figure in the middle", redAt(210, 300)); assertFalse("its ground around it", redAt(40, 300))
             assertTrue("the whole height", redAt(210, 600))
@@ -91,8 +112,8 @@ class FigurePaneTest {
         pane.note(me, who(), gear(2), false); later(4_000)
         assertTrue(draw("figure_old")); if (System.getenv("FIGURE_SHOTS_PICTURE") == null) assertFalse("room for the line", redAt(210, 605))
         // it cannot be drawn: the emblem
-        store.failed(store.due("").single(), "no", emptyList(), again = false); later(20)
-        assertFalse(draw())
+        store.failed(store.due("").single(), "item 2 (slot 5): a texture is not in the game's tables", emptyList(), again = false); later(20)
+        emblems = 0; assertTrue(draw("figure_cannot")); assertEquals(1, emblems); assertEquals("Cannot be drawn: Vest 2", FigureSays.line)
         // the old gear again: its picture is still there
         pane.note(me, who(), gear(1), false); later(4_000)
         assertTrue(draw())
@@ -162,6 +183,6 @@ class FigurePaneTest {
         pane.note(me, who(), gear(1, null), false); later(10_000)
         assertNull(store.wish(me))
         later(12_000); assertEquals(null, store.wish(me)!!.worn.getValue(5).second)
-        pane.end(); assertFalse(draw())
+        pane.end(); assertFalse(draw()); assertNull(FigureSays.line)
     }
 }

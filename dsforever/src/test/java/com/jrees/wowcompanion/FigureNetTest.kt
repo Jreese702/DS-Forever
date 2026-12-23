@@ -246,4 +246,44 @@ class FigureNetTest {
         val keys = g.substring(g.indexOf("fun missingKeys("), g.indexOf("private fun readAsset("))
         assertFalse("fetch(" in keys || "read(fid" in keys.replace("readLocal(fid", ""))
     }
+
+    /** a table after a game update: kept packed for the game file reader (parts of some are locked), with a limit of its own */
+    @Test fun tablesComePacked() {
+        val a = Archive(3, size = 2_600_000, kinds = "NE"); val s = a.good(); val kept = HashMap<String, ByteArray>()
+        val need = a.need.map { FigureNeed(it.file, FigureKind.TABLE) }
+        val src = object : FigureNet.Source by a.source(s.url) {
+            override fun keepPacked(encoded: String, b: ByteArray) { kept[encoded] = b }
+            override fun hasPacked(encoded: String) = encoded in kept
+        }
+        assertTrue("more than one outfit may bring", a.packed.sumOf { it.size } > FigureNet.OUTFIT_BYTES)
+        assertEquals(3, (net().go(a, src, need = need) as FigureNet.Brought).files)
+        for (i in 0..2) assertArrayEquals(a.packed[i], kept[a.keys[i].encoded])
+        val n = s.asked.size; assertTrue("here and still not read: not again", net().go(a, src, need = need) is FigureNet.No); assertEquals(n, s.asked.size)
+        // a damaged one is not kept
+        kept.clear(); val bad = Server { _, x, y -> reply(a.bytes.copyOfRange(x, y + 1).also { it[it.size - 5] = (it[it.size - 5] + 1).toByte() }, x) }
+        val src2 = object : FigureNet.Source by a.source(bad.url) { override fun keepPacked(encoded: String, b: ByteArray) { kept[encoded] = b } }
+        assertTrue(net().go(a, src2, outfit = "p", need = need.take(1)) is FigureNet.No); assertTrue(kept.isEmpty())
+    }
+
+    /** Play during the lookup of the archives: the run's own stop, not one more failure of the outfit */
+    @Test fun aStopDuringTheLookupIsNoFailure() {
+        val a = Archive(1); val s = a.good(); var stop = false
+        val src = object : FigureNet.Source by a.source(s.url) { override fun where(encoded: String): CdnArchives.Hit? { stop = true; return null } }
+        try { net().bring("o", a.need, src, 0L, { stop }, { if (stop) throw InterruptedException("Play") }); throw AssertionError("not told") } catch (_: InterruptedException) { }
+    }
+
+    /** the list of the archives: a folder copied from a PC has none. Its name is its hash; the big indexes are never asked for */
+    @Test fun theListOfTheArchives() {
+        val b = "archives = ${"ab".repeat(16)}\n".toByteArray(); val name = hex(md5(b)); val rel = "config/${name.take(2)}/${name.substring(2, 4)}/$name"
+        val asked = ArrayList<String>(); var body = b
+        val s = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1")); closing += { s.close() }
+        thread(isDaemon = true) { while (true) { val c = try { s.accept() } catch (e: Exception) { break }
+            val r = c.getInputStream().bufferedReader(); asked += r.readLine(); while (!r.readLine().isNullOrEmpty()) { }
+            c.getOutputStream().write("HTTP/1.1 200 X\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n".toByteArray() + body); c.close() } }
+        val url = listOf("http://127.0.0.1:${s.localPort}"); val to = File(dir, "x/list")
+        assertFalse(FigureNet.list(url, "tpr/wow", "data/ab/ab/x.index", to)); assertTrue(asked.isEmpty())
+        body = ByteArray(9); assertFalse("a damaged one", FigureNet.list(url, "tpr/wow", rel, to)); assertFalse(to.exists())
+        body = b; assertTrue(FigureNet.list(url, "tpr/wow", rel, to)); assertArrayEquals(b, to.readBytes()); assertEquals("GET /tpr/wow/$rel HTTP/1.1", asked.last())
+        to.delete(); assertFalse("the run must let go", FigureNet.list(url, "tpr/wow", rel, to, letGo = { true })); assertFalse(to.exists())
+    }
 }

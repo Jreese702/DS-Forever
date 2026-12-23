@@ -6247,7 +6247,9 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     if (current && named) QuestWatchKeep.character(ck)
                     if (current && named) { CustomPin.character(ck); mapView.postInvalidate() }     // the character's own custom pin
                     if (ck != null || (current && named)) TaxiNet.character(ck)
+                    val other = current && named && GameUi.character != ck
                     if (current && named) GameUi.character = ck     // hub13: HUD mode per character
+                    if (other) ui.post { if (::characterView.isInitialized) characterView.figureWho() }
                     // issue 622: a switch to another character clears the chat (a missed bye); the new login's first lines stay
                     // (every padmap in its order, a replayed one too: the chat documents around it are that character's)
                     if (named) { chatView.character(ck); homeView.chatCharacter(ck) }

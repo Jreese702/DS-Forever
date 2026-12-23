@@ -82,10 +82,10 @@ class FigureRoomTest {
         val v = room(); later(30_000); draw(v)
         assertNull(figureOf(v)); assertTrue("nothing kept, nothing written", dir.list()!!.isEmpty())
         val off = settled(v)
-        // on, with no picture yet: the same emblem to the pixel
+        // on, with no picture yet: the emblem and one line that says why
         Settings.characterPicture = true; later(4_000)
         assertNotNull(figureOf(v)); assertNotNull(store.wish("Sample-Realm"))
-        same(off, settled(v)); later(20); same(off, draw(v))
+        val on = settled(v); assertFalse("silence is what failed", off.sameAs(on)); assertEquals("Comes the next time you start the game", FigureSays.line)
         Settings.characterPicture = false; later(20)
         assertNull(figureOf(v)); same(off, draw(v))
     }
@@ -100,7 +100,7 @@ class FigureRoomTest {
         gear(v, 2); later(4_000)
         val old = reds(draw(v)); assertTrue("$old", old in before + 200 until whole)
         store.failed(store.due("").single(), "no", emptyList(), again = false); later(20)
-        assertEquals(before, reds(draw(v)))
+        assertTrue(reds(draw(v)) <= before + 5); assertEquals("This outfit cannot be drawn", FigureSays.line)
         // switched off: the emblem at once, and the pictures stay for the next time
         gear(v, 1); later(4_000); draw(v); later(400); reds(draw(v)).let { assertTrue("back again, faded in: $it", it > before + 300) }
         Settings.characterPicture = false; later(20)
@@ -159,5 +159,13 @@ class FigureRoomTest {
         doc("PAD4"); draw(v); later(20); assertNotNull(picker()); assertTrue(v.stepBackByTouch()); assertNull(picker())
         // leaving the room takes it along
         draw(v); doc("PAD4"); draw(v); later(20); assertNotNull(picker()); v.touchedOut(); assertNull(picker())
+    }
+
+    /** the character's name and realm came after its documents: the outfit is noted all the same */
+    @Test fun aCharacterKnownLate() {
+        Settings.characterPicture = true; GameUi.character = null
+        val v = room(); later(4_000); assertNull(store.wish("Sample-Realm"))
+        GameUi.character = "Sample-Realm"; v.figureWho(); later(4_000)
+        assertNotNull(store.wish("Sample-Realm"))
     }
 }

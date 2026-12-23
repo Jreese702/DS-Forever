@@ -10,7 +10,8 @@ class FigureNotHere(val need: FigureNeed) : Exception() {
     override fun fillInStackTrace(): Throwable = this
 }
 
-enum class FigureKind { MODEL, SKIN, BONE, TEXTURE }
+/** TABLE: one of the game's tables ([FigureTable]) */
+enum class FigureKind { MODEL, SKIN, BONE, TEXTURE, TABLE }
 
 /** one game file of a picture: its number, and what it is (TEXTURE = handed on decoded, the rest raw) */
 data class FigureNeed(val file: Int, val kind: FigureKind)

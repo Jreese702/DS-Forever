@@ -17,7 +17,7 @@ object FigureStep {
     private const val TAG = "WCFIGURE"
     @Volatile private var nextTry = 0L
     /** how often one outfit may bring files and be tried again in a run */
-    private const val ROUNDS = 4
+    private const val ROUNDS = 5
 
     /** pictures are wished and may be tried now (not while the game's files are written). Cheap: asked at every start of the art */
     fun due(ctx: Context): Boolean = runCatching {
@@ -35,7 +35,10 @@ object FigureStep {
     internal fun dueNow(on: Boolean, waiting: Boolean, library: () -> Boolean, wished: () -> Int): Boolean = on && !waiting && library() && wished() > 0
 
     /** nothing can be done now (not every return to the start screen tries again) */
-    fun openFailed(why: String, restMs: Long = REST_MS) { nextTry = System.currentTimeMillis() + restMs; say("no picture: $why") }
+    fun openFailed(why: String, restMs: Long = REST_MS) { nextTry = System.currentTimeMillis() + restMs; say("no picture: $why"); ran(FigureSays.codeOf(why), why) }
+    private fun ran(code: FigureSays.Code, why: String) { runCatching { FigureStore.known()?.ran(code, why) } }
+    /** Play took the turn away. Never said of a run that only met a game already up; one that had [begun] met none */
+    fun cut(begun: Boolean = false) { if (begun || !LauncherHooks.gameUp()) { say("no picture: Play came first"); ran(FigureSays.Code.PLAY, "Play came first") } }
     private const val REST_MS = 10 * 60_000L
     /** nothing was opened for it, so it may be asked again soon */
     const val SOON_MS = 2 * 60_000L
@@ -49,7 +52,8 @@ object FigureStep {
     fun waitToOpen(held: () -> Boolean, enough: () -> Boolean, busy: () -> Boolean, nap: () -> Unit): String? {
         for (i in 0 until 75) { if (!held() || busy()) break; nap() }
         if (held()) return "the indoor maps still have the game files"
-        for (i in 0 until 30) { if (enough() || busy()) break; nap() }
+        // a closed game's memory comes back slowly; nothing asks again while the start screen just stands there
+        for (i in 0 until 90) { if (enough() || busy()) break; nap() }
         return if (enough()) null else "low memory"
     }
 
@@ -59,6 +63,16 @@ object FigureStep {
         openFailed("low memory ($freeMb MB)")
         return true
     }
+
+    /** how long Play may wait for a picture that is on its way: most players press it seconds after the app opens and leave through the
+     *  menu's Exit game, which closes the app, so the start screen never had the time */
+    const val GRACE_MS = 20_000L
+    /** the picture Play may wait for, or null (off, nothing due, resting, or waited for before). Counts the wait */
+    fun graceKey(ctx: Context): String? = runCatching {
+        if (!dueNow(Settings.characterPicture, resting || LauncherHooks.filesBusy(), { FigureNative.available }) { 1 }) return null
+        val store = FigureStore.of(ctx)
+        GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second?.let { dueJobs(ctx, store, it) }?.firstOrNull()?.key?.takeIf { store.grace(it) }
+    }.getOrNull()
 
     // ---- the mark of a crash ([FigureStore.begin]) and the app's own close, which is none
 
@@ -109,7 +123,7 @@ object FigureStep {
      *  others wait too: low memory, or files that were asked for and did not come */
     private fun one(ctx: Context, store: FigureStore, g: GameFiles, j: FigureStore.Job, checkpoint: () -> Unit, letGoAsked: () -> Boolean): String? {
         val net = FigureNet.of(ctx)
-        var lost = false
+        var lost = false; var brought = ""
         // a model names its textures only once it is here
         for (round in 0..ROUNDS) {
             val r = attempt(store, net, g, j, checkpoint, letGoAsked) ?: return null
@@ -117,16 +131,19 @@ object FigureStep {
             var wifi = false; var more = false
             if (Settings.characterArt && r.missing.isNotEmpty() && round < ROUNDS) {
                 val t0 = System.currentTimeMillis()
-                val a = try { net.bring(j.key, r.missing, FigureNet.source(ctx, g), Settings.characterArtSince, letGoAsked, checkpoint)
+                // the tables first, alone: they are the game build's, not this outfit's, with a limit of their own
+                val tables = r.missing.filter { it.kind == FigureKind.TABLE }
+                val whose = if (tables.isNotEmpty()) "tables ${g.buildKey}" else j.key
+                val a = try { net.bring(whose, tables.ifEmpty { r.missing }, FigureNet.source(ctx, g, letGoAsked), Settings.characterArtSince, letGoAsked, checkpoint)
                 } catch (e: InterruptedException) { throw e } catch (e: Throwable) { FigureNet.No(e.toString().take(160)) }
                 when (a) {
                     is FigureNet.Brought -> { say("brought ${a.files} files, ${a.bytes / 1024} KB in ${System.currentTimeMillis() - t0} ms"); more = true }
                     is FigureNet.Waits -> { say("missing art waits for Wi-Fi"); wifi = true }
-                    is FigureNet.No -> { say("missing art not brought: ${a.why}"); lost = a.lost }
+                    is FigureNet.No -> { say("missing art not brought: ${a.why}"); lost = a.lost; brought = "; not brought: ${a.why}" }
                 }
             }
             if (more) continue
-            runCatching { store.failed(j, r.why, r.missing, r.again, wifi) }
+            runCatching { store.failed(j, r.why + brought, r.missing, r.again, wifi, lost) }
             // servers that do not answer cost up to two minutes per outfit with the game's files open
             return if (lost) "the servers do not answer, the rest waits" else null
         }
@@ -149,9 +166,10 @@ object FigureStep {
         } finally { end(store, j.key) }
         val t = "$what: ${System.currentTimeMillis() - t0} ms, free memory $m0 MB, lowest $low MB"
         return when (r) {
-            is FigureMaker.Made -> { say("picture made, $t, ${r.files} files" + r.notes.take(4).joinToString("") { "; $it" }); null }
+            is FigureMaker.Made -> { say("picture made, $t, ${r.files} files" + r.notes.take(4).joinToString("") { "; $it" }); ran(FigureSays.Code.FINE, "picture made, $t"); null }
             is FigureMaker.No -> {
                 say("no picture, $t: ${r.why}" + if (r.missing.isEmpty()) "" else "; ${r.missing.size} missing: " + r.missing.take(8).joinToString(" ") { "${it.file}" })
+                ran(FigureSays.codeOf(r.why), "no picture, $t: ${r.why}")
                 r
             }
         }
@@ -184,7 +202,8 @@ object FigureStep {
         } finally { if (!fault) end(store, key) else synchronized(this) { marked = null } }     // that mark stays, whatever comes
     }
 
-    private fun say(l: String) { Log.i(TAG, l); runCatching { DiagLog.event("figure", l) } }
+    /** the log and the kept report log */
+    fun say(l: String) { Log.i(TAG, l); runCatching { DiagLog.event("figure", l) } }
 
     /** premultiplied ARGB ints -> a WebP with a clear ground */
     fun save(m: FigureMaker.Made, f: File) = save(m.argb, FigureMaker.W, FigureMaker.H, f)

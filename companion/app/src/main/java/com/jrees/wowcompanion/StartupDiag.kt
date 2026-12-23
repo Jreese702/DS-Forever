@@ -105,6 +105,7 @@ object StartupDiag {
         sec("Start-up stages (time since the app started)") { StartupTrace.lines().ifEmpty { listOf("(none recorded in this run)") } },
         sec("Updates") { updates(now) },
         sec("Game art") { art(ctx, now) },
+        sec("Character picture") { figure(ctx, now) },
         sec("Interiors") { interiors(ctx) },
         sec("Crashes and exits") { crashes(ctx, now) },
         // issues 580 / 539 (11-23): where the last controller presses went, and what the add-on refused (PressLog)
@@ -331,6 +332,16 @@ object StartupDiag {
             out += "  resume ${f.name}: ${runCatching { f.readLines().size }.getOrDefault(0)} parts, ${ago(f.lastModified(), now)}"
         } }
         return out
+    }
+
+    /** why there is a picture or none: the system log that said so is gone within minutes. Never a name */
+    private fun figure(ctx: Context, now: Long): List<String> {
+        Settings.init(ctx)
+        if (!Settings.characterPicture) return listOf("Off")
+        val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second.orEmpty()
+        return listOf("On; Get missing art ${if (Settings.characterArt) "on since ${ago(Settings.characterArtSince, now)}, Wi-Fi ${if (FigureNet.wifi(ctx)) "yes" else "no"}" else "off"}; " +
+            "drawing library ${if (FigureNative.available) "here" else "MISSING"}", "The room says: ${FigureSays.line ?: "nothing"}") +
+            FigureStore.of(ctx).report(build, Settings.characterArt, Settings.characterArtSince) { ago(it, now) }
     }
 
     private fun interiors(ctx: Context): List<String> = listOf(
