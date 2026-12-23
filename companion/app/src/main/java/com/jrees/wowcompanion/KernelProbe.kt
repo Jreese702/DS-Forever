@@ -34,6 +34,6 @@ fun figureProbeLine(msg: JSONObject): String? {
         .append(", helm ").append(word("helm")).append(", cloak ").append(word("cloak"))
     val look = msg.optJSONObject("look") ?: return sb.append(", looks ?").toString()
     sb.append(", looks ").append(look.optInt("ok")).append(" of ").append(look.optInt("worn"))
-    for (k in listOf("none", "secret", "threw", "missing", "noloc")) if (look.optInt(k) > 0) sb.append(", ").append(k).append(' ').append(look.optInt(k))
+    for (k in listOf("none", "zero", "odd", "secret", "threw", "missing", "noloc")) if (look.optInt(k) > 0) sb.append(", ").append(k).append(' ').append(look.optInt(k))
     return sb.toString()
 }

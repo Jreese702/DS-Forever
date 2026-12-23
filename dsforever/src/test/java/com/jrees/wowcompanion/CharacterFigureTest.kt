@@ -48,9 +48,9 @@ class CharacterFigureTest {
     }
 
     @Test fun theLoginsLogLine() {
-        assertEquals("figure calls: race ok, sex ok, helm ok, cloak missing, looks 9 of 12, none 2, secret 1", figureProbeLine(JSONObject(
+        assertEquals("figure calls: race ok, sex ok, helm ok, cloak missing, looks 9 of 14, none 2, zero 2, secret 1", figureProbeLine(JSONObject(
             """{"type":"cap","probe":"figure","v":"c22","how":{"raceId":"ok","sex":"ok","helm":"ok","cloak":"missing"},
-                "look":{"worn":12,"ok":9,"none":2,"secret":1,"reads":14}}""")))
+                "look":{"worn":14,"ok":9,"none":2,"zero":2,"secret":1,"reads":14}}""")))
         // only our own short words are written, never another string
         assertEquals("figure calls: race ?, sex ?, helm ?, cloak ?, looks ?", figureProbeLine(JSONObject(
             """{"type":"cap","probe":"figure","how":{"raceId":"Some Name","sex":"X"}}""")))

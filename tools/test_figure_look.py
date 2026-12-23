@@ -127,6 +127,10 @@ n = nsent(L)
 L.execute('LOOKC[5] = 9555; fire("TRANSMOGRIFY_SUCCESS"); runTimers(NOW + 1)')
 check(equipped(bags(L, n)) == {**OK, 5: 9555} and len(bags(L, n)) == 1, "A. another look on the same piece: one document with it", equipped(bags(L, n)))
 
+n = nsent(L)
+L.execute('LOOKC[1] = 9111; fire("TRANSMOG_DISPLAYED_OUTFIT_CHANGED"); runTimers(NOW + 1)')
+check((equipped(bags(L, n)) or {}).get(1) == 9111 and len(bags(L, n)) == 1, "A. another outfit shown, the same gear: one document with it", equipped(bags(L, n)))
+
 # --------------------------------------------------------------- E nothing twice, the helm switch
 n = nsent(L)
 L.execute('fire("PLAYER_EQUIPMENT_CHANGED", 5, false); runTimers(NOW + 1); fire("BAG_UPDATE_DELAYED"); runTimers(NOW + 1)')
@@ -223,6 +227,11 @@ else:
     f = fig(X)
     check(f and f[0]['how'] == {'raceId': 'ok', 'sex': 'threw', 'helm': 'secret', 'cloak': 'missing'} and f[0]['look'].get('secret') == 4,
           "F. it says which did not answer, and how", f)
+
+    X = boot_ride('LOOKMODE = "zero"')
+    X.execute('RIDER("heartbeat")')
+    f = fig(X)
+    check(f and f[0]['look'].get('zero') == 4 and 'none' not in f[0]['look'], "F. a call that answers 0 is told apart from one that answers nothing", f)
 
 # --------------------------------------------------------------- G no writes; size and cost
 check(all(x.eval('WRITES') == 0 for x in (L, B, C, D, R)), "G. no CVar, binding, macro or helm / cloak write")

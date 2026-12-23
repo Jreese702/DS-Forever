@@ -1442,7 +1442,7 @@ local bf = CreateFrame("Frame")
 local BAG_EVENTS = { "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "PLAYER_MONEY",
                      "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
                      "UPDATE_INVENTORY_DURABILITY", "UPDATE_INVENTORY_ALERTS",
-                     "TRANSMOGRIFY_SUCCESS" }        -- bags-look1: another look on the same worn piece
+                     "TRANSMOGRIFY_SUCCESS", "TRANSMOG_DISPLAYED_OUTFIT_CHANGED" }   -- bags-look1: another look on the same worn piece
 for e in pairs(CTX_OPEN) do BAG_EVENTS[#BAG_EVENTS + 1] = e end
 for e in pairs(CTX_CLOSE) do BAG_EVENTS[#BAG_EVENTS + 1] = e end
 local bagMissing = {}
@@ -1463,7 +1463,7 @@ bf:SetScript("OnEvent", function(_, event, a1)
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         if WC._bagsTipForget then WC._bagsTipForget() end
         if WC._bagsWornDirty then WC._bagsWornDirty() end
-    elseif event == "TRANSMOGRIFY_SUCCESS" then WC._bagsWornDirty()
+    elseif event == "TRANSMOGRIFY_SUCCESS" or event == "TRANSMOG_DISPLAYED_OUTFIT_CHANGED" then WC._bagsWornDirty()
     end                                         -- fb1: a durability change re-reads only the pieces it changed (their signature)
     if event == "PLAYER_REGEN_ENABLED" and syncDoors then syncDoors() end
     if event == "PLAYER_REGEN_DISABLED" then pcall(emptyFightOff) elseif event == "PLAYER_REGEN_ENABLED" then pcall(emptyFightOn) end
@@ -5473,7 +5473,8 @@ function WORN.readLook(slot)
     if not okA then return nil, "threw" end
     if type(a) == "nil" then return nil, "none" end
     if not WC.isPlain(a) then return nil, "secret" end
-    if type(a) ~= "number" or a <= 0 then return nil, "none" end
+    if type(a) ~= "number" then return nil, "odd" end
+    if a <= 0 then return nil, "zero" end          -- the call answers, with the game's "no other look": not the same news as nil
     return a, "ok"
 end
 function WORN.lookOf(slot, id, all, held)
