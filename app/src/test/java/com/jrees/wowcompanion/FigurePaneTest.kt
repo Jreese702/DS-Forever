@@ -106,7 +106,7 @@ class FigurePaneTest {
             assertTrue("the figure in the middle", redAt(210, 300)); assertFalse("its ground around it", redAt(40, 300))
             assertTrue("the whole height", redAt(210, 600))
         }
-        assertTrue("no face picker: no line about it", taps.isEmpty())
+        assertTrue("no face picker: no button for it", taps.isEmpty())
 
         // new gear: the old figure stays a little smaller, with a line under it
         pane.note(me, who(), gear(2), false); later(4_000)
@@ -123,10 +123,13 @@ class FigurePaneTest {
         pane.note(me, who(), gear(1), false); later(4_000); make(); draw(); later(400)
         var opened = 0
         pane.onChooseLook = { pane.openPick { opened++ } }
-        assertTrue("nothing known to choose from: no line", draw()); assertTrue(taps.isEmpty())
+        assertTrue("nothing known to choose from: no button", draw()); assertTrue(taps.isEmpty())
         store.options(store.wish(me)!!, listOf(FigureRules.Option(31, listOf(1, 2, 3), 1), FigureRules.Option(32, listOf(9), 9)))
         store.wish("Other-Realm", store.wish(me)!!); later(20)
-        assertTrue(draw("figure_choose")); assertEquals(1, taps.size); assertTrue(taps[0].height() >= 44f)
+        assertTrue(draw("figure_choose")); assertEquals(1, taps.size)
+        // the corner button, no words: 76 px drawn 12 in from the frame's corner, 104 for a finger; the picture keeps its whole height
+        assertEquals(RectF(332f, 12f, 408f, 88f), pane.lookBox(box)); assertEquals(RectF(318f, -2f, 422f, 102f), taps[0])
+        if (System.getenv("FIGURE_SHOTS_PICTURE") == null) assertTrue("no line under it", redAt(210, 605))
         // the page: a choice is kept at once and for this character only, B closes it
         pane.onChooseLook!!(); later(20); assertEquals(1, opened)
         val p = pane.pick!!; assertEquals("one allowed choice is none", 1, p.options.size)
@@ -136,10 +139,11 @@ class FigurePaneTest {
         assertTrue("the default face stays until the chosen one is drawn", draw("figure_choose_done")); assertEquals("the way back in stays", 1, taps.size)
         // the chosen face cannot be drawn: the emblem, but not without a way to choose again
         store.failed(store.due("").first { it.choices.isNotEmpty() }, "no", emptyList(), again = false); later(20)
-        emblems = 0; assertTrue(draw()); assertEquals(1, emblems); assertEquals(1, taps.size)
+        emblems = 0; assertTrue(draw("figure_choose_emblem")); assertEquals(1, emblems); assertEquals(1, taps.size)
         store.choose(me, emptyList()); later(20); assertTrue("reset: the first picture again", store.view(me, "").let { it.unchosen && !it.old && it.file != null })
         // another character: the page goes
         pane.onChooseLook!!(); later(20); pane.note("Third-Realm", who("Third"), gear(1), false); assertNull(pane.pick)
+        assertNull("what the one before may choose says nothing about this one", pane.lookBox(box))
     }
 
     /** the room is left while the page is still being read: it does not come up behind the player's back */

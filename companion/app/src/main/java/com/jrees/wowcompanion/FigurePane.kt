@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
  * once the room draws. Whatever is not certain shows the emblem. UI thread.
  */
 class FigurePane(private val context: Context, private val store: FigureStore, private val redraw: () -> Unit) {
-    /** the face picker's door (null = none: no line about it) */
+    /** the face picker's door (null = none: no button for it) */
     var onChooseLook: (() -> Unit)? = null
 
     private val ui = Handler(Looper.getMainLooper())
@@ -146,56 +146,63 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     /** the picker over the room's page ([w] x [h], the view [above] px higher) */
     fun drawPick(c: Canvas, w: Float, h: Float, above: Float, cursor: Boolean) { pick?.draw(c, w, h, above, picture, view?.old != false, cursor) }
 
-    /** in the emblem's box; false = nothing to show, the emblem stays. [hit] registers the tap on the face picker's line, [glyph] = the
-     *  button that opens it while the controller is here */
+    /** the look button's place in the emblem's box, null = nothing known to choose from. Asked also while a piece's card covers it: the
+     *  controller's way onto it leads from the slots beside it */
+    fun lookBox(r: RectF): RectF? {
+        wake()
+        return if (door() == null) null else RectF(r.right - EDGE - LOOK, r.top + EDGE, r.right - EDGE, r.top + EDGE + LOOK)
+    }
+    private fun door() = onChooseLook.takeIf { can && who != null && shownWho == who }
+    private fun wake() { if (!asked) { asked = true; load() } }
+
+    /** in the emblem's box; false = nothing to show, the emblem stays. [hit] registers the tap on the look button, [glyph] = the
+     *  controller's button that opens the face picker while it is here */
     fun draw(c: Canvas, r: RectF, emblem: () -> Unit, glyph: String? = null, hit: (RectF, () -> Unit) -> Unit): Boolean {
-        if (!asked) { asked = true; load() }
+        wake()
         val v = view.takeIf { shownWho == who }
-        val pick = onChooseLook.takeIf { can }
         val b = picture
         if (v == null || b == null) {
             // the emblem and, small under it, why there is nothing else
             val say = FigureSays.line.takeIf { v != null || who == null }
             // a chosen face that cannot be drawn must not lock its own door
-            val door = v != null && !v.unchosen && pick != null
-            if (say == null && !door) return false
+            if (say == null && door() == null) return false
             emblem()
-            var y = r.bottom - LINE - 8f
-            if (say != null) { c.drawRect(r.left + 1f, y - 2f, r.right - 1f, r.bottom - 6f, pUnder); line(c, r, y, say, null); y -= LINE }
-            if (door) look(c, r, y, CHANGE, glyph, pick!!, hit)
+            if (say != null) { val y = r.bottom - LINE - 8f; c.drawRect(r.left + 1f, y - 2f, r.right - 1f, r.bottom - 6f, pUnder); line(c, r, y, say) }
+            look(c, r, v?.unchosen == true, glyph, hit)
             return true
         }
         val t = if (fadeFrom == 0L) 1f else ((SystemClock.uptimeMillis() - fadeFrom) / FADE_MS).coerceIn(0f, 1f)
         if (t < 1f) { emblem(); c.saveLayerAlpha(r, (t * 255).toInt()); redraw() } else fadeFrom = 0L
         ground(c, r)
-        val lines = ArrayList<String>()
-        if (v.old) lines += UPDATES
-        if (pick != null) lines += if (v.unchosen) CHOOSE else CHANGE
-        // the whole picture above its lines, its own proportions kept
-        val box = RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 8f - lines.size * LINE)
+        // the whole picture, above the line when it has one, its own proportions kept
+        val box = RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 8f - if (v.old) LINE else 0f)
         val k = minOf(box.width() / b.width, box.height() / b.height)
         val w = b.width * k; val h = b.height * k
         c.drawBitmap(b, null, RectF(box.centerX() - w / 2f, box.bottom - h, box.centerX() + w / 2f, box.bottom), pBmp)
-        for ((i, l) in lines.withIndex()) {
-            val y = box.bottom + i * LINE
-            if (l == UPDATES || pick == null) line(c, r, y, l, null) else look(c, r, y, l, glyph, pick, hit)
-        }
+        if (v.old) line(c, r, box.bottom, UPDATES)
         if (t < 1f) c.restore()
+        look(c, r, v.unchosen, glyph, hit)              // over the fade: it stands still while the picture comes
         return true
     }
 
-    private fun look(c: Canvas, r: RectF, y: Float, l: String, glyph: String?, open: () -> Unit, hit: (RectF, () -> Unit) -> Unit) {
-        line(c, r, y, l, glyph)
-        hit(RectF(r.left, y - 8f, r.right, y + LINE), open)
+    /** YOUR LOOK: the icon button in the frame's top right corner, gold until a face was chosen; a finger gets more room than is drawn */
+    private fun look(c: Canvas, r: RectF, unchosen: Boolean, glyph: String?, hit: (RectF, () -> Unit) -> Unit) {
+        val open = door() ?: return
+        val b = lookBox(r) ?: return
+        // (the kit's plate is drawn smaller than its box)
+        UiKit.iconButton(c, b) { FigureMarks.look(c, RectF(b).apply { inset(LOOK * 0.12f, LOOK * 0.12f) }, if (unchosen) Theme.gold else Theme.text) }
+        if (glyph != null) lookGlyph(c, b, glyph)
+        hit(RectF(b.left - TOUCH, b.top - TOUCH, b.right + TOUCH, b.bottom + TOUCH), open)
     }
-    private fun line(c: Canvas, r: RectF, y: Float, l: String, glyph: String?) {
+    /** on the look button [b]'s inner corner; the room draws it once more over its cursor, whose edge would cross it */
+    fun lookGlyph(c: Canvas, b: RectF, glyph: String) = UiKit.pad(c, glyph, b.left + LOOK * 0.08f, b.bottom - LOOK * 0.08f, LOOK * 0.46f)
+    /** one line, smaller before it is cut */
+    private fun line(c: Canvas, r: RectF, y: Float, l: String) {
         val s = Tr.t(l)
-        val p = UiKit.bodyPaint(if (l == CHANGE || l == CHOOSE || l == UPDATES) 26f else 24f, if (l == CHOOSE) Theme.gold else Theme.dim).apply { textAlign = Paint.Align.CENTER }
-        val g = if (glyph != null) 46f else 0f
-        val room = r.width() - 20f - g
+        val p = UiKit.bodyPaint(24f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
+        val room = r.width() - 20f
         if (p.measureText(s) > room) p.textSize = p.textSize * room / p.measureText(s)
-        c.drawText(s, r.centerX() + g / 2f, y + LINE / 2f - (p.ascent() + p.descent()) / 2f, p)
-        if (glyph != null) UiKit.pad(c, glyph, r.centerX() - p.measureText(s) / 2f - 4f, y + LINE / 2f, 40f)
+        c.drawText(s, r.centerX(), y + LINE / 2f - (p.ascent() + p.descent()) / 2f, p)
     }
 
     private val pGround = Paint()
@@ -208,9 +215,12 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     }
 
     companion object {
-        const val UPDATES = "Updates the next time you start the game"
-        const val CHOOSE = "Choose your look"
-        const val CHANGE = "Change your look"
+        /** under a picture that shows an older look, here and in the face picker: when the new one comes */
+        const val UPDATES = "Updates at the next start"
+        const val CHOOSE = "Choose your look"               // the face picker's title
+        private const val LOOK = 76f                        // the look button, [EDGE] in from the corner, [TOUCH] more for a finger all round
+        private const val EDGE = 12f
+        private const val TOUCH = 14f
         private const val FADE_MS = 250f
         private const val LINE = 40f
         private val pUnder = Paint().apply { color = 0xB0100D0A.toInt() }
