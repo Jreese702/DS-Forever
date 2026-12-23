@@ -177,13 +177,18 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
     }
 
     /** a picture is being made: a crash of the drawing leaves the mark behind; [end] takes it away */
-    @Synchronized fun begin(key: String) { part("trying").let { it.put(key, it.optInt(key) + 1) }; save() }
+    @Synchronized fun begin(key: String) {
+        val p = part("trying"); val n = p.optInt(key)
+        p.put(key, n + 1)
+        try { save() } catch (e: java.io.IOException) { if (n == 0) p.remove(key) else p.put(key, n); throw e }      // not begun
+    }
     @Synchronized fun end(key: String) { part("trying").remove(key); save() }
 
     fun made(job: Job, write: (File) -> Unit) {
         dir.mkdirs()
-        val t = File(dir, "${job.key}.part")
-        write(t)
+        dir.listFiles { x -> x.name.endsWith(".webp.part") }?.forEach { it.delete() }      // left by a kill
+        val t = File(dir, "${job.key}.webp.part")
+        try { write(t) } catch (e: Throwable) { t.delete(); throw e }
         synchronized(this) {
             if (!t.renameTo(file(job.key))) { file(job.key).delete(); check(t.renameTo(file(job.key))) { "the picture could not be saved" } }
             file(job.key).setLastModified(clock())
@@ -193,6 +198,9 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         }
         tell()
     }
+
+    /** the saved picture of [key] cannot be read (cut by a power loss): it is made again */
+    @Synchronized fun broken(key: String) { file(key).delete() }
 
     /** remembered, so it is not tried at every close: [again] = it may work another day ([missing] files, no answer), else never for this key */
     fun failed(job: Job, why: String, missing: List<FigureNeed>, again: Boolean) {
@@ -220,7 +228,7 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
     }
 
     companion object {
-        /** bump when the drawing or the dressing changes what comes out */
+        /** bump when the drawing or the dressing changes what comes out, or when it can read what it refused before (a new table layout) */
         const val RENDERER = 1
         const val PICTURES = 20
         /** fewer than [PICTURES]: a wished picture is never the one that goes */

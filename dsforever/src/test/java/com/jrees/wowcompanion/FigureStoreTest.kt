@@ -124,6 +124,22 @@ class FigureStoreTest {
         store().begin(k); assertTrue(store().due("1").isEmpty()); assertNull(store().view("A", "1").file)
     }
 
+    @Test fun aFullDiskAndACutPicture() {
+        val s = store(); s.wish("A", a); val j = s.due("1").single()
+        // the picture does not fit: nothing of it stays, and the outfit is still to be drawn
+        File(dir, "old.webp.part").writeText("left by a kill")
+        try { s.made(j) { f -> f.writeText("half"); throw java.io.IOException("full") }; throw AssertionError("made") } catch (_: java.io.IOException) { }
+        assertEquals(listOf("state.json"), dir.list()!!.toList())
+        // not even the mark can be written: it does not count as a crash of the drawing
+        File(dir, "state.json.part").mkdir()
+        for (i in 0..3) try { s.begin(j.key); throw AssertionError("saved") } catch (_: java.io.IOException) { }
+        File(dir, "state.json.part").delete()
+        assertEquals(1, s.due("1").size)
+        // a picture cut by a power loss goes and is made again
+        s.made(j, ::picture); assertTrue(s.due("1").isEmpty())
+        s.broken(j.key); assertNull(s.view("A", "1").file); assertEquals(j.key, s.due("1").single().key)
+    }
+
     @Test fun onlyTheNewestStay() {
         val s = store()
         for (n in 1..30) { now += 5_000; val o = outfit(5 to (n to n)); s.wish("W${n % 3}", o); s.made(s.due("1").first { it.outfit == o }, ::picture) }
@@ -203,6 +219,12 @@ class FigureStoreTest {
         assertEquals(listOf(710), (maker(Pen(), here = { it != 710 }, w = w).make(helm, emptyList()) as FigureMaker.No).missing.map { it.file })
         w.item(2, m = 799); val n = maker(Pen(), w = w).make(bare.copy(worn = mapOf(1 to (2 to null))), emptyList()) as FigureMaker.No
         assertTrue(n.missing.isEmpty()); assertFalse(n.again)
+    }
+
+    @Test fun aTableThatIsNotHereIsNoNoForGood() {
+        fun no(table: (Int) -> ByteArray?) = FigureMaker(table, { null }, Pen(), { 2000 }, {}).make(bare, emptyList()) as FigureMaker.No
+        assertTrue("the app's cache was cleared", no { null }.again)
+        assertFalse("a table this version cannot read", no { ByteArray(64) }.again)
     }
 
     @Test fun lowMemoryAndStopsAreNotTheOutfitsFault() {

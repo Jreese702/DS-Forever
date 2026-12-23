@@ -660,7 +660,8 @@ object ArtHarvest {
                     yieldBg = true; firstResult = null
                     waiters.add(onBeforePlayDone); return
                 }
-                if (!rerun) firstResult?.let { r -> onBeforePlayDone(r); return }
+                // a run already Ready (only the character pictures are left) says so again, or the start screen waits for a word
+                if (!rerun) firstResult?.let { r -> onBeforePlayDone(r); if (state is State.Ready) set(State.Ready); return }
                 waiters.add(onBeforePlayDone); return
             }
             firstResult = null
@@ -775,7 +776,8 @@ object ArtHarvest {
         val detached = all.filter { it.detached }
         if (first.isEmpty() && later.isEmpty()) {
             set(State.Ready); onBeforePlayDone(true)
-            try { figuresAlone(ctx) } finally { startDetached(ctx, detached) }
+            figuresAlone(ctx)                                      // a stop for the update leaves here: nothing detached starts beside it
+            startDetached(ctx, detached)
             return
         }
         // 2026-11-11 (issue #108 cluster): a run that would open the game files while the game is up or launching (a required icon asked
@@ -831,24 +833,45 @@ object ArtHarvest {
         if (!FigureStep.due(ctx)) return
         figureOn = true; currentStep = FigureStep.ID
         // left by a stop, the step's name stays for the pause's log line, as a step's does
-        try { FigureStep.run(ctx, g, { checkpoint() }, { letGoAsked() }) } catch (e: InterruptedException) { throw e } catch (e: Throwable) { Log.w(TAG, "figures", e) }
-        finally { figureOn = false }
+        try {
+            FigureStep.run(ctx, g, { checkpoint(); if (filesBusy()) throw FigureLater() }, { letGoAsked() || filesBusy() })
+            checkpoint()                                           // a stop asked during the last picture is not lost
+        } catch (e: FigureLater) { Log.i(TAG, "harvest: the character picture waits: the game's files are being written")
+        } catch (e: InterruptedException) { throw e } catch (e: Throwable) { Log.w(TAG, "figures", e)
+        } finally { figureOn = false }
         currentStep = null
     }
+    /** the pictures wait for another run; the art run itself goes on */
+    private class FigureLater : InterruptedException("the character picture waits")
+    /** the game's update, an install or Repair writes the game's files. The run may say Ready by now, so those do not stop it first */
+    private fun filesBusy(): Boolean = runCatching { LauncherHooks.filesBusy() }.getOrDefault(false)
     /** all other art is there (the usual case): the game files open for the pictures alone, only with the game closed and memory to spare,
-     *  which comes back over some seconds after the game went. Never a download, never a failure of the art */
+     *  which comes back over some seconds after the game went. Never a download, never a failure of the art. With the game up the worker
+     *  ends, as it does without a picture (parked with nothing pending, asked icons would wake it over and over): the start screen
+     *  after the game starts the art again */
     private fun figuresAlone(ctx: Context) {
         if (!FigureStep.due(ctx)) return
-        bgPhase = true; figureOn = true
+        try { figuresOpened(ctx) } finally { figureOn = false; currentStep = null; synchronized(waiters) { bgPhase = false } }
+        // asked while the last picture was drawn ([start] and [stopForUpdate] count on this run to answer)
+        if (stopping) throw StoppedForUpdate()
+        if (yieldBg) throw YieldToRequired()
+    }
+    private fun figuresOpened(ctx: Context) {
+        bgPhase = true
         try {
+            // the start screen can be back a moment before the game's screen is gone; a launch or Play's hold is never waited out
+            for (i in 0 until 10) { if (!LauncherHooks.gameUp() || PlayGate.streamingNow()) break; Thread.sleep(1_000); if (stopping || yieldBg) break }
             checkStop()
-            for (i in 0 until 30) { if (FigureStep.enough()) break; Thread.sleep(1_000); checkStop() }
+            figureOn = true
+            for (i in 0 until 30) { if (FigureStep.enough() || filesBusy()) break; Thread.sleep(1_000); checkStop() }
+            if (filesBusy()) return
             if (!FigureStep.enough()) { Log.i(TAG, "harvest: no character picture now, low memory"); return }
             val game = GameFiles.openLocal(ctx) ?: run { FigureStep.openFailed(GameFiles.lastWhy ?: "the game files could not be opened"); return }
             openedFiles = true
             game.use { checkStop(); figures(ctx, it) }
-        } catch (e: InterruptedException) { throw e } catch (e: Throwable) { FigureStep.openFailed(e.toString().take(160))
-        } finally { figureOn = false; bgPhase = false }
+        } catch (e: PausedForGame) {
+            if (openedFiles) { openedFiles = false; MemWatch.relieve("art let go: ${FigureStep.ID}", collectNow = true) }
+        } catch (e: InterruptedException) { throw e } catch (e: Throwable) { FigureStep.openFailed(e.toString().take(160)) }
     }
 
     /** detached steps start only after the required ones are all done; their own failures stay theirs */

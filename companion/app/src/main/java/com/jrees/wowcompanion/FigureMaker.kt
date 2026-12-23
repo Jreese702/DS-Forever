@@ -29,6 +29,8 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
     private class Low(mb: Long) : Exception("low memory ($mb MB)")
 
     private val packed = HashMap<Int, ByteArray?>()
+    /** a table was not here: the app's cache was cleared, not the outfit's fault, so never a no for good */
+    private var noTable = false
     /** a file as it is on the device (a body: cut down), read once; null = not here */
     private fun raw(id: Int): ByteArray? {
         if (packed.containsKey(id)) return packed[id]
@@ -43,13 +45,13 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
     /** [options] is told what the player may choose for this race, sex and class, also when no picture comes of it */
     fun make(outfit: FigureOutfit, choices: List<Int>, w: Int = W, h: Int = H, options: (List<FigureRules.Option>) -> Unit = {}): Result = try {
         when (val a = dress(outfit, choices, options)) {
-            is FigureRules.Refused -> No(a.why, a.missing)
+            is FigureRules.Refused -> No(a.why, a.missing, again = noTable || a.missing.isNotEmpty())
             is FigureRules.Figure -> paint(a, w, h)
         }
     } catch (e: Low) { No(e.message!!, later = true) } finally { packed.clear() }
 
     private fun dress(outfit: FigureOutfit, choices: List<Int>, options: (List<FigureRules.Option>) -> Unit): FigureRules.Answer {
-        val tables = source({ pause(); readTable(it) }, ::raw)
+        val tables = source({ pause(); readTable(it).also { b -> if (b == null) noTable = true } }, ::raw)
         try { options(FigureRules.options(outfit.race, outfit.sex, outfit.cls, tables)) } catch (e: FigureRefused) { return FigureRules.Refused(e.message.orEmpty()) }
         val look = outfit.look(choices)
         val a = FigureRules.dress(look, tables) { raw(it) != null }

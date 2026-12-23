@@ -17,9 +17,9 @@ object FigureStep {
     private const val TAG = "WCFIGURE"
     @Volatile private var nextTry = 0L
 
-    /** pictures are wished and may be tried now. Cheap: asked at every start of the art */
+    /** pictures are wished and may be tried now (not while the game's files are written). Cheap: asked at every start of the art */
     fun due(ctx: Context): Boolean = runCatching {
-        dueNow(Settings.characterPicture, System.currentTimeMillis() < nextTry, { FigureNative.available }) {
+        dueNow(Settings.characterPicture, System.currentTimeMillis() < nextTry || LauncherHooks.filesBusy(), { FigureNative.available }) {
             val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second
             if (build == null) 0 else FigureStore.of(ctx).due(build).size
         }
@@ -48,6 +48,7 @@ object FigureStep {
         try {
             for (j in jobs) {
                 checkpoint()
+                if (!Settings.characterPicture) return             // switched off meanwhile
                 GameLife.memAvailableMiB()?.let { if (it < FigureMaker.OPEN_MB) { say("no picture: low memory ($it MB)"); return } }
                 one(store, g, j, checkpoint, letGoAsked)
             }
@@ -58,7 +59,8 @@ object FigureStep {
         val t0 = System.currentTimeMillis(); val m0 = GameLife.memAvailableMiB()
         var low = m0 ?: 0L
         val what = "race ${j.outfit.race} sex ${j.outfit.sex}, ${j.outfit.worn.size} pieces, ${j.outfit.worn.values.count { it.second != null }} looks told"
-        store.begin(j.key)
+        // a full disk: the picture could not be kept either
+        runCatching { store.begin(j.key) }.onFailure { openFailed("nothing can be saved (${it.message})"); return }
         val r = try {
             val maker = FigureMaker(g::readLocalTable, g::readLocal, Drawing(letGoAsked), { GameLife.memAvailableMiB()?.also { low = minOf(low, it) } }, checkpoint)
             maker.make(j.outfit, j.choices) { store.options(j.outfit, it) }.also { if (it is FigureMaker.Made) store.made(j) { f -> save(it, f) } }

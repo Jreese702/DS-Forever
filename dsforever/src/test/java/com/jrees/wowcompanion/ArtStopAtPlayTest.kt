@@ -113,6 +113,17 @@ class ArtStopAtPlayTest {
         assertTrue(harvest.contains("if (!PlayGate.artMayOpen(gameActive = PlayGate.gameActiveNow()))"))
     }
 
+    @Test fun theCharacterPictureNeverParksTheWorkerNorReadsBesideAnUpdate() {
+        // parked with no art pending, a due icon ask woke the worker in a loop without a pause while the game ran
+        val alone = harvest.substring(harvest.indexOf("private fun figuresAlone("), harvest.indexOf("/** detached steps start only after"))
+        assertTrue(alone.contains("} catch (e: PausedForGame) {"))
+        assertTrue("a stop or a required step asked during the last picture is answered",
+            alone.contains("if (stopping) throw StoppedForUpdate()\n        if (yieldBg) throw YieldToRequired()"))
+        // the run says Ready by then, so an update or Repair starts without stopping it first
+        assertTrue(harvest.contains("{ checkpoint(); if (filesBusy()) throw FigureLater() }, { letGoAsked() || filesBusy() }"))
+        assertTrue("the start screen is told again", harvest.contains("if (state is State.Ready) set(State.Ready); return }"))
+    }
+
     @Test fun playHoldsTheArtAndWaitsForItToLetGoBeforeTheContainer() {
         val screen = File(launcher, "WoWForeverScreen.kt").readText()
         val play = screen.substring(screen.indexOf("fun launchGame(by: String = \"play\") {"), screen.indexOf("LifecycleResumeEffect(gamePath) {"))

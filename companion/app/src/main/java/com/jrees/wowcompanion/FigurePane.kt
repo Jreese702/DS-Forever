@@ -71,7 +71,8 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         val had = view?.key.takeIf { shownWho == w && picture != null }
         io.execute {
             val v = runCatching { store.view(w, GameFiles.activeBuild(GameFiles.gameRoot(context))?.second ?: "") }.getOrNull()
-            val b = if (v?.file == null || v.key == had) null else runCatching { BitmapFactory.decodeFile(v.file.path) }.getOrNull()
+            val b = if (v?.file == null || v.key == had) null else runCatching {
+                BitmapFactory.decodeFile(v.file.path).also { if (it == null && v.key != null) store.broken(v.key) } }.getOrNull()
             ui.post {
                 if (ended || w != who) return@post
                 if (v?.key == null || v.key != had) { picture = b; fadeFrom = if (b != null) SystemClock.uptimeMillis() else 0L }
