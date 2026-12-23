@@ -21,3 +21,19 @@ fun kernelProbeLine(msg: JSONObject): String? {
     sb.append(", sink ").append(word("sink"))
     return sb.toString()
 }
+
+/**
+ * THE CHARACTER PICTURE'S CALLS AS ONE REPORT LINE (Character.lua c22, once a login): which of the game's calls answered, so a test build
+ * tells it (the "cap" summary drops words). Our own short words and counts only, never a name or a number that says who plays.
+ */
+fun figureProbeLine(msg: JSONObject): String? {
+    if (msg.optString("type") != "cap" || msg.optString("probe") != "figure") return null
+    val how = msg.optJSONObject("how") ?: return null
+    fun word(key: String) = how.optString(key, "").takeIf { it.length in 1..8 && it.all { c -> c in 'a'..'z' } } ?: "?"
+    val sb = StringBuilder("figure calls: race ").append(word("raceId")).append(", sex ").append(word("sex"))
+        .append(", helm ").append(word("helm")).append(", cloak ").append(word("cloak"))
+    val look = msg.optJSONObject("look") ?: return sb.append(", looks ?").toString()
+    sb.append(", looks ").append(look.optInt("ok")).append(" of ").append(look.optInt("worn"))
+    for (k in listOf("none", "zero", "odd", "secret", "threw", "missing", "noloc")) if (look.optInt(k) > 0) sb.append(", ").append(k).append(' ').append(look.optInt(k))
+    return sb.toString()
+}

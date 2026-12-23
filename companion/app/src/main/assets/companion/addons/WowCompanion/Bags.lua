@@ -319,6 +319,8 @@
 -- a fight ("combat", fightRefused). A block = "combat" (the app: "In combat"), any other refusal = "refused" ("The game refused it"),
 -- bags full for a displaced shield = "full"; a block arriving after the answer is answered by the watcher as a swap (UQ.doneReply).
 -- Only on the player's press (the arm + two columns); nothing written, no window opened or closed.
+-- bags-look1 (the character picture's first step; the owner, 2026-12-22: "Yes, build it"): each worn row the picture can show also says
+-- the LOOK the game shows for it (`look`, the item appearance's number), read when worn gear changes and never in a fight (WORN.look).
 
 local ADDON = ...
 local WC = _G.WowCompanion
@@ -1439,7 +1441,8 @@ local bf = CreateFrame("Frame")
 -- durability and the game's warning figure (DurabilityFrame listens to the same two) without any bag event
 local BAG_EVENTS = { "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED", "PLAYER_MONEY",
                      "PLAYER_EQUIPMENT_CHANGED", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-                     "UPDATE_INVENTORY_DURABILITY", "UPDATE_INVENTORY_ALERTS" }
+                     "UPDATE_INVENTORY_DURABILITY", "UPDATE_INVENTORY_ALERTS",
+                     "TRANSMOGRIFY_SUCCESS", "TRANSMOG_DISPLAYED_OUTFIT_CHANGED" }   -- bags-look1: another look on the same worn piece
 for e in pairs(CTX_OPEN) do BAG_EVENTS[#BAG_EVENTS + 1] = e end
 for e in pairs(CTX_CLOSE) do BAG_EVENTS[#BAG_EVENTS + 1] = e end
 local bagMissing = {}
@@ -1460,6 +1463,7 @@ bf:SetScript("OnEvent", function(_, event, a1)
     if event == "PLAYER_EQUIPMENT_CHANGED" then
         if WC._bagsTipForget then WC._bagsTipForget() end
         if WC._bagsWornDirty then WC._bagsWornDirty() end
+    elseif event == "TRANSMOGRIFY_SUCCESS" or event == "TRANSMOG_DISPLAYED_OUTFIT_CHANGED" then WC._bagsWornDirty()
     end                                         -- fb1: a durability change re-reads only the pieces it changed (their signature)
     if event == "PLAYER_REGEN_ENABLED" and syncDoors then syncDoors() end
     if event == "PLAYER_REGEN_DISABLED" then pcall(emptyFightOff) elseif event == "PLAYER_REGEN_ENABLED" then pcall(emptyFightOn) end
@@ -5423,7 +5427,7 @@ end
 -- mark the kept ones stale, and stale ones are read again at most WORN.PER per collect (the rest keep their text one collect longer).
 -- A slot with no kept tooltip (new, or one still loading) is read at once, as before.
 local WORN = { dirty = true, at = -1e9, FRESH = 60, tips = {}, PER = 4 }
-function WC._bagsWornDirty() WORN.dirty = true end
+function WC._bagsWornDirty() WORN.dirty = true; WORN.lookDirty = true end
 function WC._bagsWornReads() return WORN.reads or 0 end
 local function wornSig(slot, link)
     if slot ~= 16 and slot ~= 17 then return link end
@@ -5447,8 +5451,54 @@ local function wornTip(slot, link, all, dur)
     return t
 end
 
+-- bags-look1: the look shown per worn slot, for the app's character picture (only slots a figure shows: no neck, rings, trinkets).
+-- Read again only after worn gear changed (WORN.lookDirty) and out of a fight; a piece put on in a fight has no look until the collect
+-- after it. A piece without an answer (its data may still be loading) is asked LOOK.TRIES times, LOOK.GAP s apart, then left alone.
+WORN.lookDirty = true
+WORN.LOOK = { TRIES = 3, GAP = 5, OF = { [1] = true, [3] = true, [4] = true, [5] = true, [6] = true, [7] = true, [8] = true, [9] = true,
+                                         [10] = true, [15] = true, [16] = true, [17] = true, [18] = true, [19] = true } }
+WORN.looks = {}
+-- -> the number or nil, and in a word how the game answered (for the login's log line)
+function WORN.readLook(slot)
+    local fn = type(C_Item) == "table" and C_Item.GetCurrentItemTransmogInfo
+    if type(fn) ~= "function" then return nil, "missing" end
+    local okL, loc = CALL(function() return ItemLocation:CreateFromEquipmentSlot(slot) end)
+    if not okL or type(loc) ~= "table" then return nil, "noloc" end
+    WORN.lookReads = (WORN.lookReads or 0) + 1
+    local ok, info = CALL(fn, loc)
+    if not ok then return nil, "threw" end
+    if type(info) == "nil" then return nil, "none" end
+    if not WC.isPlain(info) then return nil, "secret" end
+    local okA, a = CALL(function() return info.appearanceID end)
+    if not okA then return nil, "threw" end
+    if type(a) == "nil" then return nil, "none" end
+    if not WC.isPlain(a) then return nil, "secret" end
+    if type(a) ~= "number" then return nil, "odd" end
+    if a <= 0 then return nil, "zero" end          -- the call answers, with the game's "no other look": not the same news as nil
+    return a, "ok"
+end
+function WORN.lookOf(slot, id, all, held)
+    if not WORN.LOOK.OF[slot] then return nil end
+    local w = WORN.looks[slot]
+    local same = w ~= nil and w.id == id
+    if held then return same and w.a or nil end
+    if same and not all and (w.a or w.n >= WORN.LOOK.TRIES or GetTime() - w.at < WORN.LOOK.GAP) then return w.a end
+    local a, how = WORN.readLook(slot)
+    WORN.looks[slot] = { id = id, a = a, how = how, at = GetTime(), n = (same and not all) and w.n + 1 or 1 }
+    return a
+end
+-- how many worn pieces answered, and how the others did not (Character.lua's once-a-login log line; numbers only)
+function WC._bagsLookSay()
+    local r = { worn = 0, reads = WORN.lookReads or 0 }
+    for _, w in pairs(WORN.looks) do r.worn = r.worn + 1; r[w.how] = (r[w.how] or 0) + 1 end
+    return r
+end
+
 function WC.collectEquipped()
     local out = {}
+    local held = InCombatLockdown() and true or false
+    local lookAll = WORN.lookDirty and not held
+    if lookAll then WORN.lookDirty = false end
     local all = WORN.dirty or (GetTime() - WORN.at) > WORN.FRESH
     if all then WORN.dirty = false; WORN.at = GetTime() end
     WORN.budget = WORN.PER
@@ -5475,6 +5525,7 @@ function WC.collectEquipped()
             row.ilvl = ilvlOf(link)
             row.stats = statsOf(link)
             row.tip = wornTip(slot, link, all, durSig)
+            row.look = WORN.lookOf(slot, id, lookAll, held)
             -- bags-gear1: its equip location (a two-hander in the main hand: the Character room's "Bags full" for an off-hand piece)
             local okL, _, _, _, wloc = CALL(function() return C_Item.GetItemInfoInstant(id) end)
             wloc = okL and S(function() return wloc end) or nil
@@ -5490,6 +5541,7 @@ function WC.collectEquipped()
                 end
             end
         end
+        if not id and not held then WORN.looks[slot] = nil end
         out[#out + 1] = row
     end
     -- CLASS-ONLY parts of the doll (user ruling 2026-09-28 22:15 "factor in class exclusive stuff"; the character

@@ -81,7 +81,23 @@ data class CharSecure(val row: String, val open: Int, val close: Int)
 data class CharWho(
     val name: String, val title: String, val level: Int, val line: String, val cls: String, val clsFile: String,
     val race: String, val spec: String, val faction: String,
+    /** the character picture's facts (Character.lua c22), null = never told (an older add-on, or the game hides it): the race's number
+     *  (ChrRaces), [sex] 2 = male / 3 = female, and whether the helm / cloak is shown */
+    val raceId: Int? = null, val sex: Int? = null, val helm: Boolean? = null, val cloak: Boolean? = null,
 )
+
+/** the look the game shows per worn slot (Bags.lua's `look` on bags.equipped.slots: an ItemModifiedAppearance id); a slot without one is
+ *  left out (an older add-on, no answer, or put on in a fight that still runs) */
+fun wornLooks(equipped: JSONObject?): Map<Int, Int> {
+    val a = equipped?.optJSONArray("slots") ?: return emptyMap()
+    val out = HashMap<Int, Int>()
+    for (i in 0 until a.length()) {
+        val o = a.optJSONObject(i) ?: continue
+        val look = (o.opt("look") as? Number)?.toInt() ?: continue
+        if (o.has("id") && look > 0) out[o.optInt("slot")] = look
+    }
+    return out
+}
 
 /** One stats row as the game writes it. [colour] 0 plain, 1 green (buffed), 2 red (debuffed); [hidden] = draw "?". */
 data class StatRow(val key: String, val label: String, val value: String, val colour: Int, val hidden: Boolean, val tips: List<String>,
@@ -332,11 +348,18 @@ class CharacterModel {
     /** the game's window's tab as last reported (null while it is shut) */
     private var gameTab: CharTab? = null
 
-    private fun readWho(j: JSONObject) = CharWho(
-        name = j.optString("name"), title = j.optString("title"), level = j.optInt("lvl"), line = j.optString("line"),
-        cls = j.optString("cls"), clsFile = j.optString("clsFile"), race = j.optString("race"), spec = j.optString("spec"),
-        faction = j.optString("faction"),
-    )
+    private fun readWho(j: JSONObject): CharWho {
+        // what the game hides just now is not sent: the last known stays, for the same character only
+        val old = who?.takeIf { it.name.isNotEmpty() && it.name == j.optString("name") }
+        fun num(k: String) = (j.opt(k) as? Number)?.toInt()
+        return CharWho(
+            name = j.optString("name"), title = j.optString("title"), level = j.optInt("lvl"), line = j.optString("line"),
+            cls = j.optString("cls"), clsFile = j.optString("clsFile"), race = j.optString("race"), spec = j.optString("spec"),
+            faction = j.optString("faction"),
+            raceId = num("raceId")?.takeIf { it > 0 } ?: old?.raceId, sex = num("sex")?.takeIf { it == 2 || it == 3 } ?: old?.sex,
+            helm = j.opt("helm") as? Boolean ?: old?.helm, cloak = j.opt("cloak") as? Boolean ?: old?.cloak,
+        )
+    }
 
     private fun readStats(a: JSONArray?): List<StatSection> {
         if (a == null) return emptyList()           // false: no pet UI

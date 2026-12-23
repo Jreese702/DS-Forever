@@ -51,7 +51,7 @@ local format = string.format
 -- and the core's heartbeat. Set to false when the Character room itself goes to the device.
 local BARS_ONLY = false
 
-local CV = BARS_ONLY and "c21b" or "c21"     -- bump on every change; c21 (char-popout; THE USER, 2026-11-16, picked "Allow it in fights": the hand swap works in combat; if the game refuses, the pop-out says so): wswap's swap of the TWO HANDS runs in a fight too (Bags bags-swap2: weapon Unequip's watched route; a block = ack why combat, another refusal = refused), rings / trinkets stay out of a fight; c20 (char-popout; the user, 2026-11-16: "on weapons that are both 1 hand or can actually be swapped to the offhand or vice versa then that option should be listed in the pop out options."): one more key on the eqset cells (no new pad row), wswap = the ARM of a swap between two worn slots: the app's next two bmvq columns name the slot the piece comes FROM, then the slot it goes TO (Bags.lua's WC._bagsUnequipArm("swap") -> WC.bagsSwapWorn, out of a fight only), its answer the ack `swap` (swapAck); c19 (the equip slide-out; the user, 2026-11-16: "The Y text menu stays for enchant and bind (use-effect items)."): the Y menu's Bind to a Button for a worn piece with a use effect opens the Spellbook's Bind box for it HOSTED by this room (Book b59 WC.spellsBindItem, as the Bags room hosts one): three more keys on the eqset cells (no new pad row): wbind = the arm (the next bmvq column slot - 1 names the slot, Bags' WC._bagsUnequipArm("bind") -> bindWorn), boxa / boxb = a finger's A / B in the box; while the box is up every press is the box's (B too, taken off the game's window: eqs box = true) and its end hands the room back; c18 (the user on build 1462: "pressing B in the more menu closes the character page and leaves the menu open."): the eqs part says what B does while the More menu / its lists / the save question are up (gask = the game's own question holds B; bgo = the capture refused to take B off the game's window, in a fight) so the app goes Home on B only when B really leaves; a refused B pass is tried again on the 0.25 s tick; c17 (char-more2, review of c16; the user: "we should have options there like unequip, replace and enchant"): the game's question keeps A / B until it is gone (a pass the capture refused in a fight is tried again; the menu's own B pass never overrides it); c16 (char-more, the user: "we should have options there like unequip, replace and enchant"): the More menu's lists hold B (moresub: B one step back to the menu) and the game's own questions over the room (bind it to you? Replace enchant?) get A / B; c15 (uneq2, the user: "Never let a stale bag pick equip anything"): moreon also voids a Bags drag pick; c14 (uneq1): the Unequip route's cells (see THE GEAR SETS' BUTTONS); c13: the stat pane's Blizzard code runs only while the game's stat values are plain (the user on 1.0.18-test11: errors "basically after I loot"; the taint log: PaperDollFrame's updateFuncs hit secret values as ours), else the last stats are sent again; the app shows it, so a stale build is visible
+local CV = BARS_ONLY and "c22b" or "c22"     -- bump on every change; c22 (the character picture's first step; the owner, 2026-12-22: "Yes, build it"): who carries raceId, sex, helm and cloak (FIG), and one log line a login says which calls answered; c21 (char-popout; THE USER, 2026-11-16, picked "Allow it in fights": the hand swap works in combat; if the game refuses, the pop-out says so): wswap's swap of the TWO HANDS runs in a fight too (Bags bags-swap2: weapon Unequip's watched route; a block = ack why combat, another refusal = refused), rings / trinkets stay out of a fight; c20 (char-popout; the user, 2026-11-16: "on weapons that are both 1 hand or can actually be swapped to the offhand or vice versa then that option should be listed in the pop out options."): one more key on the eqset cells (no new pad row), wswap = the ARM of a swap between two worn slots: the app's next two bmvq columns name the slot the piece comes FROM, then the slot it goes TO (Bags.lua's WC._bagsUnequipArm("swap") -> WC.bagsSwapWorn, out of a fight only), its answer the ack `swap` (swapAck); c19 (the equip slide-out; the user, 2026-11-16: "The Y text menu stays for enchant and bind (use-effect items)."): the Y menu's Bind to a Button for a worn piece with a use effect opens the Spellbook's Bind box for it HOSTED by this room (Book b59 WC.spellsBindItem, as the Bags room hosts one): three more keys on the eqset cells (no new pad row): wbind = the arm (the next bmvq column slot - 1 names the slot, Bags' WC._bagsUnequipArm("bind") -> bindWorn), boxa / boxb = a finger's A / B in the box; while the box is up every press is the box's (B too, taken off the game's window: eqs box = true) and its end hands the room back; c18 (the user on build 1462: "pressing B in the more menu closes the character page and leaves the menu open."): the eqs part says what B does while the More menu / its lists / the save question are up (gask = the game's own question holds B; bgo = the capture refused to take B off the game's window, in a fight) so the app goes Home on B only when B really leaves; a refused B pass is tried again on the 0.25 s tick; c17 (char-more2, review of c16; the user: "we should have options there like unequip, replace and enchant"): the game's question keeps A / B until it is gone (a pass the capture refused in a fight is tried again; the menu's own B pass never overrides it); c16 (char-more, the user: "we should have options there like unequip, replace and enchant"): the More menu's lists hold B (moresub: B one step back to the menu) and the game's own questions over the room (bind it to you? Replace enchant?) get A / B; c15 (uneq2, the user: "Never let a stale bag pick equip anything"): moreon also voids a Bags drag pick; c14 (uneq1): the Unequip route's cells (see THE GEAR SETS' BUTTONS); c13: the stat pane's Blizzard code runs only while the game's stat values are plain (the user on 1.0.18-test11: errors "basically after I loot"; the taint log: PaperDollFrame's updateFuncs hit secret values as ours), else the last stats are sent again; the app shows it, so a stale build is visible
 
 -- ---------------------------------------------------------------- safe reads
 
@@ -127,6 +127,45 @@ end
 
 -- ---------------------------------------------------------------- who
 
+-- c22 THE FIGURE'S FACTS for the app's character picture: race and sex as the game's numbers (sex 2 = male, 3 = female), helm / cloak shown.
+-- Never read in a fight: the values from before it stay, and a fight met before the first read owes one (PLAYER_REGEN_ENABLED).
+-- What the game hides or does not answer is left out. `how` = each call's answer in a word, for the login's log line.
+local FIG = { v = {}, how = {}, owed = false, said = false }
+function FIG.read(key, want, fn, nth, ...)
+    local how, v = "missing", nil
+    if type(fn) == "function" then
+        local ok, x = CALL(function(...) return (select(nth, fn(...))) end, ...)
+        if not ok then how = "threw"
+        elseif type(x) == "nil" then how = "none"
+        elseif not isPlain(x) then how = "secret"
+        elseif type(x) ~= want then how = "odd"
+        else how, v = "ok", x end
+    end
+    FIG.v[key], FIG.how[key] = v, how
+end
+function FIG.fight()
+    local ok, v = pcall(InCombatLockdown)
+    return ok and v == true
+end
+function FIG.put(w)
+    if FIG.fight() then FIG.owed = true
+    else
+        FIG.owed = false
+        FIG.read("raceId", "number", UnitRace, 3, "player")
+        FIG.read("sex", "number", UnitSex, 1, "player")
+        FIG.read("helm", "boolean", ShowingHelm, 1)
+        FIG.read("cloak", "boolean", ShowingCloak, 1)
+    end
+    for k, v in pairs(FIG.v) do w[k] = v end
+end
+-- once a login, with the first heartbeat out of a fight (the worn pieces' data is there by then): which calls answered. No names.
+function FIG.say()
+    if FIG.said or FIG.fight() or not FIG.how.raceId then return end
+    FIG.said = true
+    local look = type(WC._bagsLookSay) == "function" and WC._bagsLookSay() or nil
+    WC.send(WC.encode({ type = "cap", probe = "figure", v = CV, how = FIG.how, look = look }))
+end
+
 local function collectWho()
     local w = {}
     w.name = PS(one(UnitName, "player"))
@@ -160,6 +199,7 @@ local function collectWho()
         else line = fmt(_G.PLAYER_LEVEL_NO_SPEC, lvlText, "ffffffff", w.cls) end
         if line then w.line = strip(line) end
     end
+    FIG.put(w)
     return w
 end
 
@@ -1020,6 +1060,7 @@ f:SetScript("OnEvent", function(_, e, unit)
             parts = { "pet", "petinfo" }
         elseif unit ~= "player" then return end
     end
+    if e == "PLAYER_REGEN_ENABLED" and FIG.owed and not BARS_ONLY then dirty.who = true end      -- c22: the figure's read the fight held back
     mark(parts)
 end)
 local missing = {}
@@ -1675,6 +1716,11 @@ local LIGHT = { win = true, xp = true, watch = true, who = true, st = true, pet 
 if type(WC.snapshot) == "function" then
     pcall(WC.onSnapshot or function(_, fn) hooksecurefunc(WC, "snapshot", fn) end, "character", function(reason)
         if not RIDE[reason] then return end
+        -- c22: no event tells of the helm / cloak switch: who is read again with each ride (out of a fight; about 15 plain calls)
+        if not BARS_ONLY and not FIG.fight() then
+            dirty.who = true
+            if reason == "heartbeat" then pcall(FIG.say) end
+        end
         -- the heartbeat heals a restarted app: the small parts every time; the long lists (statistics, reputations,
         -- skills, currency) every HEAVY_EVERY-th beat only (a real statistics tree is hundreds of rows), and all of it
         -- on login / zone / manual. A change still goes out at once, whatever the beat.
