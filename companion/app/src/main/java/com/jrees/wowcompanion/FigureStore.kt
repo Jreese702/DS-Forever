@@ -262,6 +262,9 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
 
     /** [art] / [since]: downloads, as in [due] */
     @Synchronized fun why(who: String, build: String, art: Boolean, since: Long): FigureSays.Why = whyOf(hash(who), build, art, since)
+    /** the same for the outfit noted last, whoever wore it: before the game has told who plays */
+    @Synchronized fun whyLast(build: String, art: Boolean, since: Long): FigureSays.Why =
+        part("wish").let { p -> p.keys().asSequence().toList().maxByOrNull { p.getJSONObject(it).optLong("at") } }?.let { whyOf(it, build, art, since) } ?: FigureSays.Why(FigureSays.Code.GAME)
     private fun whyOf(h: String, build: String, art: Boolean, since: Long): FigureSays.Why {
         val o = wishOf(h) ?: return FigureSays.Why(FigureSays.Code.GAME)
         val k = key(build, o, faceKey(o, faceOf(h)))
@@ -285,8 +288,9 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
         return FigureSays.Why(code?.takeIf { it != FigureSays.Code.FINE } ?: FigureSays.Code.NOTED)
     }
 
-    /** the picture of [key] is made, or known not to come now */
-    @Synchronized fun settled(key: String): Boolean = file(key).isFile || part("failed").has(key) || crashes(key)
+    /** the picture of [key] is made, or did not come of a try since [from] (an older failure is why it is tried again) */
+    @Synchronized fun settled(key: String, from: Long): Boolean = file(key).isFile || (part("failed").optJSONObject(key)?.optLong("at") ?: -1L) >= from || crashes(key)
+    fun now(): Long = clock()
 
     /** may Play wait for [key]'s picture? At most twice for one, so one that takes too long never holds every start */
     @Synchronized fun grace(key: String): Boolean {

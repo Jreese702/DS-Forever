@@ -37,8 +37,8 @@ object FigureStep {
     /** nothing can be done now (not every return to the start screen tries again) */
     fun openFailed(why: String, restMs: Long = REST_MS) { nextTry = System.currentTimeMillis() + restMs; say("no picture: $why"); ran(FigureSays.codeOf(why), why) }
     private fun ran(code: FigureSays.Code, why: String) { runCatching { FigureStore.known()?.ran(code, why) } }
-    /** Play took the turn away (never said of a run that only met a game already up) */
-    fun cut() { if (!LauncherHooks.gameUp()) { say("no picture: Play came first"); ran(FigureSays.Code.PLAY, "Play came first") } }
+    /** Play took the turn away. Never said of a run that only met a game already up; one that had [begun] met none */
+    fun cut(begun: Boolean = false) { if (begun || !LauncherHooks.gameUp()) { say("no picture: Play came first"); ran(FigureSays.Code.PLAY, "Play came first") } }
     private const val REST_MS = 10 * 60_000L
     /** nothing was opened for it, so it may be asked again soon */
     const val SOON_MS = 2 * 60_000L

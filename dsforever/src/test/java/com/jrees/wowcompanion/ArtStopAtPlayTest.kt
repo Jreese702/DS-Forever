@@ -140,7 +140,7 @@ class ArtStopAtPlayTest {
         // most players press Play seconds after the app opens and leave through Exit game, which closes the app: a picture never had its time
         val picture = play.indexOf("com.jrees.wowcompanion.ArtHarvest.pictureBeforePlay(context)")
         assertTrue("a character picture on its way ends before the hold", picture in await until hold)
-        assertTrue("Play's stop of a picture is told", harvest.contains("catch (e: PausedForGame) { FigureStep.cut(); throw e"))
+        assertTrue("Play's stop of a picture is told", Regex("""catch \(e: PausedForGame\) \{ FigureStep\.cut\(begun = true\); throw e""").findAll(harvest).count() == 2)
         assertTrue("waited for before the container", hold < wait && wait < container)
     }
 

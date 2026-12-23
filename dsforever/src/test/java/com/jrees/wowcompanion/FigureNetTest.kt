@@ -265,6 +265,13 @@ class FigureNetTest {
         assertTrue(net().go(a, src2, outfit = "p", need = need.take(1)) is FigureNet.No); assertTrue(kept.isEmpty())
     }
 
+    /** Play during the lookup of the archives: the run's own stop, not one more failure of the outfit */
+    @Test fun aStopDuringTheLookupIsNoFailure() {
+        val a = Archive(1); val s = a.good(); var stop = false
+        val src = object : FigureNet.Source by a.source(s.url) { override fun where(encoded: String): CdnArchives.Hit? { stop = true; return null } }
+        try { net().bring("o", a.need, src, 0L, { stop }, { if (stop) throw InterruptedException("Play") }); throw AssertionError("not told") } catch (_: InterruptedException) { }
+    }
+
     /** the list of the archives: a folder copied from a PC has none. Its name is its hash; the big indexes are never asked for */
     @Test fun theListOfTheArchives() {
         val b = "archives = ${"ab".repeat(16)}\n".toByteArray(); val name = hex(md5(b)); val rel = "config/${name.take(2)}/${name.substring(2, 4)}/$name"

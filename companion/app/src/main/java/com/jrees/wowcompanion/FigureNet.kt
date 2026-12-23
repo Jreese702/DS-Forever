@@ -98,7 +98,7 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
             val k = src.keys(n) ?: return No("file $n is not known to the servers' index")
             if (k.encoded in bad()) return No("file $n is locked")
             if (n in tables && src.hasPacked(k.encoded)) return No("table $n is here and does not read")
-            val h = src.where(k.encoded) ?: return No("file $n is in none of the archives known here")
+            val h = src.where(k.encoded) ?: run { checkpoint(); return No("file $n is in none of the archives known here") }      // Play during the lookup is no failure
             items[k.content] = Item(n, k, h, n in tables)
         }
         val bytes = items.values.sumOf { it.hit.size.toLong() }

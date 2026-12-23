@@ -44,11 +44,16 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
     var pick: FigurePick? = null; private set
     private val off = store.onChange { ui.post { load() } }
     private var art = Settings.characterArt
-    /** the game build, read once: a game that runs cannot be updated, and its folder is not touched again */
-    @Volatile private var build = ""
+    /** the game build, read once in each run of the game: its folder is not touched again then. This pane outlives the game and its updates */
+    private var buildRead = ""; private var buildRun = -1L
+    private fun build(): String {
+        val run = if (LauncherHooks.gameUp()) LauncherHooks.gameStartSec else -1L
+        if (buildRead.isEmpty() || run == -1L || run != buildRun) { buildRead = runCatching { GameFiles.activeBuild(GameFiles.gameRoot(context))?.second }.getOrNull() ?: ""; buildRun = run }
+        return buildRead
+    }
     private val offSet = Settings.onChange { ui.post { val a = Settings.characterArt; if (a != art) { art = a; load() } } }      // it changes what is said
     private var why: FigureSays.Why? = null
-    init { tellWhy(FigureSays.Why(FigureSays.Code.GAME)) }
+    init { tellWhy(FigureSays.Why(FigureSays.Code.GAME)); load() }
 
     fun end() { ended = true; off(); offSet(); FigureSays.line = null; FigureSays.setting = null; ui.removeCallbacks(tick); io.shutdown(); picture = null; view = null; pick = null }
 
@@ -70,18 +75,18 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
         if (ended) return
         val w = who
         val o = wish.step(w, outfit, fight, SystemClock.uptimeMillis())
-        if (o != null && w != null) { if (told != w to o) { told = w to o; val now = store.wish(w) != o; io.execute { runCatching { store.wish(w, o); if (now) FigureStep.say("outfit noted, ${o.worn.size} pieces, ${o.worn.values.count { it.second != null }} looks told") } } } }
+        if (o != null && w != null) { if (told != w to o) { told = w to o; io.execute { runCatching { val new = store.wish(w) != o; store.wish(w, o); if (new) FigureStep.say("outfit noted, ${o.worn.size} pieces, ${o.worn.values.count { it.second != null }} looks told") } } } }
         else wish.waitMs(SystemClock.uptimeMillis(), fight)?.let { ui.postDelayed(tick, it + 20L) }
     }
     private var told: Pair<String, FigureOutfit>? = null
 
     private fun load() {
-        val w = who ?: return
         if (ended) return
+        val w = who ?: return loadLast()
         val had = view?.key.takeIf { shownWho == w && picture != null }
         val pictures = asked
         io.execute {
-            if (build.isEmpty()) build = runCatching { GameFiles.activeBuild(GameFiles.gameRoot(context))?.second }.getOrNull() ?: ""
+            val build = build()
             val say = runCatching { store.why(w, build, Settings.characterArt, Settings.characterArtSince) }.getOrNull()
             if (!pictures) { ui.post { if (!ended && w == who && say != null) tellWhy(say) }; return@execute }
             val v = runCatching { store.view(w, build) }.getOrNull()
@@ -95,6 +100,12 @@ class FigurePane(private val context: Context, private val store: FigureStore, p
                 shownWho = w; view = v; redraw()
             }
         }
+    }
+
+    /** the game has told nobody yet (the start screen): the setting still says how the last outfit stands */
+    private fun loadLast() = io.execute {
+        val say = runCatching { store.whyLast(build(), Settings.characterArt, Settings.characterArtSince) }.getOrNull() ?: return@execute
+        ui.post { if (!ended && who == null) FigureSays.setting = FigureSays.settingWords(say, FigureSays.words(say.copy(piece = null))) }
     }
 
     private var whyPiece: String? = null

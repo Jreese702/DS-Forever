@@ -841,7 +841,7 @@ object ArtHarvest {
         try {
             FigureStep.run(ctx, g, { checkpoint(); if (filesBusy()) throw FigureLater() }, { letGoAsked() || filesBusy() })
             checkpoint()                                           // a stop asked during the last picture is not lost
-        } catch (e: PausedForGame) { FigureStep.cut(); throw e
+        } catch (e: PausedForGame) { FigureStep.cut(begun = true); throw e
         } catch (e: FigureLater) { Log.i(TAG, "harvest: the character picture waits: the game's files are being written")
         } catch (e: InterruptedException) { throw e } catch (e: Throwable) { Log.w(TAG, "figures", e)
         } finally { figureOn = false }
@@ -874,7 +874,8 @@ object ArtHarvest {
             if (why != null) { FigureStep.openFailed(why, FigureStep.SOON_MS); return }
             val game = GameFiles.openLocal(ctx) ?: run { FigureStep.openFailed(GameFiles.lastWhy ?: "the game files could not be opened"); return }
             openedFiles = true
-            game.use { checkStop(); figures(ctx, it) }
+            // Play mostly comes during the open, its longest single step
+            game.use { try { checkStop() } catch (e: PausedForGame) { FigureStep.cut(begun = true); throw e }; figures(ctx, it) }
         } catch (e: PausedForGame) {
             if (openedFiles) { openedFiles = false; MemWatch.relieve("art let go: ${FigureStep.ID}", collectNow = true) }
             else FigureStep.cut()
@@ -885,10 +886,11 @@ object ArtHarvest {
      *  [FigureStep.GRACE_MS]). null = nothing to wait for, as always with the setting off. Asked before Play holds the art */
     fun pictureBeforePlay(ctx: Context): (() -> Boolean)? {
         if (!Settings.characterPicture || worker?.isAlive != true) return null
+        val store = FigureStore.of(ctx); val from = store.now()
         val key = FigureStep.graceKey(ctx) ?: return null
-        val store = FigureStore.of(ctx); val end = System.nanoTime() + FigureStep.GRACE_MS * 1_000_000L
+        val end = System.nanoTime() + FigureStep.GRACE_MS * 1_000_000L
         FigureStep.say("Play waits for the picture")
-        return { graceOn(System.nanoTime() < end, worker?.isAlive == true, FigureStep.resting, store.settled(key)) }
+        return { graceOn(System.nanoTime() < end, worker?.isAlive == true, FigureStep.resting, store.settled(key, from)) }
     }
     /** pure (the tests) */
     internal fun graceOn(time: Boolean, alive: Boolean, resting: Boolean, settled: Boolean): Boolean = time && alive && !resting && !settled

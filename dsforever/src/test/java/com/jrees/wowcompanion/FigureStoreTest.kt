@@ -419,6 +419,8 @@ class FigureStoreTest {
         s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "2 files", need, again = true, lost = true); assertEquals(FigureSays.Code.SERVERS, why(true, on).code)
         s.failed(FigureStore.Job("x", FigureStore.key("1", a, emptyList()), a, emptyList()), "item 9 has no look in the game's tables", emptyList(), again = false)
         assertEquals(FigureSays.Why(FigureSays.Code.CANNOT, piece = "item 9 has no look in the game's tables"), why())
+        // nobody is known yet, at the start screen: the outfit noted last speaks
+        assertEquals(FigureSays.Code.CANNOT, s.whyLast("1", false, 1).code); assertEquals(FigureSays.Code.GAME, FigureStore(File(dir, "none")).whyLast("1", false, 1).code)
         s.wish("A", b); s.made(s.due("1").single(), ::picture); assertEquals(FigureSays.Code.FINE, why().code)
     }
 
@@ -428,7 +430,11 @@ class FigureStoreTest {
         assertTrue(ArtHarvest.graceOn(time = true, alive = true, resting = false, settled = false))
         assertFalse("20 seconds", ArtHarvest.graceOn(false, true, false, false)); assertFalse("the run ended", ArtHarvest.graceOn(true, false, false, false))
         assertFalse("it gave up", ArtHarvest.graceOn(true, true, true, false)); assertFalse("made", ArtHarvest.graceOn(true, true, false, true))
-        val s = store(); s.wish("A", a); val j = s.due("1").single(); assertFalse(s.settled(j.key)); s.made(j, ::picture); assertTrue(s.settled(j.key))
+        val s = store(); s.wish("A", a); val j = s.due("1").single(); assertFalse(s.settled(j.key, now))
+        // it failed before and is tried again (Get missing art came on): that old failure must not end the wait at once
+        s.failed(j, "2 files", listOf(FigureNeed(7, FigureKind.TEXTURE)), again = true); now += 5; assertFalse(s.settled(j.key, now))
+        now++; s.failed(j, "2 files", listOf(FigureNeed(7, FigureKind.TEXTURE)), again = true); assertTrue(s.settled(j.key, now - 1))
+        s.made(j, ::picture); assertTrue(s.settled(j.key, now + 9))
     }
 
     @Test fun theReportTellsWhenAndWhyButNotWho() {
