@@ -179,6 +179,11 @@ class FigureNetTest {
         now += 10_000; assertNotNull("used again", n.kept(a.keys[0].content))
         now += 10_000; n.go(a, a.source(s.url), "o3", listOf(a.need[3]))
         assertEquals(listOf(true, false, true, true), (0..3).map { File(dir, a.keys[it].content).exists() })
+        // the limit holds after a stop too
+        class Paused : InterruptedException()
+        now += 10_000; val b = Archive(4, 6000, "NN"); val t = b.good(); var asked = 0
+        try { n.go(b, b.source(t.url), "o4", check = { if (++asked > 7) throw Paused() }); throw AssertionError("went on") } catch (_: Paused) { }
+        assertEquals(3, t.asked.size); assertTrue(dir.listFiles()!!.filter { it.name != "state.json" }.sumOf { it.length() } <= 10_000)
     }
 
     @Test fun theGameStarts() {
@@ -219,6 +224,8 @@ class FigureNetTest {
         assertTrue(FigureNet.servers(null).isEmpty()); assertTrue(FigureNet.servers(mapOf("CDN Hosts" to " ", "CDN Servers" to "")).isEmpty())
         assertEquals(listOf("https://a.example"), FigureNet.servers(mapOf("CDN Hosts" to "b.example", "CDN Servers" to "http://c.example/?x=1 https://a.example/?maxhosts=4")))
         assertEquals(listOf("https://b.example"), FigureNet.servers(mapOf("CDN Hosts" to "b.example")))
+        // plain HTTP servers alone: none, never the app's built-in ones
+        assertTrue(FigureNet.servers(mapOf("CDN Hosts" to "", "CDN Servers" to "http://c.example/?x=1")).isEmpty())
     }
 
     @Test fun theStepAsksOnlyWhileTheSwitchIsOn() {
@@ -227,6 +234,7 @@ class FigureNetTest {
         assertEquals("one place brings files", 1, Regex("""\.bring\(""").findAll(step).count())
         assertTrue(step.contains("if (Settings.characterArt && !r.later && r.missing.isNotEmpty() && round < ROUNDS) {"))
         assertTrue(step.contains("if (Settings.characterArt) store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx)) else store.due(build)"))
+        assertTrue("the first switch off stops it too", File(src, "FigureNet.kt").readText().contains("wanted = { Settings.characterPicture && Settings.characterArt }"))
         assertEquals("nobody else does", listOf("FigureNet.kt", "FigureStep.kt"), src.listFiles()!!.filter { Regex("""FigureNet\.(of|source)\(|fun bring\(""").containsMatchIn(it.readText()) }.map { it.name }.sorted())
         // the local reads stay local
         val g = File(src, "GameFiles.kt").readText()

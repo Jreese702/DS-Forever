@@ -72,7 +72,8 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
      * [letGo] is the same question for the wait on a server.
      */
     fun bring(outfit: String, need: List<FigureNeed>, src: Source, since: Long, letGo: () -> Boolean, checkpoint: () -> Unit): Answer = try {
-        if (!wanted()) No("switched off") else if (!wifi()) Waits else bringAll(outfit, need, src, since, letGo, checkpoint)
+        if (!wanted()) No("switched off") else if (!wifi()) Waits
+        else try { bringAll(outfit, need, src, since, letGo, checkpoint) } finally { trim() }      // also after a stop: what came until then counts
     } catch (e: IOException) { No("looking it up or saving failed (${e.message})") }
 
     private fun bringAll(outfit: String, need: List<FigureNeed>, src: Source, since: Long, letGo: () -> Boolean, checkpoint: () -> Unit): Answer {
@@ -128,7 +129,6 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
             o.put("fails", o.optInt("fails") + 1).put("at", clock()); note(outfit, o)
             if (o.optInt("fails") >= FAILS) break
         }
-        trim()
         return if (lost == null) Brought(got, bytes) else No("$got of ${items.size} files came; $lost")
     }
 
@@ -276,7 +276,9 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
         /** the servers a .build.info row names, over HTTPS; none named = none (never the app's built-in ones) */
         internal fun servers(row: Map<String, String>?): List<String> {
             val s = row?.get("CDN Servers"); val h = row?.get("CDN Hosts")
-            return if (s.isNullOrBlank() && h.isNullOrBlank()) emptyList() else CdnHttps.usable(CdnHttps.servers(s, h))
+            // without a host and an https server [CdnHttps] would take its own
+            if (h.isNullOrBlank() && s.orEmpty().split(' ').none { it.startsWith("https://", ignoreCase = true) && it.length > 8 }) return emptyList()
+            return CdnHttps.usable(CdnHttps.servers(s, h))
         }
 
         /** [g]'s own answers; the archives' indexes are the ones the game or the other art has here already */
@@ -300,6 +302,6 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
 
         @Volatile private var one: FigureNet? = null
         fun of(ctx: Context): FigureNet = one ?: synchronized(this) { one ?: ctx.applicationContext.let { app ->
-            FigureNet(File(app.noBackupFilesDir, "figure-art"), wifi = { wifi(app) }, wanted = { Settings.characterArt }) }.also { one = it } }
+            FigureNet(File(app.noBackupFilesDir, "figure-art"), wifi = { wifi(app) }, wanted = { Settings.characterPicture && Settings.characterArt }) }.also { one = it } }
     }
 }
