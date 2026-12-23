@@ -22,8 +22,11 @@ object FigureRules {
     /**
      * [text]: the description, its "#n" = [files] n. [leftOut]: slots that are worn but not in the picture (a helm with no model for this
      * race): never show such a picture as the player. [notes]: harmless differences, for the log. [choices]: the face that is drawn.
+     * [plain]: what the picture is made without because it is not on this device, not in [files] either: a second texture (shine) a model
+     * names itself (TEXTURE), or the face's own shape (BONE: all of the undead men's and two of the night elf women's are in no build).
      */
-    class Figure(val text: String, val files: List<FigureNeed>, val choices: List<Int>, val leftOut: List<Int>, val notes: List<String>) : Answer
+    class Figure(val text: String, val files: List<FigureNeed>, val choices: List<Int>, val leftOut: List<Int>, val notes: List<String>,
+                 val plain: List<FigureNeed>) : Answer
     /** cannot be drawn (yet). [missing]: files that must be on the device before the rules can answer; empty = no download helps */
     class Refused(val why: String, val missing: List<FigureNeed> = emptyList()) : Answer
 
@@ -33,7 +36,11 @@ object FigureRules {
     /** UnitSex: 2 = man, 3 = woman; anything else is not known */
     fun sexOf(unitSex: Int): Int? = when (unitSex) { 2 -> 0; 3 -> 1; else -> null }
 
-    /** [has] = is this file on the device: only asked for a helm's files, because a helm that cannot be drawn must not hide the hair */
+    /**
+     * [has] = is this file on the device. Asked for a helm's files (one that cannot be drawn must not hide the hair) and for what the
+     * trial and the drawing library do without ([Figure.plain]). Every file the answer lists is needed.
+     * For a wish list (what a download would bring) ask with has = { true }: a helm that is only missing here is then in the files too.
+     */
     fun dress(look: Look, src: FigureSource, has: (Int) -> Boolean = { true }): Answer =
         try { Dresser(look, src, has).run() } catch (e: FigureRefused) { Refused(e.message.orEmpty()) }
 
@@ -164,16 +171,17 @@ object FigureRules {
             if (missing.isNotEmpty()) return Refused("${missing.size} model files are not on this device", missing.toList())
 
             val out = StringBuilder("figure 1\nbody ${ref(file, FigureKind.MODEL)} ${ref(model!!.skin, FigureKind.SKIN)}")
-            if (self.shape != 0) out.append(' ').append(ref(self.shape, FigureKind.BONE))
+            val plain = ArrayList<FigureNeed>()
+            if (self.shape != 0) if (!has(self.shape)) plain += FigureNeed(self.shape, FigureKind.BONE) else out.append(' ').append(ref(self.shape, FigureKind.BONE))
             out.append('\n')
             for ((f, g) in second) out.append("second ${ref(f, FigureKind.MODEL)} ${ref(src.model(f).skin, FigureKind.SKIN)} ${g.distinct().sorted().joinToString(",")}\n")
             out.append("geosets ${shown.sorted().joinToString(",")}\ncanvas ${size.first} ${size.second}\n")
             layers.forEach { out.append(it).append('\n') }
             for ((t, f) in types.toSortedMap()) out.append("tex $t ${ref(f, FigureKind.TEXTURE)}\n")
             parts.forEach { out.append(it).append('\n') }
-            for (f in own.sorted()) out.append("file $f ${ref(f, FigureKind.TEXTURE)}\n")
+            for (f in own.sorted()) if (!has(f)) plain += FigureNeed(f, FigureKind.TEXTURE) else out.append("file $f ${ref(f, FigureKind.TEXTURE)}\n")
             out.append("turn ${look.turn}\n")
-            return Figure(out.toString(), files.keys.toList(), choices, leftOut, notes)
+            return Figure(out.toString(), files.keys.toList(), choices, leftOut, notes, plain)
         }
 
         /** the model's facts, or null when it must come to the device first (all of those are named at once) */

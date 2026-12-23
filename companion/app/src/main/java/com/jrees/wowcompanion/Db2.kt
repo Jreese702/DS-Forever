@@ -154,6 +154,11 @@ class Db2(private val d: ByteArray, private val name: String = "db2") {
             else check(w ushr 16 == 0 && st.sizeBits <= 32) { "$name: field ${w and 0xFFFF} is not a plain number" }
         }
         val open = sections.filter { it.tact == 0L && it.recordCount > 0 }
+        // a cut or damaged table must not answer with zeros, nor ask for memory its size cannot fill
+        for (s in open) check(minOf(s.fileOffset, s.recordCount, s.stringTableSize, s.idListSize, s.copyTableCount, s.relationshipDataSize) >= 0 &&
+            s.fileOffset + s.recordCount.toLong() * recordSize + s.stringTableSize + s.idListSize + s.copyTableCount * 8L + s.relationshipDataSize <= d.size) {
+            "$name: cut short"
+        }
         val max = open.sumOf { it.recordCount + it.copyTableCount }
         val ids = IntArray(max)
         val cols = Array(wanted.size) { IntArray(max) }

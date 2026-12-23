@@ -156,6 +156,22 @@ class FigureRulesTest {
         assertEquals("a race with none of its own borrows", listOf(11), points(figure(w, mapOf(FigureRules.HEAD to 110), race = 95)))
     }
 
+    @Test fun aShineThatIsNotHereIsLeftOutNotAskedFor() {
+        val w = World()
+        w.item(131, m = 130, t = 905, kind = 13, sheathe = 3, cls = 2); w.gear(130, 1300); w.paint(905)
+        val f = figure(w, mapOf(FigureRules.MAIN to 131), has = { it != 7000 })
+        assertTrue("the weapon is drawn", "part 1300 1301 32 1" in lines(f) && lines(f).none { it.startsWith("file ") })
+        assertTrue("no needed file for it", f.files.none { it.file == 7000 })
+        assertEquals(listOf(FigureNeed(7000, FigureKind.TEXTURE)), f.plain)
+        assertTrue(figure(w, mapOf(FigureRules.MAIN to 131)).let { "file 7000 7000" in lines(it) && it.plain.isEmpty() })
+    }
+
+    @Test fun aFaceShapeNoBuildHasDoesNotStopThePicture() {
+        val f = figure(World(), emptyMap(), has = { it != 600 })
+        assertEquals("body 500 501", lines(f)[1])
+        assertTrue(f.files.none { it.kind == FigureKind.BONE }); assertEquals(listOf(FigureNeed(600, FigureKind.BONE)), f.plain)
+    }
+
     @Test fun weaponsHangWhereTheirSheatheTypeSays() {
         val w = World()
         w.gear(130, 1300); w.paint(905)
@@ -235,6 +251,7 @@ class FigureRulesTest {
         val r = FigureRows(c)
         assertEquals(2, r.row(7)); assertEquals(-1, r.row(9)); assertEquals(listOf(0, 2), r.where(0, -3).toList()); assertEquals(listOf(1), r.where(2, 60).toList())
         assertEquals("a locked section with a copy is skipped, not an error", listOf(5, 6, 7), Db2(db2(1, locked = true)).columns(intArrayOf(0)).ids.toList())
+        assertTrue("cut short is refused, never zeros", db2(1).let { t -> runCatching { Db2(t.copyOf(t.size - 1)).columns(intArrayOf(0)) } }.isFailure)
         assertTrue("no such element", runCatching { Db2(db2(1)).columns(intArrayOf(Db2.item(1, 2))) }.isFailure)
     }
 
