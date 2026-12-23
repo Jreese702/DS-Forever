@@ -240,7 +240,7 @@ class FigureNetTest {
             step.contains("one(ctx, store, g, j, checkpoint, letGoAsked)?.let { openFailed(it); return }"))
         assertTrue(step.contains("= store.due(build, Settings.characterArtSince, FigureNet.wifi(ctx))"))
         assertTrue("the switch off stops it", File(src, "FigureNet.kt").readText().contains("wanted = { Settings.characterPicture }"))
-        assertEquals("nobody else does", listOf("FigureNet.kt", "FigureStep.kt"), src.listFiles()!!.filter { Regex("""FigureNet\.(of|source)\(|fun bring\(""").containsMatchIn(it.readText()) }.map { it.name }.sorted())
+        assertEquals("nobody else does", listOf("FigureNet.kt", "FigureStep.kt", "LiveFigure.kt"), src.listFiles()!!.filter { Regex("""FigureNet\.(of|source)\(|fun bring\(""").containsMatchIn(it.readText()) }.map { it.name }.sorted())
         // the local reads stay local
         val g = File(src, "GameFiles.kt").readText()
         val keys = g.substring(g.indexOf("fun missingKeys("), g.indexOf("private fun readAsset("))

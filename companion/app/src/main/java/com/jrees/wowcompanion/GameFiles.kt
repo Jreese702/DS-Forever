@@ -68,6 +68,9 @@ class GameFiles private constructor(private val handle: Long, val root: File, va
         content.joinToString("") { "%02x".format(it.toInt() and 0xff) } to encoded
     }
 
+    /** both keys of many files at once ([CascNative.keys]); null = closed, or a reader library from before this */
+    fun keys(fids: IntArray): ByteArray? = synchronized(accessLock) { if (closed) null else try { CascNative.keys(handle, fids) } catch (_: UnsatisfiedLinkError) { null } }
+
     private fun readAsset(label: String, load: () -> ByteArray?): ByteArray? = synchronized(accessLock) {
         lastReadWhy = null
         if (closed) { lastReadWhy = "$label: the game files are closed (the art run let go)"; return@synchronized null }

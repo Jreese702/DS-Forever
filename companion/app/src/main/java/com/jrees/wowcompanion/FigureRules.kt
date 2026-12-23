@@ -105,6 +105,15 @@ object FigureRules {
         return t.at(m, 1)
     }
 
+    /** the body's model file */
+    fun bodyFile(race: Int, sex: Int, src: FigureSource): Int {
+        fun Int.known(what: String) = if (this >= 0) this else throw FigureRefused("$what is not in the game's tables")
+        val body = bodyOf(race, sex, src)
+        val bodies = src.table(FigureTable.BODY); val creatures = src.table(FigureTable.CREATURE); val models = src.table(FigureTable.CREATURE_MODEL)
+        val b = bodies.row(body).known("ChrModel $body")
+        return models.at(models.row(creatures.at(creatures.row(bodies.at(b, 0)).known("the body's display"), 0)).known("the body's model"), 0)
+    }
+
     /** slot -> the geoset groups its ItemDisplayInfo values speak for, in the table's order */
     private val SLOT_GROUPS = mapOf(HEAD to intArrayOf(27, 21), SHOULDER to intArrayOf(26), SHIRT to intArrayOf(8, 10),
         CHEST to intArrayOf(8, 10, 13, 22, 28), WAIST to intArrayOf(18), LEGS to intArrayOf(11, 9, 13), FEET to intArrayOf(5, 20),
@@ -155,8 +164,7 @@ object FigureRules {
 
             val bodies = src.table(FigureTable.BODY)
             val b = bodies.row(body).known("ChrModel $body")
-            val creatures = src.table(FigureTable.CREATURE); val creatureModels = src.table(FigureTable.CREATURE_MODEL)
-            val file = creatureModels.at(creatureModels.row(creatures.at(creatures.row(bodies.at(b, 0)).known("the body's display"), 0)).known("the body's model"), 0)
+            val file = bodyFile(race, sex, src)
             val layout = bodies.at(b, 1)
             val layouts = src.table(FigureTable.LAYOUT)
             val size = layouts.row(layout).known("texture layout $layout").let { layouts.at(it, 0) to layouts.at(it, 1) }

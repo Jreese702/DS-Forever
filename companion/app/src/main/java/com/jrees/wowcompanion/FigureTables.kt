@@ -121,6 +121,9 @@ class FigureModel(val skin: Int, private val pieces: List<Piece>, val geosets: S
         /** the .skin file (the full detail one) an .m2 names, or 0 */
         fun skinOf(m2: ByteArray): Int = chunk(m2, "SFID")?.let { (at, n) -> if (n >= 4) i32(m2, at) else 0 } ?: 0
 
+        /** the textures an .m2 names itself, without the zeros */
+        fun texturesOf(m2: ByteArray): List<Int> = chunk(m2, "TXID")?.let { (at, n) -> List(n / 4) { i32(m2, at + 4 * it) }.filter { it > 0 } }.orEmpty()
+
         /** null = not a model this reader knows */
         fun of(m2: ByteArray, skin: ByteArray): FigureModel? = try { parse(m2, skin) } catch (_: IndexOutOfBoundsException) { null }
 

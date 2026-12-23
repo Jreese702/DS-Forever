@@ -19,7 +19,8 @@ import java.util.zip.Inflater
  * THE GEAR ART THAT IS ONLY ON BLIZZARD'S SERVERS, for the character picture (while Settings.characterPicture is on). One byte range per
  * file out of the game's archives, only from the servers the game's own .build.info names, never followed to another one, only on an
  * unmetered network, inside the art run and under its stops. What arrives must hash to its keys or it is thrown away. Kept decoded in the
- * app's own storage by content key, so a game update does not bring the same picture again. The art run's worker only.
+ * app's own storage by content key, so a game update does not bring the same picture again. The art run's worker, and [LiveFigure]'s
+ * during play (the owner, 2026-12-23: "Yes, fetch in game").
  */
 class FigureNet(private val dir: File, private val clock: () -> Long = { System.currentTimeMillis() }, private val wifi: () -> Boolean,
                 private val wanted: () -> Boolean, private val keep: Long = KEEP_BYTES, private val patience: Int = PATIENCE_MS) {
@@ -79,7 +80,8 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
      */
     fun bring(outfit: String, need: List<FigureNeed>, src: Source, since: Long, letGo: () -> Boolean, checkpoint: () -> Unit): Answer = try {
         if (!wanted()) No("switched off") else if (!wifi()) Waits
-        else try { bringAll(outfit, need, src, since, letGo, checkpoint) } finally { trim() }      // also after a stop: what came until then counts
+        // one at a time: the start screen's run and the picture during play ([LiveFigure]) share the limits
+        else synchronized(this) { try { bringAll(outfit, need, src, since, letGo, checkpoint) } finally { trim() } }      // also after a stop: what came until then counts
     } catch (e: IOException) { No("looking it up or saving failed (${e.message})") }
 
     private fun bringAll(outfit: String, need: List<FigureNeed>, src: Source, since: Long, letGo: () -> Boolean, checkpoint: () -> Unit): Answer {
@@ -305,13 +307,16 @@ class FigureNet(private val dir: File, private val clock: () -> Long = { System.
         }
 
         /** [g]'s own answers; the archives' indexes are the ones the game or the other art has here already */
-        fun source(ctx: Context, g: GameFiles, letGo: () -> Boolean = { false }): Source = object : Source {
-            private val row = GameFiles.buildRow(g.root)
+        fun source(ctx: Context, g: GameFiles, letGo: () -> Boolean = { false }): Source =
+            source(ctx, g.root, letGo) { file -> g.missingKeys(file)?.let { Keys(it.first, it.second) } }
+        /** the same without the open game files: [known] says a missing file's keys */
+        fun source(ctx: Context, root: File, letGo: () -> Boolean, known: (Int) -> Keys?): Source = object : Source {
+            private val row = GameFiles.buildRow(root)
             private val cache = File(ctx.cacheDir, "casc")
             override val servers = Companion.servers(row)
             override val path = row?.get("CDN Path").orEmpty()
-            override fun keys(file: Int) = g.missingKeys(file)?.let { Keys(it.first, it.second) }
-            override fun where(encoded: String) = CdnArchives.locate(g.root, cache, row?.get("CDN Key").orEmpty(),
+            override fun keys(file: Int) = known(file)
+            override fun where(encoded: String) = CdnArchives.locate(root, cache, row?.get("CDN Key").orEmpty(),
                 encoded.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), { rel, to -> list(servers, path, rel, to, letGo) })
             private fun packed(encoded: String) = File(cache, "data/${encoded.take(2)}/${encoded.substring(2, 4)}/$encoded")
             override fun keepPacked(encoded: String, b: ByteArray) = whole(packed(encoded), b)

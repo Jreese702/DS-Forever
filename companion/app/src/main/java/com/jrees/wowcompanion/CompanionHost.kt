@@ -5427,7 +5427,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         }
         // the interiors bake (Track C): its word on a fight or a loading / setup screen (2026-11-24: Build now in game builds only while
         // the player is idle - the fight its own word, "Paused: in a fight")
-        if (current) homeView.inFight().let { fight -> IndoorSchedulerStep.noteAlive(fight || setupLoading || startView.visibility == View.VISIBLE, fight = fight) }
+        if (current) homeView.inFight().let { fight -> IndoorSchedulerStep.noteAlive(fight || setupLoading || startView.visibility == View.VISIBLE, fight = fight); LiveFigure.fight = fight }
         // a reload from the Settings keeps it up until the new hello (the game writes on for a moment before it reloads)
         // (an art failure kept it up before Play only: with the game live it never holds the bottom screen; p-build-tables-blocks-keyboard)
         if (current) streamLiftCover = false          // in the world: the waiting screen does not come back after Stream settings

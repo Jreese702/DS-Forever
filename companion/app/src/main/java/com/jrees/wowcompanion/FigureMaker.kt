@@ -11,6 +11,7 @@ import java.nio.ByteOrder
 class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFile: (Int) -> ByteArray?, private val native: Native,
                   private val freeMb: () -> Long?, private val checkpoint: () -> Unit,
                   private val decode: (ByteArray) -> Blp.Image? = Blp::decode,
+                  private val goOnMb: Long = GO_ON_MB,
                   private val source: ((Int) -> ByteArray?, (Int) -> ByteArray?) -> FigureSource = ::FigureTables) {
     interface Native {
         fun slim(m2: ByteArray): ByteArray?
@@ -44,7 +45,7 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
         packed[id] = b
         return b
     }
-    private fun pause() { checkpoint(); freeMb()?.let { if (it < GO_ON_MB) throw Low("low memory ($it MB)") } }
+    private fun pause() { checkpoint(); freeMb()?.let { if (it < goOnMb) throw Low("low memory ($it MB)") } }
 
     /** a game update brings its changed tables with the game only: all that lack are named at once, so one download run is enough */
     private fun tablesNotHere(): List<FigureNeed> = FigureTable.entries.filter { pause(); readTable(it.file) == null }.map { FigureNeed(it.file, FigureKind.TABLE) }

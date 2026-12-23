@@ -119,6 +119,27 @@ class FigurePaneTest {
         assertTrue(draw())
     }
 
+    /** a build that draws during play: the line under the older picture says that the new one comes, and only then */
+    @Test fun theOldPicturesLine() {
+        pane.note(me, who(), gear(1), false); later(4_000); draw(); later(20); make(); later(400)
+        pane.note(me, who(), gear(2), false); later(2_000); assertTrue(draw()); assertTrue(store.view(me, "").old)
+        assertEquals("Updates at the next start", FigurePane.UPDATES); assertEquals(BottomTiles.FIGURE_SAYS, FigureSays.setting ?: BottomTiles.FIGURE_SAYS)
+        assertTrue("nothing runs", Thread.getAllStackTraces().keys.none { it.name == "figure-live" })
+        val was = LiveFigure.native
+        try {
+            LiveFigure.native = { _, _ -> object : FigureMaker.Native {
+                override fun slim(m2: ByteArray) = null; override fun needs(desc: String, blobs: Array<ByteArray>) = null
+                override fun draw(desc: String, blobs: Array<ByteArray>, w: Int, h: Int) = null; override fun lastError() = "" } }
+            assertTrue(LiveFigure.able(RuntimeEnvironment.getApplication()))
+            pane.note(me, who(), gear(3), false); later(2_000); assertEquals("no game: the next start is true", "Updates at the next start", FigurePane.UPDATES)
+            GameLife.started()
+            pane.note(me, who(), gear(4), false); later(2_000); assertEquals("New picture on its way", FigurePane.UPDATES); assertTrue(draw("figure_coming"))
+            // its room goes: nothing is left running
+            pane.end(); for (i in 0 until 50) if (Thread.getAllStackTraces().keys.any { it.name == "figure-live" }) Thread.sleep(20)
+            assertTrue(Thread.getAllStackTraces().keys.none { it.name == "figure-live" }); assertEquals("Updates at the next start", FigurePane.UPDATES)
+        } finally { LiveFigure.native = was; GameLife.ended(0) }
+    }
+
     @Test fun chooseYourLook() {
         pane.note(me, who(), gear(1), false); later(4_000); make(); draw(); later(400)
         var opened = 0

@@ -323,6 +323,7 @@
 -- the LOOK the game shows for it (`look`, the item appearance's number), read when worn gear changes and never in a fight (WORN.look).
 -- bags-look2: the shoulders can show two looks. The game's answer has the RIGHT one in appearanceID and the LEFT one in
 -- secondaryAppearanceID (its own TransmogUtil.GetCameraVariation); a left look that differs goes out as `look2`, on slot 3 only.
+-- bags-look3: "the game has no other look" (it answers 0) goes out as `look` = 0: an answer too, so the app does not wait for one.
 
 local ADDON = ...
 local WC = _G.WowCompanion
@@ -5488,11 +5489,13 @@ function WORN.lookOf(slot, id, all, held)
     if not WORN.LOOK.OF[slot] then return nil end
     local w = WORN.looks[slot]
     local same = w ~= nil and w.id == id
-    if held then if same then return w.a, w.b end return nil end
-    if same and not all and (w.a or w.n >= WORN.LOOK.TRIES or GetTime() - w.at < WORN.LOOK.GAP) then return w.a, w.b end
+    local function told(x) return x.a or (x.how == "zero" and 0 or nil), x.b end
+    if held then if same then return told(w) end return nil end
+    if same and not all and (w.a or w.n >= WORN.LOOK.TRIES or GetTime() - w.at < WORN.LOOK.GAP) then return told(w) end
     local a, how, b = WORN.readLook(slot)
-    WORN.looks[slot] = { id = id, a = a, b = b, how = how, at = GetTime(), n = (same and not all) and w.n + 1 or 1 }
-    return a, b
+    w = { id = id, a = a, b = b, how = how, at = GetTime(), n = (same and not all) and w.n + 1 or 1 }
+    WORN.looks[slot] = w
+    return told(w)
 end
 -- how many worn pieces answered, and how the others did not (Character.lua's once-a-login log line; numbers only)
 function WC._bagsLookSay()

@@ -340,7 +340,8 @@ object StartupDiag {
         if (!Settings.characterPicture) return listOf("Off")
         val build = GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second.orEmpty()
         return listOf("On; Wi-Fi ${if (FigureNet.wifi(ctx)) "yes" else "no"}; " +
-            "drawing library ${if (FigureNative.available) "here" else "MISSING"}", "The room says: ${FigureSays.line ?: "nothing"}") +
+            "drawing library ${if (FigureNative.available) "here" else "MISSING"}", "The room says: ${FigureSays.line ?: "nothing"}",
+            "During play: ${LiveFigure.report(ctx)}", "Kit for it: ${FigureKit.say(FigureStep.kitRoot(ctx), build)}") +
             FigureStore.of(ctx).report(build, Settings.characterArtSince) { ago(it, now) }
     }
 

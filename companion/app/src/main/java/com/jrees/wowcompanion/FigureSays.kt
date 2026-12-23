@@ -35,6 +35,22 @@ object FigureSays {
         Code.AGAIN -> "Did not work, tries again later"
     }
 
+    /** what the player is told of a picture that is to come during play ([LiveFigure]). null = nothing does: the next start is true then */
+    internal fun live(s: LiveRun.State?): String? = when (s) {
+        null, LiveRun.State.KIT, LiveRun.State.WARNED -> null
+        LiveRun.State.SOON, LiveRun.State.LOADED -> "New picture on its way"
+        LiveRun.State.FIGHT -> "New picture after the fight"
+        LiveRun.State.MEMORY -> "New picture waits for free memory"
+        LiveRun.State.WIFI -> words(Why(Code.WIFI))
+        LiveRun.State.SERVERS -> words(Why(Code.SERVERS))
+        LiveRun.State.UNHAD -> words(Why(Code.UNHAD))
+        LiveRun.State.DISK -> words(Why(Code.DISK))
+        LiveRun.State.FAILED -> words(Why(Code.AGAIN))
+    }
+    const val NEXT_START = "Updates at the next start"
+    /** the line under a picture that shows the outfit before */
+    @Volatile var old: String = NEXT_START
+
     /** the setting's own line. null = its usual words */
     @Volatile var setting: String? = null
     fun settingWords(w: Why, line: String?): String? = when (w.code) {

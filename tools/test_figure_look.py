@@ -1,8 +1,9 @@
-"""THE CHARACTER PICTURE'S FACTS from the add-on (Character.lua c22, Bags.lua bags-look2; the owner, 2026-12-22: "Yes, build it"),
+"""THE CHARACTER PICTURE'S FACTS from the add-on (Character.lua c22, Bags.lua bags-look3; the owner, 2026-12-22: "Yes, build it"),
 off-device: the REAL Safety / TapPad / Bags / Character files in Lua 5.1 with stand-in game functions.
   A  who: raceId, sex, helm, cloak as numbers / flags; each worn row a figure shows carries `look`; neck, rings, trinkets are never asked
   B  hidden values: a secret raises when compared, indexed or written out, and says "number" to type(); left out, nothing raised
-  C  missing calls, calls that error, nil, 0, a table without the number: the field is left out, the rest of the document stays
+  C  missing calls, calls that error, nil, a table without the number: the field is left out, the rest of the document stays; an answered
+     0 ("no other look") goes out as 0
   D  a fight: nothing is read; a changed piece has no look, the others keep theirs; after the fight it is read and sent, once
   E  nothing sent twice: the same gear again sends nothing; the helm switched is sent with the next heartbeat
   F  the log line: once, not in a fight, no name in it
@@ -167,7 +168,8 @@ for name, pre in (("no calls", 'C_Item.GetCurrentItemTransmogInfo = false; UnitS
     C = boot(pre if "RACE = nil" not in pre else pre.replace('RACE = nil; SEX = nil; HELM = nil; CLOAK = nil',
              'function UnitRace() return "Skyborne", "X" end; function UnitSex() end; function ShowingHelm() end; function ShowingCloak() end'))
     e, w = eq(C), who(C)
-    check(looks(e) == {} and len([r for r in e['slots'] if 'id' in r]) == 7, "C. %s: no look, the rows whole" % name, looks(e))
+    check(looks(e) == ({k: 0 for k in OK} if name == "zero" else {}) and len([r for r in e['slots'] if 'id' in r]) == 7,
+          "C. %s: %s, the rows whole" % (name, "said as 0" if name == "zero" else "no look"), looks(e))
     check(w is not None and w.get('name') and not any(k in w for k in ('raceId', 'sex', 'helm', 'cloak')), "C. %s: who without them" % name, w)
     for _ in range(12):
         C.execute('NOW = NOW + 6; WowCompanion.collectEquipped()')
@@ -176,6 +178,14 @@ for name, pre in (("no calls", 'C_Item.GetCurrentItemTransmogInfo = false; UnitS
 C = boot('LOOKMODE = "nil"')
 C.execute('LOOKMODE = "ok"; NOW = NOW + 6')
 check(looks(eq(C)) == OK, "C. an item still loading at login: its look with a later collect")
+
+# "no other look" first, the real one at the next try: the document changes with it; in a fight the last answer stays
+C = boot('LOOKMODE = "zero"')
+check(looks(eq(C)) == {k: 0 for k in OK}, "C. answered with 0: said at once", looks(eq(C)))
+C.execute('COMBAT = true; fire("PLAYER_REGEN_DISABLED"); LOOKMODE = "ok"; NOW = NOW + 6')
+check(looks(eq(C)) == {k: 0 for k in OK}, "C. ...the same in a fight", looks(eq(C)))
+C.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); runTimers(NOW + 6)')
+check(looks(eq(C)) == OK, "C. ...and the look when the game has one", looks(eq(C)))
 
 # --------------------------------------------------------------- D a fight
 D = boot()
@@ -219,7 +229,7 @@ for what, pre in (("the same on both", 'LEFTC = { [3] = 9003 }'), ("none", 'LEFT
     X = boot('WORNC[3] = 300; LOOKC[3] = 9003; ' + pre)
     check(left(eq(X)) == {} and looks(eq(X)).get(3) == 9003 and X.eval('SECUSED') == 0, "H. %s: no second look, the first stays" % what, eq(X))
 X = boot('WORNC[3] = 300; LOOKC[3] = 0; LEFTC = { [3] = 9103 }')
-check(left(eq(X)) == {3: 9103} and 3 not in looks(eq(X)), "H. only the left one has another look", eq(X))
+check(left(eq(X)) == {3: 9103} and looks(eq(X)).get(3) == 0, "H. only the left one has another look", eq(X))
 
 # --------------------------------------------------------------- F the log line, with the heartbeat's ride
 CATCH = 'WowCompanion.snapshot = function() end; WowCompanion.onSnapshot = function(n, fn) if n == "character" then RIDER = fn end end'

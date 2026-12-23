@@ -80,6 +80,8 @@ LIBS = [
     ("lib/arm64-v8a/libdsf-pageout.so", []),
     # test build 1561 (fix/duo-city-memory): the phone's own Vulkan driver's BC answer, its own prebuilt library (tools/bc-probe/dsf_bc_probe.c)
     ("lib/arm64-v8a/libdsf_bc_probe.so", ["Java_app_gamenative_ui_screen_wow_VulkanBcProbe_read"]),
+    # the character picture during play: a reader library from before it has no keys
+    ("lib/arm64-v8a/libcasc.so", ["Java_com_jrees_wowcompanion_CascNative_keys"]),
     ("lib/arm64-v8a/libfigure.so", ["Java_com_jrees_wowcompanion_FigureNative_" + n for n in
                                     ("draw", "drawUntil", "needs", "slim", "skinOf", "lastError")]),
 ]

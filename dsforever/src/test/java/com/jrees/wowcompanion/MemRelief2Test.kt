@@ -222,10 +222,11 @@ class MemRelief2Test {
         val read = g.substring(g.indexOf("private fun readAsset("), g.indexOf("for (attempt in 0..4)"))
         assertTrue("readAsset does not check the close first", read.contains("if (closed)"))
         assertTrue(g.contains("synchronized(accessLock) { if (closed) null else IndoorGeneratorCasc.contentKey(handle, fid) }"))
+        assertTrue(g.contains("synchronized(accessLock) { if (closed) null else try { CascNative.keys(handle, fids) }"))
         val probe = g.substring(g.indexOf("val needs = synchronized(accessLock) {"), g.indexOf("probeNeeds(fids, letGo)"))
         assertTrue("the prefetch's probe reads do not check the close", probe.contains("if (closed)"))
         // no other native call on the handle outside the guarded paths (loadClientKeys runs at the open, before any step)
-        val guarded = listOf("readAsset(", "= local(", "IndoorGeneratorCasc.contentKey", "CascNative.close(handle)", "probeNeeds(", "addEncryptionKey")
+        val guarded = listOf("readAsset(", "= local(", "IndoorGeneratorCasc.contentKey", "CascNative.close(handle)", "probeNeeds(", "addEncryptionKey", "CascNative.keys(handle, fids)")
         val unguarded = g.lines().filter { l -> l.contains("(handle") && guarded.none { l.contains(it) } }
         assertTrue("a native call on the handle without the close check: $unguarded", unguarded.isEmpty())
     }
