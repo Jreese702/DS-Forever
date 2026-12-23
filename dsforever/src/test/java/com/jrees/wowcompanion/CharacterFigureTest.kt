@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The character picture's facts from the add-on (Character.lua c22, Bags.lua bags-look1): read when they come, harmless when they do not. */
+/** The character picture's facts from the add-on (Character.lua c22, Bags.lua bags-look2): read when they come, harmless when they do not. */
 class CharacterFigureTest {
     private fun who(json: String) = JSONObject("""{"type":"character","c":{"who":$json}}""")
 
@@ -45,6 +45,15 @@ class CharacterFigureTest {
         assertEquals(mapOf(1 to 9001, 16 to 77344), wornLooks(e))
         assertEquals(emptyMap<Int, Int>(), wornLooks(null))
         assertEquals(emptyMap<Int, Int>(), wornLooks(JSONObject("{}")))
+    }
+
+    @Test fun theLeftShouldersOwnLook() {
+        fun of(rows: String) = wornLeftShoulder(JSONObject("""{"slots":[$rows]}"""))
+        assertEquals(9103, of("""{"slot":1,"id":1},{"slot":3,"id":100,"look":9003,"look2":9103}"""))
+        assertEquals("the right one shows the item's own", 9103, of("""{"slot":3,"id":100,"look2":9103}"""))
+        for (r in listOf("", """{"slot":3,"id":100,"look":9003}""", """{"slot":3,"look2":5}""", """{"slot":3,"id":1,"look2":"x"}""", """{"slot":3,"id":1,"look2":0}""", """{"slot":5,"id":1,"look2":7}"""))
+            assertNull(r, of(r))
+        assertNull(wornLeftShoulder(null)); assertNull(wornLeftShoulder(JSONObject("{}")))
     }
 
     @Test fun theLoginsLogLine() {

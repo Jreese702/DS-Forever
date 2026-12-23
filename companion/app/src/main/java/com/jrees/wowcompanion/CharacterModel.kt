@@ -99,6 +99,13 @@ fun wornLooks(equipped: JSONObject?): Map<Int, Int> {
     return out
 }
 
+/** the left shoulder's own look (`look2`, Bags.lua bags-look2), null = both shoulders show the same (or an older add-on) */
+fun wornLeftShoulder(equipped: JSONObject?): Int? {
+    val a = equipped?.optJSONArray("slots") ?: return null
+    val o = (0 until a.length()).firstNotNullOfOrNull { i -> a.optJSONObject(i)?.takeIf { it.optInt("slot") == FigureRules.SHOULDER } } ?: return null
+    return (o.opt("look2") as? Number)?.toInt()?.takeIf { o.has("id") && it > 0 }
+}
+
 /** One stats row as the game writes it. [colour] 0 plain, 1 green (buffed), 2 red (debuffed); [hidden] = draw "?". */
 data class StatRow(val key: String, val label: String, val value: String, val colour: Int, val hidden: Boolean, val tips: List<String>,
                    /** the value from before the fight, kept while the game hides it (drawn greyed) */

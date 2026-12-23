@@ -7,12 +7,12 @@ import java.io.File
 import java.security.MessageDigest
 
 /** what a character wears, as the picture needs it: [sex] 0 man, 1 woman; [worn] slot -> item and the look the game shows for it (null = the
- *  item's own look). A hidden helm or cloak is not in [worn]. */
-data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map<Int, Pair<Int, Int?>>) {
-    fun look(choices: List<Int>) = FigureRules.Look(race, sex, cls, worn.mapValues { FigureRules.Worn(it.value.first, it.value.second) }, choices = choices)
+ *  item's own look). A hidden helm or cloak is not in [worn]. [left]: the left shoulder's own look, null = both show the same. */
+data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map<Int, Pair<Int, Int?>>, val left: Int? = null) {
+    fun look(choices: List<Int>) = FigureRules.Look(race, sex, cls, worn.mapValues { (s, w) -> FigureRules.Worn(w.first, w.second, left.takeIf { s == FigureRules.SHOULDER }) }, choices = choices)
 
     internal fun json(): JSONObject = JSONObject().put("race", race).put("sex", sex).put("cls", cls).put("worn", JSONArray().also { a ->
-        worn.toSortedMap().forEach { (s, w) -> a.put(JSONArray().put(s).put(w.first).put(w.second ?: 0)) } })
+        worn.toSortedMap().forEach { (s, w) -> a.put(JSONArray().put(s).put(w.first).put(w.second ?: 0)) } }).also { if (left != null) it.put("left", left) }
 
     companion object {
         /** the slots a figure shows */
@@ -34,13 +34,13 @@ data class FigureOutfit(val race: Int, val sex: Int, val cls: Int, val worn: Map
                 if (s !in SLOTS || item <= 0 || s == FigureRules.HEAD && who.helm == false || s == FigureRules.BACK && who.cloak == false) continue
                 worn[s] = item to looks[s]
             }
-            return FigureOutfit(race, sex, cls, worn)
+            return FigureOutfit(race, sex, cls, worn, wornLeftShoulder(equipped).takeIf { FigureRules.SHOULDER in worn })
         }
 
         internal fun of(o: JSONObject): FigureOutfit {
             val a = o.getJSONArray("worn")
             return FigureOutfit(o.getInt("race"), o.getInt("sex"), o.getInt("cls"), (0 until a.length()).associate { i ->
-                a.getJSONArray(i).let { it.getInt(0) to (it.getInt(1) to it.getInt(2).takeIf { l -> l > 0 }) } })
+                a.getJSONArray(i).let { it.getInt(0) to (it.getInt(1) to it.getInt(2).takeIf { l -> l > 0 }) } }, o.optInt("left").takeIf { it > 0 })
         }
     }
 }
@@ -253,7 +253,7 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
 
     companion object {
         /** bump when the drawing or the dressing changes what comes out, or when it can read what it refused before (a new table layout) */
-        const val RENDERER = 1
+        const val RENDERER = 2
         const val PICTURES = 20
         /** fewer than [PICTURES]: a wished picture is never the one that goes */
         const val WISHES = 12
@@ -267,7 +267,8 @@ class FigureStore(private val dir: File, private val clock: () -> Long = { Syste
 
         fun key(build: String, o: FigureOutfit, choices: List<Int>): String = hash("$RENDERER|$build|${o.race}|${o.sex}|${o.cls}|${choices.sorted()}|" +
             o.worn.toSortedMap().map { (s, w) -> "$s:" + (w.second?.let { "look $it" } ?: "item ${w.first}") +
-                (if (s in 16..18) " ${w.first}" else "") })                 // where a weapon hangs is the item's, not the look's
+                (if (s in 16..18) " ${w.first}" else "") +                  // where a weapon hangs is the item's, not the look's
+                (if (s == FigureRules.SHOULDER && o.left != null) " left ${o.left}" else "") })
 
         @Volatile private var one: FigureStore? = null
         fun of(ctx: Context): FigureStore = one ?: synchronized(this) { one ?: FigureStore(File(ctx.applicationContext.noBackupFilesDir, "figure")).also { one = it } }

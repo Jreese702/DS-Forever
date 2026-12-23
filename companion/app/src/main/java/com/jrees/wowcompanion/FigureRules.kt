@@ -11,8 +11,9 @@ object FigureRules {
     const val FEET = 8; const val WRIST = 9; const val HANDS = 10; const val BACK = 15; const val MAIN = 16; const val OFF = 17
     const val RANGED = 18; const val TABARD = 19
 
-    /** a worn item; [look] = the ItemModifiedAppearance row the game really shows, null when not known */
-    class Worn(val item: Int, val look: Int? = null)
+    /** a worn item; [look] = the ItemModifiedAppearance row the game really shows, null when not known; [left] = the left shoulder's own
+     *  look, null when both show the same */
+    class Worn(val item: Int, val look: Int? = null, val left: Int? = null)
 
     /** [sex]: 0 man, 1 woman ([sexOf]); [worn] by the game's slot number; [choices]: the player's face choices, or empty */
     class Look(val race: Int, val sex: Int, val cls: Int, val worn: Map<Int, Worn>, val helm: Boolean = true, val cloak: Boolean = true,
@@ -141,10 +142,16 @@ object FigureRules {
             for (slot in ORDER) {
                 val w = look.worn[slot] ?: continue
                 if (slot == HEAD && !look.helm || slot == BACK && !look.cloak) continue
-                worn[slot] = displayOf(w)
+                val r = displayOf(w) ?: continue
+                if (slot == TABARD && display.id(r) == GUILD_TABARD) { notes += "a guild's own tabard is left off: its crest is not known"; continue }
+                worn[slot] = r
             }
-            for ((slot, r) in worn) if (slot != HEAD && slot != SHOULDER && (display.at(r, 0) != 0 || display.at(r, 1) != 0))
-                throw FigureRefused("item ${look.worn[slot]?.item} (slot $slot) carries a model of its own, not covered yet")
+            for ((slot, r) in worn) if (slot != HEAD && slot != SHOULDER && (display.at(r, 0) != 0 || display.at(r, 1) != 0)) {
+                val item = "item ${look.worn[slot]?.item} (slot $slot)"
+                // a shoulder's or a helm's model without its texture is a leftover of the tables (the Ahn'Qiraj class chests): the game shows none there
+                if (display.at(r, 2) != 0 || display.at(r, 3) != 0) throw FigureRefused("$item carries a model of its own, not covered yet")
+                notes += "$item: a model without a texture is left out"
+            }
 
             val bodies = src.table(FigureTable.BODY)
             val b = bodies.row(body).known("ChrModel $body")
@@ -160,7 +167,10 @@ object FigureRules {
             val choices = options(race, sex, look.cls, src).map { o -> o.choices.firstOrNull { it in look.choices } ?: o.default }
             val self = Self(choices)
             paintSkin(self, layout, size, sections)
-            for ((slot, r) in worn) wear(slot, r, sections)
+            for (slot in ORDER) {
+                worn[slot]?.let { wear(slot, it, sections) }
+                if (slot == SHOULDER) shoulders(worn[slot])
+            }
             val helm = worn[HEAD]?.takeIf { HEAD !in leftOut }
             weapons()
 
@@ -205,14 +215,16 @@ object FigureRules {
         fun modelOf(file: Int): FigureModel? = try { src.model(file) } catch (e: FigureNotHere) { missing += e.need; null }
         fun Int.known(what: String): Int = if (this >= 0) this else throw FigureRefused("$what is not in the game's tables")
 
-        /** the shown look first; without one the item's first look (the lowest modifier) */
-        fun displayOf(w: Worn): Int {
+        /** the shown look first; without one the item's first look (the lowest modifier). null = one of the game's hidden looks (a row
+         *  with display 0): nothing is shown in that slot */
+        fun displayOf(w: Worn): Int? {
             val looks = src.table(FigureTable.ITEM_LOOK)
             val row = if ((w.look ?: 0) > 0) looks.row(w.look!!)
                 else looks.where(0, w.item).minWithOrNull(compareBy({ looks.at(it, 1) }, { looks.at(it, 2) })) ?: -1
             if (row < 0) throw FigureRefused("item ${w.item} has no look in the game's tables" + (w.look?.let { " (look $it)" } ?: ""))
             val a = src.table(FigureTable.APPEARANCE)
             val r = a.row(looks.at(row, 2))
+            if (r >= 0 && a.at(r, 0) == 0) return null
             return (if (r < 0) -1 else display.row(a.at(r, 0))).known("the look of item ${w.item}")
         }
 
@@ -274,16 +286,29 @@ object FigureRules {
             }
             when (slot) {
                 BACK -> if (display.at(r, 2) != 0) types[CAPE] = texture(display.at(r, 2)) ?: throw FigureRefused("cloak $item: its texture is not in the game's tables")
-                SHOULDER -> for (i in 0..1) if (display.at(r, i) != 0) {
-                    val skin = display.at(r, 2 + i).takeIf { it != 0 } ?: display.at(r, 2)
-                    part("shoulder $item", model(display.at(r, i), i) ?: throw FigureRefused("shoulder $item has no model for this race"), texture(skin), if (i == 0) SHOULDER_L else SHOULDER_R)
-                }
                 HEAD -> if (display.at(r, 0) != 0) {
-                    val m = model(display.at(r, 0), null); val t = texture(display.at(r, 2))
-                    if (m != null && t != null && has(m) && has(t)) part("helm $item", m, t, HELM)
+                    // a display that names no texture: the model brings its own
+                    val m = model(display.at(r, 0), null); val t = texture(display.at(r, 2)); val own = display.at(r, 2) == 0
+                    if (m != null && has(m) && (if (t == null) own else has(t))) part("helm $item", m, t, HELM)
                     else { leftOut += HEAD; notes += "helm $item cannot be drawn: the hair is kept" }
                 }
             }
+        }
+
+        /** a display's first model is the left shoulder's, its second the right one's ([right] = the row of the look, null = hidden) */
+        fun shoulders(right: Int?) {
+            val w = look.worn[SHOULDER] ?: return
+            val left = if ((w.left ?: 0) > 0) displayOf(Worn(w.item, w.left)) else right
+            // what a shoulder paints on the body is one picture for both sides
+            if (painted(left) != painted(right)) throw FigureRefused("shoulder ${w.item}: its two looks paint the body differently")
+            for ((i, r) in listOf(left, right).withIndex()) if (r != null && display.at(r, i) != 0) {
+                val skin = display.at(r, 2 + i).takeIf { it != 0 } ?: display.at(r, 2)
+                part("shoulder ${w.item}", model(display.at(r, i), i) ?: throw FigureRefused("shoulder ${w.item} has no model for this race"), texture(skin), if (i == 0) SHOULDER_L else SHOULDER_R)
+            }
+        }
+        private fun painted(r: Int?): Set<Pair<Int, Int>> {
+            val p = src.table(FigureTable.DISPLAY_PAINT)
+            return if (r == null) emptySet() else p.where(2, display.id(r)).map { p.at(it, 0) to p.at(it, 1) }.toSet()
         }
 
         fun part(what: String, model: Int, texture: Int?, point: Int) {
@@ -309,7 +334,7 @@ object FigureRules {
                     if (!bow || BACK_R in points) { notes += "ranged item ${w.item} is not shown"; continue }
                 }
                 it.known("item ${w.item}")
-                val r = displayOf(w)
+                val r = displayOf(w) ?: continue
                 val off = slot == OFF
                 val kind = items.at(it, 2)
                 val point = when {
@@ -404,6 +429,8 @@ object FigureRules {
             return best
         }
     }
+    /** the ItemDisplayInfo row of the tabard that shows the guild's crest: neither the crest nor its colours are told by the game's tables */
+    const val GUILD_TABARD = 736793
     private val ROBE_HIDES = setOf(5, 9, 11, 12)
     private val BOWS = setOf(2, 3, 18)                         // bow, gun, crossbow
 }

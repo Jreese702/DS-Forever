@@ -321,6 +321,8 @@
 -- Only on the player's press (the arm + two columns); nothing written, no window opened or closed.
 -- bags-look1 (the character picture's first step; the owner, 2026-12-22: "Yes, build it"): each worn row the picture can show also says
 -- the LOOK the game shows for it (`look`, the item appearance's number), read when worn gear changes and never in a fight (WORN.look).
+-- bags-look2: the shoulders can show two looks. The game's answer has the RIGHT one in appearanceID and the LEFT one in
+-- secondaryAppearanceID (its own TransmogUtil.GetCameraVariation); a left look that differs goes out as `look2`, on slot 3 only.
 
 local ADDON = ...
 local WC = _G.WowCompanion
@@ -5458,7 +5460,7 @@ WORN.lookDirty = true
 WORN.LOOK = { TRIES = 3, GAP = 5, OF = { [1] = true, [3] = true, [4] = true, [5] = true, [6] = true, [7] = true, [8] = true, [9] = true,
                                          [10] = true, [15] = true, [16] = true, [17] = true, [18] = true, [19] = true } }
 WORN.looks = {}
--- -> the number or nil, and in a word how the game answered (for the login's log line)
+-- -> the number or nil, in a word how the game answered (for the login's log line), and the left shoulder's own look or nil
 function WORN.readLook(slot)
     local fn = type(C_Item) == "table" and C_Item.GetCurrentItemTransmogInfo
     if type(fn) ~= "function" then return nil, "missing" end
@@ -5474,18 +5476,23 @@ function WORN.readLook(slot)
     if type(a) == "nil" then return nil, "none" end
     if not WC.isPlain(a) then return nil, "secret" end
     if type(a) ~= "number" then return nil, "odd" end
-    if a <= 0 then return nil, "zero" end          -- the call answers, with the game's "no other look": not the same news as nil
-    return a, "ok"
+    local b
+    if slot == 3 then
+        local okB, v = CALL(function() return info.secondaryAppearanceID end)
+        if okB and WC.isPlain(v) and type(v) == "number" and v > 0 and v ~= a then b = v end
+    end
+    if a <= 0 then return nil, "zero", b end       -- the call answers, with the game's "no other look": not the same news as nil
+    return a, "ok", b
 end
 function WORN.lookOf(slot, id, all, held)
     if not WORN.LOOK.OF[slot] then return nil end
     local w = WORN.looks[slot]
     local same = w ~= nil and w.id == id
-    if held then return same and w.a or nil end
-    if same and not all and (w.a or w.n >= WORN.LOOK.TRIES or GetTime() - w.at < WORN.LOOK.GAP) then return w.a end
-    local a, how = WORN.readLook(slot)
-    WORN.looks[slot] = { id = id, a = a, how = how, at = GetTime(), n = (same and not all) and w.n + 1 or 1 }
-    return a
+    if held then if same then return w.a, w.b end return nil end
+    if same and not all and (w.a or w.n >= WORN.LOOK.TRIES or GetTime() - w.at < WORN.LOOK.GAP) then return w.a, w.b end
+    local a, how, b = WORN.readLook(slot)
+    WORN.looks[slot] = { id = id, a = a, b = b, how = how, at = GetTime(), n = (same and not all) and w.n + 1 or 1 }
+    return a, b
 end
 -- how many worn pieces answered, and how the others did not (Character.lua's once-a-login log line; numbers only)
 function WC._bagsLookSay()
@@ -5525,7 +5532,7 @@ function WC.collectEquipped()
             row.ilvl = ilvlOf(link)
             row.stats = statsOf(link)
             row.tip = wornTip(slot, link, all, durSig)
-            row.look = WORN.lookOf(slot, id, lookAll, held)
+            row.look, row.look2 = WORN.lookOf(slot, id, lookAll, held)
             -- bags-gear1: its equip location (a two-hander in the main hand: the Character room's "Bags full" for an off-hand piece)
             local okL, _, _, _, wloc = CALL(function() return C_Item.GetItemInfoInstant(id) end)
             wloc = okL and S(function() return wloc end) or nil

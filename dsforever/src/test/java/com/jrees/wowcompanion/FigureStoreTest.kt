@@ -43,6 +43,15 @@ class FigureStoreTest {
         for (w in listOf(null, who(sex = null), who(sex = 1), who(race = null))) assertNull("not enough told", FigureOutfit.of(w, eq))
         assertNull(FigureOutfit.of(who(), null))
         assertEquals("saved and read the same", o, FigureOutfit.of(o.json()))
+        // the left shoulder's own look: carried, saved, another picture; on the shoulders only
+        val s = worn(Triple(3, 30, 31), Triple(5, 50, 51)); val both = FigureOutfit.of(who(), s)!!
+        s.getJSONArray("slots").getJSONObject(0).put("look2", 32); val two = FigureOutfit.of(who(), s)!!
+        assertNull(both.left); assertEquals(32, two.left); assertEquals(two, FigureOutfit.of(two.json()))
+        assertEquals(listOf(32, null), two.look(emptyList()).worn.let { listOf(it.getValue(3).left, it.getValue(5).left) })
+        assertNotEquals(FigureStore.key("b", both, emptyList()), FigureStore.key("b", two, emptyList()))
+        assertNotEquals(FigureStore.key("b", two, emptyList()), FigureStore.key("b", two.copy(left = 33), emptyList()))
+        s.getJSONArray("slots").getJSONObject(1).put("look2", 32); s.getJSONArray("slots").remove(0)
+        assertNull(FigureOutfit.of(who(), s)!!.left)
     }
 
     @Test fun theWishWaitsForTheLooksAndTheFight() {
@@ -249,6 +258,18 @@ class FigureStoreTest {
         assertTrue("only its shine: a fine picture", maker(Pen("plain part 1", listOf(-7001)), here = { it != 7001 }).make(bare, emptyList()) is FigureMaker.Made)
     }
 
+    /** the rules call a texture a model names itself "only its shine"; the drawing knows when it was the piece's main one */
+    @Test fun aMainTextureOfTheModelsOwnIsAskedFor() {
+        val w = FigureRulesTest.World(); w.item(131, m = 130, t = 905, kind = 13, sheathe = 3, cls = 2); w.gear(130, 1300); w.paint(905)
+        w.models[1300] = FigureModel(1301, listOf(FigureModel.Piece(0, intArrayOf(0, 0), intArrayOf(7000, 7003))), setOf(0))
+        val armed = bare.copy(worn = mapOf(16 to (131 to null)))
+        val r = maker(Pen("plain geoset 0 of a part: no texture file 7003\nskipped geoset 0 of a part: no texture file 7000", listOf(-7000, -7003)),
+            here = { it != 7000 && it != 7003 }, w = w).make(armed, emptyList()) as FigureMaker.No
+        assertEquals("the main one, not the shine", listOf(FigureNeed(7000, FigureKind.TEXTURE)), r.missing); assertTrue(r.again)
+        val n = maker(Pen("skipped geoset 0 of a part: no texture type 5"), w = w).make(armed, emptyList()) as FigureMaker.No
+        assertTrue("nothing a download could bring", n.missing.isEmpty() && !n.again)
+    }
+
     @Test fun missingFilesAreNamedAndNothingIsHalfDressed() {
         val r = maker(Pen(), here = { it != 801 && it != 802 }).make(bare, emptyList()) as FigureMaker.No
         assertEquals(setOf(801, 802), r.missing.map { it.file }.toSet()); assertTrue(r.again); assertFalse(r.later)
@@ -306,5 +327,18 @@ class FigureStoreTest {
         assertEquals("nothing is read after the stop", 3, n)
         assertTrue((maker(Pen("stopped", gives = null)).make(bare, emptyList()) as FigureMaker.No).later)
         (maker(Pen("bad mesh", gives = null)).make(bare, emptyList()) as FigureMaker.No).let { assertFalse(it.later); assertFalse(it.again); assertEquals("bad mesh", it.why) }
+        for (said in listOf("out of memory", "std::bad_alloc")) {
+            (maker(Pen(said, gives = null)).make(bare, emptyList()) as FigureMaker.No).let { assertTrue("$said: another day", it.again); assertFalse(it.later) }
+            val asks = object : FigureMaker.Native {
+                override fun slim(m2: ByteArray) = m2
+                override fun needs(desc: String, blobs: Array<ByteArray>): IntArray? = null
+                override fun draw(desc: String, blobs: Array<ByteArray>, w: Int, h: Int): IntArray? = null
+                override fun lastError() = said
+            }
+            val w = FigureRulesTest.World()
+            fun of() = FigureMaker({ null }, { ByteArray(4) }, asks, { 2000 }, {}, { Blp.Image(1, 1, intArrayOf(0)) }) { _, _ -> w }
+            assertTrue((of().make(bare, emptyList()) as FigureMaker.No).again)
+            try { of().heads(bare, emptyList(), listOf(FigureRules.Option(31, listOf(41, 42), 41, listOf(0, 0)))); throw AssertionError("no heads for good") } catch (_: FigureMaker.Low) { }
+        }
     }
 }
