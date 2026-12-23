@@ -129,7 +129,7 @@ Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesit
 | Manners (was v1.15.28) | v1.16.3 | Manners-v1.16.3.zip | 21,414,226 | 51dc20d7f2935973bb06010c6711f43cb0e865e52b1209cbce550302305a0a5b | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (optional, off; was v2.1.0) | v2.2.0 | ForeverLootSparkles-v2.2.0-forever.zip | 28,288 | b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
 | Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0) | v1.1.1 | ForeverSmartGraphics-v1.1.1.zip | 223,284 | bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505 | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
-| LevelSmith (optional, off; was 1.17.0) | 1.17.2 | LevelSmith-DSForever-1.17.2.zip | 167,978 | 053ae092924b554ce082c7d282959e1c3f83ef5c7dea1f722c3d5ae9a32d6e27 | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
+| LevelSmith (optional, off; was 1.17.2) | 1.20.0 | LevelSmith-DSForever-1.20.0.zip | 145,889 | d7580b038886a7015f9f29662f7220f9c3924ffa5c8965dc054d57d28a7ca157 | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
 
 Forever Loot Sparkles (added 2026-11-30; CurseForge project 1729017, its .toc's X-Curse-Project-ID; the repo's README
@@ -160,6 +160,9 @@ three, every name DS Forever uses still there (for Polestar tools/test_polestar_
 no new CVar, binding or macro write. Polestar routes through doorways, lifts and passages. Manners' Achievements module now starts
 switched off for a player who never chose. LevelSmith no longer hooks the game's item tooltip, which had the game refuse clicks on
 bag items ("LevelSmith has been blocked from an action").
+
+LevelSmith 1.20.0 (2026-12-23; was 1.17.2): GitHub's size and digest, recomputed from one download of the pinned zip. The zip is now
+LevelSmith's edition for DS Forever, without the desktop panel and its windows; the same two folders and saved variables.
 
 Manners v1.15.28 (2026-12-18, the next test build; was v1.15.27, held since 1.0.58 for a test build, the owner's pick 12-18;
 the newest Manners release): GitHub's size and digest from the GitHub API, recomputed from one download of the pinned zip; every

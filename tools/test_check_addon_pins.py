@@ -44,11 +44,11 @@ check(fsg["repo"] == "racha/forever-smart-graphics" and fsg["version"] == "1.1.1
       and fsg["pkgs"][0].get("asset") == "ForeverSmartGraphics-v1.1.1.zip" and fsg["pkgs"][0].get("bytes") == 223284
       and fsg["pkgs"][0].get("sha256") == FSG_SHA and fsg["pkgs"][0].get("follow") == ("v", "ForeverSmartGraphics-v")
       and fsg["pkgs"][0].get("suffix") == ".zip", "Forever Smart Graphics' pin and track: %s" % fsg["pkgs"])
-# LevelSmith (feat/levelsmith, PR 668 rebased by us; 1.13.0 since 2026-12-09, 1.17.2 since 2026-12-21): bare tags, its DS Forever zip
+# LevelSmith (feat/levelsmith, PR 668 rebased by us; 1.13.0 since 2026-12-09, 1.17.2 since 2026-12-21, 1.20.0 since 2026-12-23): bare tags, its DS Forever zip
 ls = pins.get("levelsmith") or {"repo": None, "pkgs": [{}]}
-LS_SHA = "053ae092924b554ce082c7d282959e1c3f83ef5c7dea1f722c3d5ae9a32d6e27"
-check(ls["repo"] == "tsnider92/LevelSmith" and ls["pkgs"][0].get("tag") == "1.17.2"
-      and ls["pkgs"][0].get("asset") == "LevelSmith-DSForever-1.17.2.zip" and ls["pkgs"][0].get("bytes") == 167978
+LS_SHA = "d7580b038886a7015f9f29662f7220f9c3924ffa5c8965dc054d57d28a7ca157"
+check(ls["repo"] == "tsnider92/LevelSmith" and ls["pkgs"][0].get("tag") == "1.20.0"
+      and ls["pkgs"][0].get("asset") == "LevelSmith-DSForever-1.20.0.zip" and ls["pkgs"][0].get("bytes") == 145889
       and ls["pkgs"][0].get("sha256") == LS_SHA, "LevelSmith's pin: %s" % ls["pkgs"])
 # a prerelease orders below its plain version; numbers padded (1.0 = 1.0.0)
 check(cap.vkey("1.1.0") > cap.vkey("1.1.0-beta.3") > cap.vkey("1.0.9") and cap.vkey("1.1.0-beta.4") > cap.vkey("1.1.0-beta.3")
@@ -101,7 +101,7 @@ RELS = {
     ],
     # LevelSmith (feat/levelsmith, PR 668): bare version tags, its DS Forever zip beside its plain one in each release
     "/repos/tsnider92/LevelSmith/releases?per_page=100": [
-        rel("1.17.2", "LevelSmith-DSForever-1.17.2.zip", size=167978, sha=LS_SHA, by="github-actions[bot]"),
+        rel("1.20.0", "LevelSmith-DSForever-1.20.0.zip", size=145889, sha=LS_SHA, by="github-actions[bot]"),
         rel("1.12.0", "LevelSmith-DSForever-1.12.0.zip", by="github-actions[bot]"),
     ],
 }
