@@ -4104,9 +4104,9 @@ private fun setupXEnvironment(
     val gameTerminationCallback = Callback<Int> { status ->
         // browser login: record the status for this launch before error handling or screen cleanup cancels sign-in
         browserLogin?.onExit?.invoke(status)
-        // keep crash logs (2026-12-02): the exit code, run time and who closed it into Logs/LastSession/exit.txt (before GameLife.ended)
-        runCatching { app.gamenative.GameLogs.ended(status, com.jrees.wowcompanion.GameLife.closer) }
-        com.jrees.wowcompanion.GameLife.ended(status)          // issue #12: how the game ended, in DS Forever's own log
+        // issue 12: how the game ended, in DS Forever's own log; and keep crash logs (2026-12-02): the exit code, run time and who closed
+        // it into Logs/LastSession/exit.txt, from inside GameLife.ended, which finds the crash a status 0 hides (issue 753)
+        com.jrees.wowcompanion.GameLife.ended(status) { closer, crash -> app.gamenative.GameLogs.ended(status, closer, crash) }
         if (status != 0) {
             Timber.e("Guest program terminated with status: $status")
             onGameLaunchError?.invoke("Game terminated with error status: $status")

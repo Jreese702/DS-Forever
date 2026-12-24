@@ -1,6 +1,8 @@
 package app.gamenative
 
 import android.util.Log
+import com.jrees.wowcompanion.GameLife
+import com.jrees.wowcompanion.ShaderCache
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.file.Files
@@ -112,11 +114,15 @@ object GameLogs {
         return copied
     }
 
-    /** the game process ended with [status] ([closer]: who in DS Forever closed it, null = not us). Call on a background thread */
-    fun ended(status: Int, closer: String?, now: Long = System.currentTimeMillis()) {
+    /**
+     * the game process ended with [status] ([closer]: who in DS Forever closed it, null = not us; [crash]: the fatal line GameLife.ended
+     * found near the end, null = none - issue 753: a crash can end with status 0). Call on a background thread
+     */
+    fun ended(status: Int, closer: String?, crash: ShaderCache.Crash? = null, now: Long = System.currentTimeMillis()) {
         val ran = if (startedAt == 0L) -1L else (now - startedAt).coerceAtLeast(0L)
-        val line = exitLine(status, closer, ran, now)
-        runCatching { Log.i(TAG, "game exit code=${code(status)} ran=${ranText(ran)}") }
+        val line = exitLine(status, closer, ran, now, crash)
+        val crashed = if (closer == null && crash != null) " ${GameLife.describe(status, null, crash)}" else ""
+        runCatching { Log.i(TAG, "game exit code=${code(status)} ran=${ranText(ran)}$crashed") }
         val dir = lastSession ?: return
         runCatching {
             if (!dir.isDirectory) dir.mkdirs()
@@ -133,10 +139,11 @@ object GameLogs {
     fun ranText(ms: Long): String = if (ms < 0) "unknown" else "${ms / 60_000}m${(ms / 1000) % 60}s"
 
     /** one exit.txt line: when, the code, how long it ran, how it was closed */
-    fun exitLine(status: Int, closer: String?, ranMs: Long, now: Long): String {
+    fun exitLine(status: Int, closer: String?, ranMs: Long, now: Long, crash: ShaderCache.Crash? = null): String {
         val at = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(now))
         val how = when {
             closer != null -> "closed by DS Forever ($closer)"
+            crash != null -> "NOT a normal close: ${GameLife.describe(status, null, crash)}"
             status == 0 -> "normal close"
             else -> "NOT a normal close"
         }

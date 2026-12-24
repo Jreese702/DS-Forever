@@ -13,4 +13,9 @@ WOWFOREVER_HOSTNAME=DESKTOP-DSFTEST1 LD_PRELOAD="$out/shim.so" "$out/probe" 2>/d
 LD_PRELOAD="$out/shim.so" "$out/probe" 2>/dev/null
 # A name that fails validation (a dot) is ignored: libc's answers.
 WOWFOREVER_HOSTNAME=bad.name LD_PRELOAD="$out/shim.so" "$out/probe" >/dev/null 2>&1 && { echo "FAIL: invalid name was used"; exit 1; } || true
+# Issue 753: DSF_FDSAN_OFF=1 alone turns the file handle check off (level 0), before main(); anything else never touches it (level 3).
+cc -O2 -Wall -rdynamic -o "$out/fdsan" "$here/test_fdsan.c"
+LD_PRELOAD="$out/shim.so" "$out/fdsan" 3
+DSF_FDSAN_OFF=0 LD_PRELOAD="$out/shim.so" "$out/fdsan" 3
+DSF_FDSAN_OFF=1 LD_PRELOAD="$out/shim.so" "$out/fdsan" 0
 echo "dns-shim host test: OK"

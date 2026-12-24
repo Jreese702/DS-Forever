@@ -30,6 +30,9 @@ object GameLife {
         return when {
             // issue 715: the guest said status 0, but a game process had died on a fatal line just before ([endCrash]): a crash, not a close
             closer == null && crash != null && crash.shaderCache -> "crashed: the graphics driver stopped the game (shader cache)"
+            // issue 753: Android's own check on a file handle ended a game process
+            closer == null && crash != null && crash.fileCheck ->
+                "crashed (Android's file handle check${if (crash.signal > 0) ", signal ${crash.signal}," else ""} in a game process)"
             closer == null && crash != null && crash.signal > 0 -> "crashed (signal ${crash.signal} in a game process)"
             closer == null && crash != null -> "crashed (a fatal error in a game process)"
             status == 0 -> "closed normally"
@@ -52,6 +55,30 @@ object GameLife {
     /** an end the launcher should offer a report for (not one DS Forever made itself: [closer]); issue 715: a [crash] seen near a
      *  status-0 end counts too */
     fun abnormal(status: Int, closer: String? = null, crash: ShaderCache.Crash? = null): Boolean = (status != 0 || crash != null) && closer == null
+
+    /** the signals a program's own fault ends it with: SIGILL, SIGTRAP, SIGABRT, SIGBUS, SIGFPE, SIGSEGV */
+    private val CRASH_SIGNALS = setOf(4, 5, 6, 7, 8, 11)
+
+    /**
+     * ISSUE 753: a CRASH that DS Forever did not cause, before the world was reached ([LastRun.earlyCrashes] counts them): a fatal line
+     * near the end ([crash]) or a status that is a fault's signal. Not a kill (signal 9), an error status or an end of ours. Pure.
+     */
+    fun earlyCrash(status: Int, closer: String?, crash: ShaderCache.Crash?, started: Boolean, world: Boolean): Boolean {
+        val sig = if (status in 129..159) status - 128 else if (status < 0) -status else 0
+        return started && !world && closer == null && (crash != null || sig in CRASH_SIGNALS)
+    }
+
+    /** issue 753: the report's words for an end ("Last game end: ...", [LastRun.endLine]): how, the status, how long it ran, whether the
+     *  world was reached. Pure */
+    fun endWords(status: Int, closer: String?, crash: ShaderCache.Crash?, ranMs: Long, world: Boolean): String =
+        "${describe(status, closer, crash)} (status $status) after ${minutes(ranMs)}, the world ${if (world) "reached" else "not reached"}"
+
+    /** the fatal [line] for the report: a logcat line without its date and process numbers, through the report's own privacy pass
+     *  (a line that pass drops whole says "(hidden)") */
+    fun fatalWords(line: String, names: Collection<String> = Redact.names()): String {
+        val plain = LogSieve.parse(line)?.let { "${it.tag}: ${it.msg}" } ?: line
+        return GuestOutput.clean(StartupDiag.sanitize(plain, names)).ifEmpty { "(hidden)" }
+    }
 
     fun minutes(ms: Long): String = if (ms < 60_000) "${ms / 1000} s" else "${ms / 60_000} min"
 
@@ -143,6 +170,7 @@ object GameLife {
         runCatching { LoadHold.windowStarted() }                   // Light 8: the world entry's own window
         DiagLog.event("game", "in the world after ${minutes(now - startedAt)}")
         LastRun.gameInWorld()
+        runCatching { FileCheckGuard.gameInWorld() }
         // issue triage 2026-11-14: the reports' kills came 7 - 36 s after this, the game still loading the world: the same relief.
         // Verification of the fix (the user, 2026-11-13: "yes on the triage things"): the start screen that draws the loading pictures
         // closes on this same document, so a relief at once found them drawn under Scene's 2 s and kept them until its own 15 s idle
@@ -199,9 +227,23 @@ object GameLife {
         private set
     @Volatile private var loadingAt = 0L
 
-    /** the guest program ended with [status] (XServerScreen's termination callback) */
-    fun ended(status: Int, now: Long = System.currentTimeMillis()) {
-        if (ended) return
+    /**
+     * the crash near an end at [now] ([ShaderCache.endCrash]); null = none seen, or DS Forever closed the game itself ([by]). Issue 715:
+     * a fatal line near the end (the game's own output, logcat's libc / crash dumper F lines; never DS Forever's own process) makes it a
+     * crash whatever the status said
+     */
+    private fun crashOf(by: String?, now: Long): ShaderCache.Crash? = if (by != null) null else runCatching {
+        val myPid = runCatching { android.os.Process.myPid() }.getOrDefault(-1)
+        ShaderCache.endCrash(GuestOutput.tail().first + endLog(now), myPid)
+    }.getOrNull()
+
+    /**
+     * the guest program ended with [status] (XServerScreen's termination callback). Issue 753: [record] = the launcher's exit.txt
+     * (GameLogs.ended), told who closed the game and the crash found here - it ran before this and called a crash with status 0 a
+     * "normal close". It hears every end, a second one for the same start too, before anything that waits on the end ([onLife])
+     */
+    fun ended(status: Int, now: Long = System.currentTimeMillis(), record: (closer: String?, crash: ShaderCache.Crash?) -> Unit = { _, _ -> }) {
+        if (ended) { val by = closer; val c = crashOf(by, now); runCatching { record(by, c) }; return }
         ended = true
         endedAt = now
         LastRun.gameEnded()
@@ -209,14 +251,19 @@ object GameLife {
         val mem = memAvailableMiB()?.let { "$it MiB" } ?: "unknown"
         val by = closer
         val indoor = runCatching { IndoorSchedulerStep.status?.let { "${it.phase.name.lowercase()} ${it.ready}/${it.total}" } }.getOrNull() ?: "not running"
-        // issue 715: a fatal line near the end (the game's own output, logcat's libc / crash dumper F lines; never DS Forever's own
-        // process) makes it a crash whatever the status said; Mesa's disk-cache abort also marks this run's shader cache folder, which
-        // the next Play clears (ShaderCache). Not when DS Forever closed the game itself
-        val crash = if (by != null) null else runCatching {
-            val myPid = runCatching { android.os.Process.myPid() }.getOrDefault(-1)
-            ShaderCache.endCrash(GuestOutput.tail().first + endLog(now), myPid)
-        }.getOrNull()
+        val crash = crashOf(by, now)
         lastCrash = crash
+        runCatching { record(by, crash) }
+        // issue 753: the end kept for the report's "Last game end" line, over DS Forever's own restarts too, and the early crashes' count
+        runCatching {
+            LastRun.gameEndedAs(endWords(status, by, crash, ran, worldSeen), crash?.let { fatalWords(it.line) },
+                earlyCrash(status, by, crash, startedAt != 0L, worldSeen), now)
+        }
+        // issue 753: two crashes in a row on Android's file handle check before the world turn its workaround on (FileCheckGuard)
+        runCatching {
+            FileCheckGuard.gameEnded(crash?.takeIf { it.fileCheck && earlyCrash(status, by, it, startedAt != 0L, worldSeen) }?.line, now)
+        }
+        // issue 715: Mesa's disk-cache abort also marks this run's shader cache folder, which the next Play clears (ShaderCache)
         if (crash?.shaderCache == true) {
             val marked = runCatching { ShaderCache.markClear() }.getOrDefault(false)
             DiagLog.event("game", "shader cache: Mesa's disk cache stopped the game; " +

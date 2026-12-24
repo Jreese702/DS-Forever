@@ -1,5 +1,7 @@
 package app.gamenative
 
+import com.jrees.wowcompanion.GameLife
+import com.jrees.wowcompanion.ShaderCache
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
@@ -94,6 +96,34 @@ class GameLogsTest {
         assertTrue(crash, crash.endsWith("code=139 (signal 11) ran=2m5s NOT a normal close"))
         assertTrue(GameLogs.exitLine(0, null, 1000, 0).endsWith("normal close"))
         assertTrue(GameLogs.exitLine(137, "Exit game from the menu", 1000, 0).endsWith("closed by DS Forever (Exit game from the menu)"))
+    }
+
+    @Test fun aCrashWithStatusZeroIsNotANormalClose() {
+        // issue 753: Android's file handle check ended a game process; the guest still said status 0
+        val c = ShaderCache.endCrash(listOf("12-23 10:27:55.492 16960 17028 F libc    : fdsan: attempted to close file descriptor 596, " +
+            "expected to be unowned, actually owned by FILE* 0x7739d50578"))
+        val l = GameLogs.exitLine(0, null, 21_000, 0, c)
+        assertTrue(l, l.endsWith("code=0 ran=0m21s NOT a normal close: crashed (Android's file handle check in a game process)"))
+        assertTrue(GameLogs.exitLine(137, "Exit game from the menu", 1000, 0, c).endsWith("closed by DS Forever (Exit game from the menu)"))
+        // the whole way: GameLife.ended finds the crash and exit.txt says it
+        val flavor = Files.createTempDirectory("exit753").toFile()
+        File(flavor, "Logs").mkdirs()
+        // GameLife.endLog is internal to :dsforever, which this module's tests cannot see: by its field
+        val endLog = GameLife::class.java.getDeclaredField("endLog").apply { isAccessible = true }
+        val was = endLog.get(GameLife)
+        val lines: (Long) -> List<String> = { listOf(c!!.line) }
+        try {
+            GameLife.started()
+            GameLogs.beforeLaunch(flavor)
+            endLog.set(GameLife, lines)
+            GameLife.ended(0) { closer, crash -> GameLogs.ended(0, closer, crash) }
+            val exit = File(flavor, "Logs/${GameLogs.DIR}/${GameLogs.EXIT_FILE}").readText()
+            assertTrue(exit, exit.contains("NOT a normal close: crashed (Android's file handle check"))
+        } finally { endLog.set(GameLife, was) }
+        val xs = listOf("src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt",
+            "app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt").map { File(it) }.first { it.isFile }.readText()
+        assertTrue(xs.contains("GameLife.ended(status) { closer, crash -> app.gamenative.GameLogs.ended(status, closer, crash) }"))
+        assertFalse(xs.contains("GameLogs.ended(status, com.jrees.wowcompanion.GameLife.closer)"))
     }
 
     @Test fun noLogsFolderMeansNothingToDo() {

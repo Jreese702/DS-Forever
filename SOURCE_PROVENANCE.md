@@ -152,8 +152,17 @@ af9a7fd5dd986e26beb41903e075623b57afe57a3048831862b49e7e7b3f9e49):
         -o $O app/src/main/cpp/gamenative_dns_v4mapped.c -ldl
     $T/llvm-strip --strip-unneeded $O
 
-Output: fe752fbd6a2584c37920698719f70c8c3f0f74566025da4ba4d781d88079a00e.
+Output: 8bcb8f56aa0e1c2ad02861be9ab0a2cd2b4d7322dfdf230687093309d9e3196d.
 Host test: `wsl -e sh tools/dns-shim/test.sh` (Linux/glibc, LD_PRELOAD).
+
+Changed by DS Forever, 2026-12-23 (issue 753; the owner's pick "Only after it
+crashes"): a constructor that turns Android's file handle check (bionic's fdsan)
+off in the process when the launcher set DSF_FDSAN_OFF=1, which `FileCheckGuard.kt`
+does only on a device where the game crashed on that check twice in a row before
+the world. DS Forever's own code. The same command still built the unchanged
+source to the previous committed bytes, fe752fbd6a2584c37920698719f70c8c3f0f74566025da4ba4d781d88079a00e
+(checked 2026-12-23). The new library is ELF64 AArch64 with the same exported and
+imported symbols, the same needed libraries and 16 KB segment alignment.
 
 ## Idle-memory page-out (libdsf-pageout.so, NativeHeap.pageOutSelf), 2026-11-23
 
