@@ -27,13 +27,55 @@ object LastRun {
     fun init(ctx: Context) {
         if (prefs != null) return
         prefs = ctx.applicationContext.getSharedPreferences("dsf_last_run", Context.MODE_PRIVATE)
+        runCatching { loadEnd() }
         runCatching { check(ctx.applicationContext) }.onFailure { android.util.Log.w("WCLASTRUN", "check: ${it.message}") }
     }
 
     // ---------------------------------------------------------------- the game's mark (GameLife)
     fun gameStarted(now: Long = System.currentTimeMillis()) { prefs?.edit()?.putLong("running", now)?.putBoolean("world", false)?.apply() }
-    fun gameInWorld() { prefs?.edit()?.putBoolean("world", true)?.apply() }
+    fun gameInWorld() { prefs?.edit()?.putBoolean("world", true)?.remove(KEY_EARLY_CRASHES)?.apply(); earlyCrashes = 0 }
     fun gameEnded() { prefs?.edit()?.remove("running")?.remove("world")?.remove(KEY_LOW_KILLS)?.apply(); lowKills = 0 }
+
+    // ---------------------------------------------------------------- issue 753: how the last game ended, for the report
+    /**
+     * HOW THE LAST GAME ENDED (issue 753: the game crashed a few seconds after it read the login, every time, with status 0; the report
+     * said nothing of it: the line that did was hidden by the privacy pass and DS Forever's own log was cut at the report's limit). Kept
+     * across DS Forever's own restarts, for the report's first section ([endLine]). The words and the fatal line are GameLife's, the
+     * fatal line already through the privacy pass.
+     */
+    @Volatile private var endWords: String? = null
+    @Volatile private var endFatal: String? = null
+    @Volatile private var endAt = 0L
+    /** the crashes before the world was reached that DS Forever did not cause (GameLife.earlyCrash), since the world was last reached;
+     *  apart from GameLife.quickExits (a start that fails at once). Kept across restarts; the report's only, the start screen says nothing */
+    @Volatile var earlyCrashes = 0
+        private set
+    const val KEY_EARLY_CRASHES = "crashesBeforeTheWorld"
+    private const val KEY_END = "lastGameEnd"
+    private const val KEY_END_FATAL = "lastGameEndFatal"
+    private const val KEY_END_AT = "lastGameEndAt"
+
+    /** the game ended ([words]: GameLife.endWords; [fatal]: its fatal line, null = none seen; [early]: count it in [earlyCrashes]) */
+    fun gameEndedAs(words: String, fatal: String?, early: Boolean, now: Long = System.currentTimeMillis()) {
+        endWords = words; endFatal = fatal; endAt = now
+        if (early) earlyCrashes++
+        prefs?.edit()?.putString(KEY_END, words)?.putString(KEY_END_FATAL, fatal)?.putLong(KEY_END_AT, now)
+            ?.putInt(KEY_EARLY_CRASHES, earlyCrashes)?.apply()
+    }
+
+    private fun loadEnd() {
+        val p = prefs ?: return
+        endWords = p.getString(KEY_END, null); endFatal = p.getString(KEY_END_FATAL, null); endAt = p.getLong(KEY_END_AT, 0L)
+        earlyCrashes = p.getInt(KEY_EARLY_CRASHES, 0)
+    }
+
+    /** the report's "Last game end: ..." line; [stamp] = the report's own way to write a time */
+    fun endLine(stamp: (Long) -> String): String = endLine(endWords, endFatal, endAt, earlyCrashes, stamp)
+
+    /** (pure) */
+    fun endLine(words: String?, fatal: String?, at: Long, early: Int, stamp: (Long) -> String): String =
+        "Last game end: " + (words?.let { "${stamp(at)}: $it" } ?: "(none recorded)") +
+            "; crashes before the world since it was last reached: $early" + (fatal?.let { "; fatal line: $it" } ?: "")
 
     // ---------------------------------------------------------------- fix/duo-city-memory: low-memory kills in a row
     /**

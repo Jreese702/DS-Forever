@@ -142,6 +142,8 @@ object StartupDiag {
             "App running for ${dur(up)}; the device up for ${dur(SystemClock.elapsedRealtime())}",
             "Installed ${ago(pkg?.firstInstallTime ?: 0, now)}; this version since ${ago(pkg?.lastUpdateTime ?: 0, now)}",
             "Report made ${stamp(now)} (${java.util.TimeZone.getDefault().id})",
+            // issue 753: how the last game ended, in the first section, so the block's cut from its end never loses it
+            line { LastRun.endLine { stamp(it) } },
             line { NetStall.summary() },                              // issues 582 / 560 (11-23): the stalls' count and the longest
         )
     }
@@ -279,7 +281,8 @@ object StartupDiag {
             "Client: ${i.client ?: "(not checked yet)"}; newer game build: ${i.gameOutdated ?: "none"}; stale data: ${i.staleData ?: "no"}",
             "App: ${i.appLine ?: "?"}; update offered: ${i.appUpdate ?: "none"}",
             "Busy: ${i.busy ?: "no"}; game running ${i.gameRunning}; installed on external storage ${i.installedExternal}",
-            "Game closed note: ${i.gameClosed ?: "none"}; saved report: ${i.reportSaved ?: "none"}",
+            // issue 753: not "note: " - the privacy pass hides what follows it (Redact.CHAT)
+            "Game closed words: ${i.gameClosed ?: "none"}; saved report: ${i.reportSaved ?: "none"}",
             "The last stage reached: ${StartupTrace.last() ?: "?"}",
             bottomLine(bottomAtReport),
         ) + listOfNotNull(runCatching {

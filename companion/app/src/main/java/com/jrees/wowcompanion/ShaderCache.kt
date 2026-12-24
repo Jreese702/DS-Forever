@@ -222,7 +222,10 @@ object ShaderCache {
             (line.contains("disk_cache", ignoreCase = true) && Regex("(?i)assert|abort").containsMatchIn(line))
 
     /** a crash near the game's end: [shaderCache] = Mesa's disk cache stopped it, [signal] from a "Fatal signal N" line (0 = none seen) */
-    data class Crash(val shaderCache: Boolean, val signal: Int, val line: String)
+    data class Crash(val shaderCache: Boolean, val signal: Int, val line: String) {
+        /** issue 753: Android's file handle check (bionic's fdsan, a fatal libc line: "fdsan: attempted to close file descriptor ...") */
+        val fileCheck: Boolean get() = line.contains("fdsan: ")
+    }
 
     private val FATAL_SIGNAL = Regex("""Fatal signal (\d+)""")
 
@@ -230,6 +233,8 @@ object ShaderCache {
      * THE END'S CAUSE, FROM ITS LAST LINES: [lines] = the game's own output (GuestOutput, plain lines) and logcat's fatal lines near the
      * end (`logcat -v threadtime`). A logcat line counts when it is a fatal one (level F) from libc or the crash dumper (DEBUG) and not
      * from DS Forever's own process ([myPid]); a plain output line only when it is Mesa's disk-cache abort. Null = no crash seen.
+     * Issue 753: Android's file handle check (fdsan) writes one such F libc line and ends the process, often with no "Fatal signal"
+     * line after it; it is a crash of its own ([Crash.fileCheck]).
      */
     fun endCrash(lines: List<String>, myPid: Int = -1): Crash? {
         var mesa: String? = null
