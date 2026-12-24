@@ -9,6 +9,8 @@ package com.jrees.wowcompanion
  * chosen tab and keeps it as the last used chat.
  *
  * Pure: the host seeds it when the hold starts and refreshes it when the chats change (a group left: back to Say).
+ * A WHISPER NEVER TURNS INTO A PUBLIC CHAT (issue 754's review): its person is found by [whisperAt] (a Battle.net friend by their key,
+ * whatever character they play), and one the list does not have keeps a tab of their own ([own]).
  */
 class TalkTabs {
     /** one tab: [key] the composer's type (SAY .. WHISPER, "CHANNEL:<n>"), [label] the Chat room's tab name, [whisper] its person */
@@ -24,10 +26,10 @@ class TalkTabs {
     val canL: Boolean get() = tabs.size > 1
     val canR: Boolean get() = tabs.size > 1
 
-    /** the hold starts: [ts] the chats now, on [startKey] (TalkKeep's, resolved); not there = the first (Say) */
+    /** the hold starts: [ts] the chats now, on [startKey] (TalkKeep's, resolved); not there = the first (Say), a whisper = its own tab */
     fun seed(ts: List<Tab>, startKey: String) {
         tabs = ts
-        sel = index(startKey) ?: 0
+        sel = index(startKey) ?: own(startKey, null) ?: 0
     }
 
     /** LB / D-pad Up (-1), RB / D-pad Down (+1): one tab that way, past an end round to the other (the user, 2026-11-17: "Wrap
@@ -46,11 +48,11 @@ class TalkTabs {
         return true
     }
 
-    /** the chats changed while the panel is up: the chosen one stays if it is still there, else Say */
+    /** the chats changed while the panel is up: the chosen one stays if it is still there, else Say (a whisper always stays) */
     fun refresh(ts: List<Tab>) {
-        val k = now()?.id
+        val was = now()
         tabs = ts
-        sel = k?.let { index(it) } ?: index(TalkKeep.SAY) ?: 0
+        sel = was?.let { index(it.id) ?: own(it.id, it) } ?: index(TalkKeep.SAY) ?: 0
     }
 
     /** the chosen chat (null = none seeded) */
@@ -58,7 +60,31 @@ class TalkTabs {
 
     fun clear() { tabs = emptyList(); sel = 0 }
 
-    /** a tab by its [Tab.id], else by its key (a bare "WHISPER": the first whisper's tab) */
-    private fun index(key: String): Int? = (tabs.indexOfFirst { it.id == key }.takeIf { it >= 0 }
-        ?: tabs.indexOfFirst { it.key == key }.takeIf { it >= 0 })
+    /** a tab by its [Tab.id] (a whisper by its person), else by its key (a bare "WHISPER": the first whisper's tab) */
+    private fun index(key: String): Int? =
+        if (key.startsWith(TO)) whisperAt(tabs, key.substring(TO.length))
+        else tabs.indexOfFirst { it.id == key }.takeIf { it >= 0 } ?: tabs.indexOfFirst { it.key == key }.takeIf { it >= 0 }
+
+    /** the whisper [id] is not among the tabs: its own tab at their end ([was] = as it stood); null = [id] is no whisper to anyone */
+    private fun own(id: String, was: Tab?): Int? {
+        if (!id.startsWith(TO)) return null
+        val who = id.substring(TO.length)
+        tabs = tabs + (was ?: Tab("WHISPER", "→ ${ChatNames.shown(who)}", PINK, who))
+        return tabs.size - 1
+    }
+
+    companion object {
+        private const val TO = "WHISPER:"
+        /** the game's whisper colour */
+        private const val PINK = 0xFFFF80FF.toInt()
+
+        /**
+         * the whisper tab of [who] in [ts]: the same words, else the same person ([ChatTabs.sameName]: a Battle.net friend by their key, a
+         * character with or without its realm). Two tabs that could be them ("Thrall" beside Thrall-A and Thrall-B) = none: no guess
+         */
+        fun whisperAt(ts: List<Tab>, who: String): Int? {
+            val all = ts.indices.filter { ts[it].key == "WHISPER" }
+            return all.firstOrNull { ts[it].whisper == who } ?: all.filter { ChatTabs.sameName(ts[it].whisper, who) }.singleOrNull()
+        }
+    }
 }

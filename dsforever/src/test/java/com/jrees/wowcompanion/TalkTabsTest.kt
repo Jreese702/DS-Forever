@@ -69,6 +69,45 @@ class TalkTabsTest {
         t.clear(); assertNull(t.now())
     }
 
+    // ---------------------------------------------------------------- a whisper never becomes a public chat (issue 754's review)
+
+    private fun to(who: String) = TalkTabs.Tab("WHISPER", "→ $who", 6, who)
+
+    @Test fun aBattleNetFriendOnAnotherCharacterIsStillTheirTab() {
+        val jaina = to("Jaina~bn:77")
+        val t = TalkTabs()
+        t.seed(listOf(say, party, tell, jaina), "WHISPER:Thrall~bn:77")       // kept while they played Thrall
+        assertEquals(jaina, t.now())
+        assertEquals("no second tab for them", 4, t.tabs.size)
+        // the name changes while the panel is up
+        t.refresh(listOf(say, party, to("Sylvanas~bn:77"), tell))
+        assertEquals("Sylvanas~bn:77", t.now()!!.whisper)
+        assertTrue(t.pick("SAY")); assertTrue(t.pick("WHISPER:Thrall~bn:77"))
+        assertEquals("Sylvanas~bn:77", t.now()!!.whisper)
+        // a character of that name, or a friend with another key, is somebody else
+        t.seed(listOf(say, to("Thrall"), to("Thrall~bn:78")), "WHISPER:Thrall~bn:77")
+        assertEquals("Thrall~bn:77", t.now()!!.whisper)
+    }
+
+    @Test fun aWhisperNobodyIsFoundForKeepsItsOwnTab() {
+        val t = TalkTabs()
+        for (who in listOf("Mirelle", "Thrall~bn:77")) {
+            t.seed(listOf(say, party, yell), "WHISPER:$who")
+            assertEquals("WHISPER", t.now()!!.key); assertEquals(who, t.now()!!.whisper)
+            assertEquals("→ " + who.substringBefore("~"), t.now()!!.label)
+            repeat(2) { t.refresh(listOf(say, party, yell)) }                  // the log cleared, the list too short for them
+            assertEquals(who, t.now()!!.whisper); assertEquals(4, t.tabs.size)
+            t.refresh(emptyList())
+            assertEquals(who, t.now()!!.whisper)
+        }
+        // with or without the realm; two that could be them are no answer
+        t.seed(listOf(say, to("Thrall-Area52")), "WHISPER:Thrall")
+        assertEquals("Thrall-Area52", t.now()!!.whisper)
+        t.seed(listOf(say, to("Thrall-Area52"), to("Thrall-Ragnaros")), "WHISPER:Thrall")
+        assertEquals("Thrall", t.now()!!.whisper)
+        assertFalse("a finger on a person who is not there", t.pick("WHISPER:Jaina"))
+    }
+
     // ---------------------------------------------------------------- HoldTalk: LB / RB are the tabs' keys
 
     private fun held(): HoldTalk {
@@ -150,6 +189,11 @@ class TalkTabsTest {
         val q = File(src, "../../../../assets/companion/addons/WowCompanionQuests/Quests.lua").readText()
         assertTrue(Regex("chat = \\{ \"PADLSHOULDER\", \"PADRSHOULDER\"").containsMatchIn(q))
         val c = File(src, "ChatView.kt").readText()
+        // the room and the panel find a whisper's person the same way; the kept room tab goes by the person too
+        assertTrue(c.contains("TalkTabs.whisperAt(ts, w) != null) ts"))
+        assertTrue(c.contains("if (ChatTabs.has(w, tabsNow())) openTab(w)"))
+        assertEquals("the group's news and a whisper's", 2, Regex("\\n +openWanted\\(\\)").findAll(c).count())
+        assertTrue(c.contains("if (ChatTabs.has(id, tabsNow())) openTab(id) else { wantedTab = id"))
         // the hold's send keeps its chat as the last used one
         assertTrue(Regex("ChatStream\\.Event\\.Sent -> \\{[^}]*\\}\\s+talkTo\\?\\.let \\{ \\(t, w\\) -> keepUsed\\(t, w\\) \\}; talkEnd\\(true, \"\"\\)").containsMatchIn(c))
     }

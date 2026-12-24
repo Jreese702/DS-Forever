@@ -68,7 +68,7 @@ class HomeView(
     private val auras = HomeAuras()
     private val quests = HomeQuests()
     // the checklist's hidden lines push nothing out; issue 693: what the chat tab open shows (All: the checklist)
-    private val chat = HomeChatTail(counts = { chatView.tabShows(it.ch, it.chan, it.who, it.bounce) })
+    private val chat = HomeChatTail(counts = { chatView.tabShows(it.ch, it.chan, it.person, it.bounce) })
     private var pad: JSONObject? = null
     /** the small map's zone band: the game minimap's text (the subzone, else the zone) and the zone's PvP type when sent */
     private var zoneText = ""
@@ -6353,7 +6353,7 @@ class HomeView(
                 // the Chat room's checklist (the user, 2026-11-16: "check ... all of the message types that I care about seeing"): the
                 // pane shows the same types the room does
                 // issue 693: the chat tab open (the room's, in step): All = the checklist, a specific tab every line of its own
-                if (!chatView.tabShows(l.ch, l.chan, l.who, l.bounce)) continue
+                if (!chatView.tabShows(l.ch, l.chan, l.person, l.bounce)) continue
                 if (dockGround && sheetChip != 0 && !SingleRound2.chipShows(sheetChip, l.ch, l.chan)) continue      // round 2's chips
                 var lay = layoutOf(l, width)
                 if (y - lay.height < top) {

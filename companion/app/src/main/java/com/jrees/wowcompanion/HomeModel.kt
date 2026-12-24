@@ -931,7 +931,12 @@ data class HomeChatLine(
     val lc: List<Pair<String, String>> = emptyList(),
     /** issue 716: the game's "No player named ..." answer to the player's own whisper (Chat.lua's `bounce`): shows whatever the checklist */
     val bounce: Boolean = false,
-)
+    /** issue 754: a Battle.net whisper's friend (Chat.lua's `bn` key), "" = none */
+    val bn: String = "",
+) {
+    /** who the line is with, as the chat tabs keep them */
+    val person: String get() = ChatNames.person(who, bn)
+}
 
 /**
  * THE CHAT PART OF HOME: its own short tail of the `chat` doc, so Home never reaches into ChatView.
@@ -1005,6 +1010,7 @@ class HomeChatTail(private val keep: Int = 40, private val counts: (HomeChatLine
             }
         } ?: emptyList(),
         bounce = o.optBoolean("bounce", false),
+        bn = o.optString("bn", ""),
     )
 }
 

@@ -212,7 +212,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     /** ONE game action on the chosen player (or the Chat room for Whisper) */
     private fun perform(act: Act, r: Row) {
         val now = System.currentTimeMillis()
-        if (act == Act.WHISPER) { r.actName?.let { if (canWhisper(it)) onWhisper(it) }; return }
+        if (act == Act.WHISPER) { r.tell?.let { if (canWhisper(it)) onWhisper(it) }; return }
         if (act.confirm && confirm == null) {
             confirm = act; confirmLabel = r.id; menuOpen = false
             if (!act.onRoom && !model.pickMatches(r, act, now)) { lastPickKey = null; if (!send(model.selectTap(r))) syncPick() }
@@ -319,7 +319,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     /** the ONE action: Whisper (Unignore on the ignore list), DISABLED when it cannot be done */
     private fun oneAction(r: Row): Pair<Act, Boolean> {
         val act = when (r.tab) { Tab.IGNORE -> Act.UNIGNORE; Tab.REQUESTS -> Act.ACCEPT; else -> Act.WHISPER }
-        val allowed = act in model.actions(r) && (act != Act.WHISPER || r.actName?.let(canWhisper) == true)
+        val allowed = act in model.actions(r) && (act != Act.WHISPER || r.tell?.let(canWhisper) == true)
         return act to allowed
     }
 
@@ -881,7 +881,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         UiKit.divider(c, box.left + 20f, box.top + 95f, box.right - 20f, box.top + 95f)
         for ((i, act) in acts.withIndex()) {
             val row = RectF(inner.left, box.top + 102f + i * 112f, inner.right, box.top + 102f + (i + 1) * 112f)
-            val ok = act != Act.WHISPER || r.actName?.let(canWhisper) == true
+            val ok = act != Act.WHISPER || r.tell?.let(canWhisper) == true
             UiKit.pressed(c, row, ok && isPushed(Fk.MenuRow(i))) {
                 UiKit.menuRow(c, row, act.word, (focus as? Fk.MenuRow)?.i == i, if (act.confirm) Theme.unusable else Theme.text, enabled = ok)
             }

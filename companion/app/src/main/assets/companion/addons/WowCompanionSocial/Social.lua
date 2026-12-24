@@ -550,6 +550,8 @@ local function bnRow(a)
         local who = r.char and ((r.realm and (r.char .. "-" .. r.realm)) or r.char) or nil
         r._c = { n = who, tag = r.tag, bn = true, gid = r.gid }
         r.gid = nil                                            -- the action's own, never sent
+        -- issue 754: Whisper goes to the friend on Battle.net, not to the character: Chat.lua's key (never the account id)
+        if r.on and r.char and WC.bnTell and WC.bnTell.key then r.bk = TS(function() return WC.bnTell.key(a) end) end
     end
     return r
 end

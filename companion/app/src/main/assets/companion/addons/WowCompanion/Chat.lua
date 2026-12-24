@@ -22,7 +22,7 @@ local ADDON = ...
 local WC = _G.WowCompanion
 local S, SN, isPlain = WC.S, WC.SN, WC.isPlain
 
-local CHATV = "chat48"     -- chat48 (issue 747: a chat link's tooltip stayed empty): an item the game has no data for yet is asked for and read again, the app can ask for the links' tips again (chcmd 4), a crafted item's and a quality item's link opens too: see TIP; chat47 (issues 739 and 734, "bgs errr": in battlegrounds the game hands the chat frame SECRET system-message text; the "No player named" chat filter (WC.notFound.hide, chat25) checked only type(text) == "string" and then indexed it, so it threw "attempt to index local 'text' (a secret string value)" inside the game's own chat frame, for every player, and the game's buff row broke in the same second, blamed on our taint): hide() reads the text through str() first (type, then isPlain, as bounce() always did) and matches inside a pcall; the filter is put in the game's chat frame ONLY while QuestTrail is loaded (at our load, else at QuestTrail's own ADDON_LOADED or the login), because without QuestTrail it never hid anything - so for everyone else none of our code runs in the game's chat frame at all; the whisper post-hook reads its target through str() too. Nothing written, nothing saved; chat46 (issues 716 and 712): 716 - a whisper this add-on sent that the game answers "No player named ..." is told to the app through the chatt op "bounce", and the app marks that whisper's row "Not delivered" (no name on the wire; runtime only); 712 - quest / item links: the app types plain "[Name]" tokens and sendLine swaps each for the game's own link of that name at Send (Bags "Link in Chat" picks, the quest log, the bags, worn gear), sent once inside the player's press; no match keeps the text; chat45 (issue 709: a player hit errors on the loot roll window and the report showed none of them): every Lua error the error-frame hook sees also goes to the app (a "cap" { luaErr = { msg, addon, n } }: the first 200 bytes, the add-on its path names, at most 10 a UI load, as ActionBar's blocked reports); chat44 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1): chat29's one-time chat style switch and its probe wait for this session's hello (WC.onDriven); chat43 (issue #477, voice typing in Russian): typed chat carries UTF-8. Two prefix cells on the command row (chcmd 2 / 3, plain press cells like 1, no secure action; no new row, the pad is full): the NEXT letter cell (code 32..95) types the byte 0x80 / 0xC0 + its code - 32 instead of its letter, so the app spells another script's character (Cyrillic, Greek, CJK ...) as its UTF-8 bytes. The buffer was always bytes (len / hash over bytes, the limits Lua lengths); a delete now takes the whole last UTF-8 character (its continuation bytes and its lead); any typed pick (delete, clear, 14 / 15, send) drops a prefix still waiting, a spacer (chs 36 / 39) does not; chat42 (the user, 2026-11-16: "There is a little white flash animation that happens whenever someone comes online in battlenet. We need to hit that on the top screen and make something similar on the bottom"): the flash is the toast's own glow (SocialToastTemplate's $parentGlowFrame = frame.glow, UI-Toast-Flair, alphaMode ADD; its animIn fades 0 -> 1 in 0.2 s, 1 -> 0 in 0.5 s, played by AlertFrame_PlayIntroAnimation AFTER the frame's show). That animation drives the glow's alpha itself, so the alpha 0 chat40 gave it (and its vertex alpha) did not hold while it played; the veil now also turns the glow's vertex colour black (an added black adds nothing; no animation touches the colour) and is put back on at the glow's own play (a post-hook); its colour comes back with the rest when a toast is the game's again. Alpha / colour only, as before: never Hide / Show / SetScript / a CVar; chat41 (the user's picks, 2026-11-16: "Red in the last minute" and "Yes, all of them"): every other Battle.net toast BNToastFrame shows is veiled on the top screen too and copied over Home's chat, as online / offline are: friend requests (BN_FRIEND_INVITE_ADDED; BN_FRIEND_INVITE_LIST_INITIALIZED = the pending count), broadcasts (BN_CUSTOM_MESSAGE_CHANGED: the text only when it is a plain string, else none and the app says the friend posted a broadcast), community invites (CLUB_INVITATION_ADDED_FOR_SELF: the community's name when plain) and the community-finder invite (CLUB_FINDER_APPLICANT_INVITE_RECIEVED, bnet.lua's toast 7, which the game shows whatever its toast settings say); each only when the game itself would toast it (its CVars, read only; online / offline / broadcast also only when the game can read the friend, as its toast does), the name as before (the character, else the BattleTag before "#", never the account name), the game's toast time (toastDuration, read only) sent as hold; {type "notice", kind "bnet", t = "on" | "off" | "invite" | "pending" | "bcast" | "club"}. Nothing is accepted or declined: the toast only informs. The countdown's red in the last minute is the app's (the add-on's urgent, as sent since chat21); chat40 (the user, 2026-11-16: "the Bnet friends coming online pop ups should appear over my chat similar to the world refreesh prompt. both of those should be getting hidden from the top screen. the world refresh prompt should have blue text and the ! notice part should be a button to trigger the refresh."): the game's shard-transfer toast (ShardTransferImminentFrame + its minimize button) and the Battle.net online / offline toasts (BNToastFrame, toastType 1 / 2 only) are veiled on the top screen (alpha 0 on the frame and its pieces, the glow's vertex alpha 0, the mouse off out of combat; never Hide / Show / a CVar); a Battle.net friend's login / logout is a `notice` {kind "bnet", who = the character or the BattleTag's name, never the account name} when the game itself would toast it (its CVars, read only); chcmd's new column 1 is the refresh notice's "!": the game's own Refresh now (C_PlayerInteractionManager.ShardTransferConfirm, not protected) on the player's press (run on the press itself, TapPad pad6b onPress: a release-only cell can be lost after a controller press), answered {kind "shard", op "go"}; chat39 THE 11-16 TEST BUILD MERGE: feat/big-layout tagged chat37 as well (the top chat strip in the layout editor), kept on top of chat38; chat37 THE TOP CHAT STRIP IN THE LAYOUT EDITOR (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI menu"): the strip (chat13, shown while the chat module types) stands at its own place PLUS the layout's offset (TapPad pad22 WC.lay.get("chat"), dx / dy in 1080-line pixels, per character; no size: it is laid out for the screen), and WC.chatTop.lay is the piece Hub's editor gathers (its anchor the strip's TOP-centre: the bottom-centre stood 16 px under the screen's edge, where no tap can reach, so the strip could not be moved sideways from its own place - the review of 2026-11-16); chat38 THE 1.0.33 TEST BUILD MERGE (code 1475): fix/t16-singles and feat/wk-chat both tagged chat37, both kept (the QuestTrail filter of issue #400 = chat37n, the message-type checklist = chat37c); chat37n (issue #400, 2026-11-16: "The chat is constantly spammed with 'No player named (name) (realm) is currently playing'"; its report: QuestTrail installed until that start): the chat25 filter asked for QuestTrail's mode (WC.qtMode), which the app no longer turns on since QuestTrail was retired as a quest-tracking mode (2026-11-12), so a QuestTrail still installed whispered its offline peers unfiltered again. The filter now needs only QuestTrail loaded; nothing of QuestTrail is touched (a chat filter on the game's system lines, registered as before), and an answer to your own whisper still shows; chat37c (the user, 2026-11-16: "the messages filter should work different, instead of filtering to one message type I want it to open a menu where I can check a radio box for all of the message types that I care about seeing so that I can mix and match my preferences"): the app's filter is a checklist of the game's Chat Settings boxes, so the game's experience, honor and reputation lines are mirrored too (CHAT_MSG_COMBAT_XP_GAIN / _HONOR_GAIN / _FACTION_CHANGE as "xp" / "honor" / "rep", plain sentences) and skill-ups are their own "skill" (were "system"), each in the game's ChatTypeInfo colour on the top-screen chat; nothing else changes and nothing is written; chat36 (issue #29 review: "the new error-frame hook is tried only when Chat.lua loads and at the login probe, so early load errors (Interact.lua) can be missed while eh still reads 'hook'"): the hook is tried again at every ADDON_LOADED (the error frame's own add-on may load after ours), and the probe tells "hooked before Interact.lua ran" (eh hook) from "hooked after it started" (eh late: an Interact load error may be missed) and counts every message the hook saw, anyone's (ehN: 0 with errors on screen = the hooked method is not the one the game calls); chat35 (issue #29, streaming: "WowCompanion has been blocked from an action only available to the Blizzard UI" - SetPreferredGamepadInteractTarget(), after a Lua error opened the game's error frame): the game's error handler is NOT wrapped any more. chat33's wrapper made the game's own handler run inside a WowCompanion function for EVERY Lua error (anyone's), so the error frame it opens took the gamepad UI's focus as our code - the chain #29's reporter traced to the blocked gamepad bar. Our errors are now read with a secure post-hook on the error frame's own method (hooksecurefunc: the game's code stays the game's); the probe's eh says "hook" (caught) or "none" (no such method on this client: errors not caught); chat34 (#183 review): the "ours" probe also says how far Interact.lua ran (istage: none / top / guard / cap / end, Interact i153) and its version, and whether the error handler is still ours (eh: ours / other / unset), so "loaded, no capture, no errors" is no longer one answer; chat33 (#183, 1.0.25: "Not able to send messages in chat/guild/whisper/party/etc"; its log: every key, type and send answered ok=0, every room's hold "no controller capture", no Interact document in 15 min): the game never ran DS Forever: Interact, so no room could hold the controller and the chat refused all with "the chat is not open". A refusal now says so ("Interact add-on not running"), and one probe per login ("ours") names each DS Forever add-on the game did not load, with the game's reason, and the first Lua errors from our own files (why it did not load is not in that report); chat32: any /command from the composer runs (the secure cell chcmd, armed at the check); chat31: the stand-alone edit box hidden again (BOX_HIDE, the user's pick); chat30: slash commands from the composer (chat prefixes, /w, the game's emotes); chat29: the chat style switch tried again (any value but classic), what it then is reported; chat28: Battle.net whispers mirrored (CHAT_MSG_BN_WHISPER / _INFORM), the sender by character or BattleTag; chat27: the chat style set to Classic once (the user's ruling 2026-11-04); chat26: that only with QuestTrail mode on (WC.qtMode, test61); chat25: "No player named ... is currently playing" kept out while QuestTrail is loaded (WC.notFound); chat24: the edit box's hiding OFF again (BOX_HIDE), its report kept; chat23: it hid the edit box that stands on its own (b-top-chat-bar)
+local CHATV = "chat49"     -- chat49 (issue 754: a reply to a Battle.net whisper went to the character by an ordinary whisper): see WC.bnTell; chat48 (issue 747: a chat link's tooltip stayed empty): an item the game has no data for yet is asked for and read again, the app can ask for the links' tips again (chcmd 4), a crafted item's and a quality item's link opens too: see TIP; chat47 (issues 739 and 734, "bgs errr": in battlegrounds the game hands the chat frame SECRET system-message text; the "No player named" chat filter (WC.notFound.hide, chat25) checked only type(text) == "string" and then indexed it, so it threw "attempt to index local 'text' (a secret string value)" inside the game's own chat frame, for every player, and the game's buff row broke in the same second, blamed on our taint): hide() reads the text through str() first (type, then isPlain, as bounce() always did) and matches inside a pcall; the filter is put in the game's chat frame ONLY while QuestTrail is loaded (at our load, else at QuestTrail's own ADDON_LOADED or the login), because without QuestTrail it never hid anything - so for everyone else none of our code runs in the game's chat frame at all; the whisper post-hook reads its target through str() too. Nothing written, nothing saved; chat46 (issues 716 and 712): 716 - a whisper this add-on sent that the game answers "No player named ..." is told to the app through the chatt op "bounce", and the app marks that whisper's row "Not delivered" (no name on the wire; runtime only); 712 - quest / item links: the app types plain "[Name]" tokens and sendLine swaps each for the game's own link of that name at Send (Bags "Link in Chat" picks, the quest log, the bags, worn gear), sent once inside the player's press; no match keeps the text; chat45 (issue 709: a player hit errors on the loot roll window and the report showed none of them): every Lua error the error-frame hook sees also goes to the app (a "cap" { luaErr = { msg, addon, n } }: the first 200 bytes, the add-on its path names, at most 10 a UI load, as ActionBar's blocked reports); chat44 (a player, 2026-12-15: PC controls changed until DS Forever was disabled; the user's pick "Idle until DS Forever", Safety dr1): chat29's one-time chat style switch and its probe wait for this session's hello (WC.onDriven); chat43 (issue #477, voice typing in Russian): typed chat carries UTF-8. Two prefix cells on the command row (chcmd 2 / 3, plain press cells like 1, no secure action; no new row, the pad is full): the NEXT letter cell (code 32..95) types the byte 0x80 / 0xC0 + its code - 32 instead of its letter, so the app spells another script's character (Cyrillic, Greek, CJK ...) as its UTF-8 bytes. The buffer was always bytes (len / hash over bytes, the limits Lua lengths); a delete now takes the whole last UTF-8 character (its continuation bytes and its lead); any typed pick (delete, clear, 14 / 15, send) drops a prefix still waiting, a spacer (chs 36 / 39) does not; chat42 (the user, 2026-11-16: "There is a little white flash animation that happens whenever someone comes online in battlenet. We need to hit that on the top screen and make something similar on the bottom"): the flash is the toast's own glow (SocialToastTemplate's $parentGlowFrame = frame.glow, UI-Toast-Flair, alphaMode ADD; its animIn fades 0 -> 1 in 0.2 s, 1 -> 0 in 0.5 s, played by AlertFrame_PlayIntroAnimation AFTER the frame's show). That animation drives the glow's alpha itself, so the alpha 0 chat40 gave it (and its vertex alpha) did not hold while it played; the veil now also turns the glow's vertex colour black (an added black adds nothing; no animation touches the colour) and is put back on at the glow's own play (a post-hook); its colour comes back with the rest when a toast is the game's again. Alpha / colour only, as before: never Hide / Show / SetScript / a CVar; chat41 (the user's picks, 2026-11-16: "Red in the last minute" and "Yes, all of them"): every other Battle.net toast BNToastFrame shows is veiled on the top screen too and copied over Home's chat, as online / offline are: friend requests (BN_FRIEND_INVITE_ADDED; BN_FRIEND_INVITE_LIST_INITIALIZED = the pending count), broadcasts (BN_CUSTOM_MESSAGE_CHANGED: the text only when it is a plain string, else none and the app says the friend posted a broadcast), community invites (CLUB_INVITATION_ADDED_FOR_SELF: the community's name when plain) and the community-finder invite (CLUB_FINDER_APPLICANT_INVITE_RECIEVED, bnet.lua's toast 7, which the game shows whatever its toast settings say); each only when the game itself would toast it (its CVars, read only; online / offline / broadcast also only when the game can read the friend, as its toast does), the name as before (the character, else the BattleTag before "#", never the account name), the game's toast time (toastDuration, read only) sent as hold; {type "notice", kind "bnet", t = "on" | "off" | "invite" | "pending" | "bcast" | "club"}. Nothing is accepted or declined: the toast only informs. The countdown's red in the last minute is the app's (the add-on's urgent, as sent since chat21); chat40 (the user, 2026-11-16: "the Bnet friends coming online pop ups should appear over my chat similar to the world refreesh prompt. both of those should be getting hidden from the top screen. the world refresh prompt should have blue text and the ! notice part should be a button to trigger the refresh."): the game's shard-transfer toast (ShardTransferImminentFrame + its minimize button) and the Battle.net online / offline toasts (BNToastFrame, toastType 1 / 2 only) are veiled on the top screen (alpha 0 on the frame and its pieces, the glow's vertex alpha 0, the mouse off out of combat; never Hide / Show / a CVar); a Battle.net friend's login / logout is a `notice` {kind "bnet", who = the character or the BattleTag's name, never the account name} when the game itself would toast it (its CVars, read only); chcmd's new column 1 is the refresh notice's "!": the game's own Refresh now (C_PlayerInteractionManager.ShardTransferConfirm, not protected) on the player's press (run on the press itself, TapPad pad6b onPress: a release-only cell can be lost after a controller press), answered {kind "shard", op "go"}; chat39 THE 11-16 TEST BUILD MERGE: feat/big-layout tagged chat37 as well (the top chat strip in the layout editor), kept on top of chat38; chat37 THE TOP CHAT STRIP IN THE LAYOUT EDITOR (the user, 2026-11-16: "we need to make a way to basically edit the UI locations on the top screen from our UI menu"): the strip (chat13, shown while the chat module types) stands at its own place PLUS the layout's offset (TapPad pad22 WC.lay.get("chat"), dx / dy in 1080-line pixels, per character; no size: it is laid out for the screen), and WC.chatTop.lay is the piece Hub's editor gathers (its anchor the strip's TOP-centre: the bottom-centre stood 16 px under the screen's edge, where no tap can reach, so the strip could not be moved sideways from its own place - the review of 2026-11-16); chat38 THE 1.0.33 TEST BUILD MERGE (code 1475): fix/t16-singles and feat/wk-chat both tagged chat37, both kept (the QuestTrail filter of issue #400 = chat37n, the message-type checklist = chat37c); chat37n (issue #400, 2026-11-16: "The chat is constantly spammed with 'No player named (name) (realm) is currently playing'"; its report: QuestTrail installed until that start): the chat25 filter asked for QuestTrail's mode (WC.qtMode), which the app no longer turns on since QuestTrail was retired as a quest-tracking mode (2026-11-12), so a QuestTrail still installed whispered its offline peers unfiltered again. The filter now needs only QuestTrail loaded; nothing of QuestTrail is touched (a chat filter on the game's system lines, registered as before), and an answer to your own whisper still shows; chat37c (the user, 2026-11-16: "the messages filter should work different, instead of filtering to one message type I want it to open a menu where I can check a radio box for all of the message types that I care about seeing so that I can mix and match my preferences"): the app's filter is a checklist of the game's Chat Settings boxes, so the game's experience, honor and reputation lines are mirrored too (CHAT_MSG_COMBAT_XP_GAIN / _HONOR_GAIN / _FACTION_CHANGE as "xp" / "honor" / "rep", plain sentences) and skill-ups are their own "skill" (were "system"), each in the game's ChatTypeInfo colour on the top-screen chat; nothing else changes and nothing is written; chat36 (issue #29 review: "the new error-frame hook is tried only when Chat.lua loads and at the login probe, so early load errors (Interact.lua) can be missed while eh still reads 'hook'"): the hook is tried again at every ADDON_LOADED (the error frame's own add-on may load after ours), and the probe tells "hooked before Interact.lua ran" (eh hook) from "hooked after it started" (eh late: an Interact load error may be missed) and counts every message the hook saw, anyone's (ehN: 0 with errors on screen = the hooked method is not the one the game calls); chat35 (issue #29, streaming: "WowCompanion has been blocked from an action only available to the Blizzard UI" - SetPreferredGamepadInteractTarget(), after a Lua error opened the game's error frame): the game's error handler is NOT wrapped any more. chat33's wrapper made the game's own handler run inside a WowCompanion function for EVERY Lua error (anyone's), so the error frame it opens took the gamepad UI's focus as our code - the chain #29's reporter traced to the blocked gamepad bar. Our errors are now read with a secure post-hook on the error frame's own method (hooksecurefunc: the game's code stays the game's); the probe's eh says "hook" (caught) or "none" (no such method on this client: errors not caught); chat34 (#183 review): the "ours" probe also says how far Interact.lua ran (istage: none / top / guard / cap / end, Interact i153) and its version, and whether the error handler is still ours (eh: ours / other / unset), so "loaded, no capture, no errors" is no longer one answer; chat33 (#183, 1.0.25: "Not able to send messages in chat/guild/whisper/party/etc"; its log: every key, type and send answered ok=0, every room's hold "no controller capture", no Interact document in 15 min): the game never ran DS Forever: Interact, so no room could hold the controller and the chat refused all with "the chat is not open". A refusal now says so ("Interact add-on not running"), and one probe per login ("ours") names each DS Forever add-on the game did not load, with the game's reason, and the first Lua errors from our own files (why it did not load is not in that report); chat32: any /command from the composer runs (the secure cell chcmd, armed at the check); chat31: the stand-alone edit box hidden again (BOX_HIDE, the user's pick); chat30: slash commands from the composer (chat prefixes, /w, the game's emotes); chat29: the chat style switch tried again (any value but classic), what it then is reported; chat28: Battle.net whispers mirrored (CHAT_MSG_BN_WHISPER / _INFORM), the sender by character or BattleTag; chat27: the chat style set to Classic once (the user's ruling 2026-11-04); chat26: that only with QuestTrail mode on (WC.qtMode, test61); chat25: "No player named ... is currently playing" kept out while QuestTrail is loaded (WC.notFound); chat24: the edit box's hiding OFF again (BOX_HIDE), its report kept; chat23: it hid the edit box that stands on its own (b-top-chat-bar)
 local MAX_KEEP = 60          -- ring buffer depth; every document re-sends the whole ring
 local ring, ringN = {}, 0
 local dirty = false
@@ -492,7 +492,84 @@ do
     pcall(WC.notFound.join)
 end
 
+-- chat49 (issue 754): A REPLY TO A BATTLE.NET WHISPER STAYS ONE. Each friend who whispers (or is whispered) that way gets a KEY for the
+-- app's rows (`bn`) and for the whisper target ("bn:<key>", spelt as any name is): the hash of their BattleTag, never the tag itself, so
+-- it outlives a /reload and a client restart, which the game's own account id does not. No tag readable = this load's number for the id.
+-- The send is C_BattleNet.SendWhisper(account id, text), the call the game's own chat box makes, inside the same press as
+-- SendChatMessage. The names in the rows are for reading only. Session memory: nothing saved, nothing written.
+WC.bnTell = { ids = {}, last = nil, sent = nil }
+function WC.bnTell.tagKey(info)
+    local tag = type(info) == "table" and str(info.battleTag) or nil
+    return tag and tag ~= "" and not tag:find("|K", 1, true) and tostring(WC.chatHash(tag)) or nil
+end
+function WC.bnTell.info(id)
+    local ok, info = pcall(function() return C_BattleNet.GetAccountInfoByID(id) end)
+    return ok and type(info) == "table" and info or nil
+end
+-- the friend's key, kept with the id the event gave (a secret id = none: that whisper cannot be answered)
+function WC.bnTell.keep(id, info)
+    id = num(id)
+    if not id then return nil end
+    local key = WC.bnTell.tagKey(info) or (tostring(session % 1000000) .. "." .. id)
+    WC.bnTell.ids[key] = id
+    return key
+end
+-- a friend's key from their account info (the Social room's Whisper); the id is kept only when no tag names them
+function WC.bnTell.key(info)
+    return WC.bnTell.tagKey(info) or (type(info) == "table" and WC.bnTell.keep(info.bnetAccountID, info)) or nil
+end
+-- key -> the account id now: the kept one while its tag still agrees, else the one friend whose tag has this key (nobody or two: nil)
+function WC.bnTell.find(key)
+    local bt = WC.bnTell
+    local id = bt.ids[key]
+    if id then
+        local k = bt.tagKey(bt.info(id))
+        if k == nil or k == key or key:find(".", 1, true) then return id end
+    end
+    local ok, n = pcall(function() return (BNGetNumFriends()) end)
+    local hit = nil
+    for i = 1, ok and num(n) or 0 do
+        local okA, a = pcall(function() return C_BattleNet.GetFriendAccountInfo(i) end)
+        if okA and bt.tagKey(a) == key then
+            if hit then return nil end
+            hit = num(a.bnetAccountID)
+        end
+    end
+    if hit then bt.ids[key] = hit end
+    return hit
+end
+-- the send: ok, why
+function WC.bnTell.send(key, text)
+    local bt = WC.bnTell
+    local fn = type(C_BattleNet) == "table" and C_BattleNet.SendWhisper or nil
+    if type(fn) ~= "function" then return false, "this build cannot send" end
+    local id = bt.find(key)
+    if not id then return false, "that friend was not found" end
+    bt.sent = { id = id, at = GetTime() }            -- before the call: the game may answer inside it
+    local ok, went = pcall(fn, id, text)
+    if ok and not (isPlain(went) and went == false) then return true end
+    bt.sent = nil
+    local info = bt.info(id)
+    local okO, off = pcall(function() local v = info.gameAccountInfo.isOnline; return isPlain(v) and v == false end)
+    if ok and okO and off then return false, "that friend isn't online" end
+    return false, "the game refused it"
+end
+-- CHAT_MSG_BN_WHISPER_PLAYER_OFFLINE: true when it answers the whisper THIS add-on just sent (one answer a send, as notFound.bounce)
+function WC.bnTell.offline(id)
+    local s = WC.bnTell.sent
+    id = num(id)                                     -- 0 = the game left it empty: not known, as a secret one (its own chat reads the name only)
+    if not s or (id and id ~= 0 and id ~= s.id) then return false end
+    WC.bnTell.sent = nil
+    return GetTime() - s.at <= BOUNCE_S
+end
+
 local function onChatEvent(event, ...)
+    if event == "CHAT_MSG_BN_WHISPER_PLAYER_OFFLINE" then         -- chat49: the app's "Not delivered" note; the game's line stays its own
+        if WC.bnTell.offline((select(13, ...))) then
+            WC.send(WC.encode({ type = "chatt", v = CHATV, op = "bounce", ok = false, why = "offline" })); WC.push()
+        end
+        return
+    end
     local bounced = event == "CHAT_MSG_SYSTEM" and WC.notFound.bounce((...)) or false     -- issue 716
     if event == "CHAT_MSG_SYSTEM" and not bounced and WC.notFound.hide((...)) then return end
     if STATE_EVENTS[event] then
@@ -519,12 +596,13 @@ local function onChatEvent(event, ...)
     if who == "" then who = nil end
     -- chat28: a BN whisper's sender is the account's protected name (a |K escape the bottom screen cannot show): the character they
     -- play, else their BattleTag's name, from the sender's id (arg 13)
-    local bnChar = nil
+    local bnKey = nil
     if event == "CHAT_MSG_BN_WHISPER" or event == "CHAT_MSG_BN_WHISPER_INFORM" then
         local id = SN(function() return a[13] end)
-        local ok, info = pcall(function() return id and C_BattleNet.GetAccountInfoByID(id) end)
-        if ok and type(info) == "table" then
-            bnChar = str(type(info.gameAccountInfo) == "table" and info.gameAccountInfo.characterName or nil)
+        local info = id and WC.bnTell.info(id)
+        bnKey = WC.bnTell.keep(id, info)
+        if info then
+            local bnChar = str(type(info.gameAccountInfo) == "table" and info.gameAccountInfo.characterName or nil)
             if bnChar == "" then bnChar = nil end
             local tag = str(info.battleTag)
             if tag then tag = tag:match("^[^#]+") end
@@ -554,8 +632,10 @@ local function onChatEvent(event, ...)
         lc = lc,
     }
     if event == "CHAT_MSG_WHISPER_INFORM" or event == "CHAT_MSG_BN_WHISPER_INFORM" then row.dir = "out" end      -- "who" is the recipient
+    row.bn = bnKey                                                          -- chat49: a Battle.net whisper, and with whom
     if event == "CHAT_MSG_WHISPER" and who then WC.chatLastTell = who end   -- quick chat's Reply goes here
-    if event == "CHAT_MSG_BN_WHISPER" and bnChar then WC.chatLastTell = bnChar end   -- chat28: Reply goes to the character they play
+    -- chat49: Reply goes to the friend's account; a name set after it (a whisper, Quests' Whisper) wins again
+    if event == "CHAT_MSG_BN_WHISPER" and bnKey then WC.chatLastTell, WC.bnTell.last = nil, bnKey end
     if guid then
         row.cls = classFor(guid)
         if row.dir ~= "out" and isMe(guid) then row.me = true end
@@ -916,7 +996,7 @@ for e in pairs(CHANNELS) do
     local ok, registered = pcall(function() return f:RegisterEvent(e) end)
     if not ok or registered == false then missing[#missing + 1] = e end
 end
-for _, set in ipairs({ STATE_EVENTS, BLOCKED_EVENTS }) do
+for _, set in ipairs({ STATE_EVENTS, BLOCKED_EVENTS, { CHAT_MSG_BN_WHISPER_PLAYER_OFFLINE = true } }) do
     for e in pairs(set) do
         local ok, registered = pcall(function() return f:RegisterEvent(e) end)
         if not ok or registered == false then missing[#missing + 1] = e end
@@ -1982,14 +2062,16 @@ end
 
 -- returns ok, why
 local function sendLine(text, kind)
-    local target = nil
+    local target, bnKey = nil, nil
     if kind == "REPLY" then
         target = str(WC.chatLastTell)
-        if not target then return false, "nobody to reply to" end
+        bnKey = not target and WC.bnTell.last or nil                    -- chat49
+        if not target and not bnKey then return false, "nobody to reply to" end
         kind = "WHISPER"
     elseif kind == "WHISPER" then
         if typed.tgt == "" then return false, "nobody to whisper" end
         target = typed.tgt
+        bnKey = target:match("^bn:([%d%.]+)$")                          -- chat49: a friend's key, not a name
     elseif kind == "CHANNEL" then
         local n = tonumber(typed.tgt)
         if not n then return false, "no channel" end
@@ -2004,6 +2086,7 @@ local function sendLine(text, kind)
     local out = text:gsub("|", "||")
     local nl; out, nl = WC.chatLinkSwap(out)        -- issue 712: after the escape, so a link's own | is never doubled
     if #out > TYPED_MAX then return false, nl > 0 and "too long with the links" or "too long" end
+    if bnKey then return WC.bnTell.send(bnKey, out) end
     local fn = (type(C_ChatInfo) == "table" and C_ChatInfo.SendChatMessage) or SendChatMessage
     if type(fn) ~= "function" then return false, "this build cannot send" end
     local ok = pcall(fn, out, kind, nil, target)
