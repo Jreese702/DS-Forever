@@ -837,6 +837,10 @@ class InteractView(context: Context) : View(context) {
             return
         }
         pendingCmd = null
+        if (cmd == SpokenAloud.PAGE) {                  // Read aloud / Stop: the button itself says it
+            if (!msg.optBoolean("ok")) note(SpokenAloud.refused(msg.optString("why", "no reason given")), false)
+            postInvalidate(); return
+        }
         if (!msg.optBoolean("ok")) { note("Refused: " + msg.optString("why", "no reason given"), false); return }
         if (cmd.startsWith("qf")) return            // Interact i175: the quest log screen's own state says what happened
         // fix/trade-currency (Interact i194): a currency purchase the game asks about first: its own question is up, nothing bought yet
@@ -2021,6 +2025,21 @@ class InteractView(context: Context) : View(context) {
                         e != null && pendingCmd == e.cmd, "rev_a".takeIf { e != null && cur == selected })
                 }
             }
+        }
+        // READ ALOUD (Y; [SpokenAloud]): the right end of the strip's free middle, only while Spoken has this page
+        val aloud = SpokenAloud.state(q)
+        val aloudSlot = act?.let { slotOf(it, SpokenAloud.PAGE) } ?: -1
+        if (aloud != SpokenAloud.State.NONE && aloudSlot >= 0) {
+            val rc = RectF(right - ALOUD_W, bt + 8f, right, bt + 103f)
+            val hit = "act:${SpokenAloud.PAGE}|$aloudSlot"
+            val busy = pendingCmd == SpokenAloud.PAGE
+            val on = block == null || busy
+            SpokenAloud.button(c, rc, aloud == SpokenAloud.State.READING, state(on, hit, busy),
+                "rev_y".takeIf { stage == "detail" || cur != null }, waiting = wait.isWaiting(hit))
+            if (on) glyphHits[Glyphs.key("rev_y")] = hit
+            ownPress.add(hit)
+            hits.add(rc to hit)
+            right = rc.left - 16f
         }
         resultLine(c, left, right, strip.centerY() + 2f, now)
         // ---- THE TOOLTIP of the highlighted / selected reward (user, 2026-09-30: "on quest rewards, I need a
@@ -6363,6 +6382,7 @@ class InteractView(context: Context) : View(context) {
         const val POST_GLYPH = "rev_plus"
         const val PENDING_FOLD_MS = 1_500L    // no document at all this long after an action: the window folds away
         const val PRESS_MIN_MS = 160L         // a press stays visibly DOWN at least this long
+        const val ALOUD_W = 158f        // the NPC page's Read aloud (the Y glyph and the speaker)
         private val PAD_FACES = setOf("PAD1", "PAD2", "PAD3", "PAD4")
         /** the room for an LB / RB glyph outside the mailbox's tab pair */
         private const val MAIL_GLYPH_W = 64f

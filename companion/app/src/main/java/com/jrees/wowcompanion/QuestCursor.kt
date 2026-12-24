@@ -9,7 +9,8 @@ import kotlin.math.min
  * 2026-10-09: "I don't like the auto focus in the quests menu, bring back the more button and move focus and share to that
  * menu"; the 2026-10-01 rule "the quest I leave the selection on is focused" is gone). THE BUTTONS (the user, RC4: "Y more with
  * abandon inside, Track/ untrack set to A"): on the list the D-pad's up / down choose the quest; A = Track / Untrack, Y = MORE (a
- * menu: Focus / Remove Focus, Share Quest, Abandon Quest -- its confirm bar next), X = nothing, B = Home. IN THE MORE MENU up / down
+ * menu: Focus / Remove Focus, Share Quest, Abandon Quest -- its confirm bar next), X = Read aloud / Stop while the quest has a
+ * recording in Spoken ([SpokenAloud], the owner 2026-12-23), else nothing, B = Home. IN THE MORE MENU up / down
  * move its highlight, A chooses the row, B closes the menu; X / Y do nothing (the user dislikes other buttons' glyphs while a
  * menu is open). On the Abandon confirm bar (UI Art's v5: Cancel with the B glyph, Abandon with the A glyph) A abandons and B
  * cancels. The cursor is shown from the moment the room holds the controller ([show]).
@@ -28,6 +29,8 @@ class QuestCursor {
         object More : Do()
         /** A: Track / Untrack */
         object Track : Do()
+        /** X: Read aloud / Stop ([SpokenAloud]) */
+        object Read : Do()
         /** the confirm bar's answers */
         object Cancel : Do()
         object ConfirmAbandon : Do()
@@ -58,10 +61,11 @@ class QuestCursor {
      * One press [k] (PADDUP / PADDDOWN / PADDLEFT / PADDRIGHT on the press; PAD1 = A, PAD2 = B, PAD3 = X, PAD4 = Y on the
      * release). [ids] = the list in order, [selected] = the quest the details show, [confirm] = the Abandon confirm bar is open,
      * [menu] = the More menu's highlighted row (-1: closed), [menuRows] = its number of rows. q63: [reward] = the reward the cursor is
-     * on (-1: the list), [rewards] = how many rewards the selected quest has for the cursor ([QuestRewards.pieces]).
+     * on (-1: the list), [rewards] = how many rewards the selected quest has for the cursor ([QuestRewards.pieces]). [read] = its
+     * Read aloud button is there.
      */
     fun key(k: String, ids: List<Int>, selected: Int, confirm: Boolean, menu: Int = -1, menuRows: Int = 0, tabs: Boolean = false,
-            reward: Int = -1, rewards: Int = 0): Do {
+            reward: Int = -1, rewards: Int = 0, read: Boolean = false): Do {
         if (confirm) return when (k) {
             "PAD1" -> Do.ConfirmAbandon
             "PAD2" -> Do.Cancel
@@ -92,7 +96,8 @@ class QuestCursor {
                 if (ids[j] != selected) Do.Select(ids[j]) else Do.Nothing
             }
             "PAD1" -> if (selected in ids) Do.Track else Do.Nothing
-            "PAD4" -> if (selected in ids) Do.More else Do.Nothing          // X (PAD3): nothing since RC4
+            "PAD4" -> if (selected in ids) Do.More else Do.Nothing
+            "PAD3" -> if (read && selected in ids) Do.Read else Do.Nothing     // nothing else since RC4
             "PADDRIGHT" -> if (rewards > 0 && selected in ids) Do.Reward(0) else Do.Nothing      // q63
             "PAD2" -> Do.Leave
             else -> Do.Nothing

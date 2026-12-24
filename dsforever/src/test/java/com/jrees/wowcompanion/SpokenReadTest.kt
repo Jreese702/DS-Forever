@@ -118,6 +118,51 @@ class SpokenReadTest {
         assertEquals("the old press waits no more", SpokenRead.View(true, SpokenRead.PLAIN), view(2_000))
     }
 
+    // ---------------------------------------------------------------- Open compendium
+    private fun bookDoc() = doc(true).apply { getJSONObject("spoken").put("book", 34) }
+    private fun pressBook(now: Long) = SpokenRead.pressBook(true, now) { _, col, _ -> taps += col; lands }
+
+    @Test fun theCompendiumOnlyWhenTheGameHasIt() {
+        assertNull(SpokenRead.book(true, 1_000))
+        SpokenRead.onDoc(doc(true), 1_000)
+        assertNull("no compendium in this Spoken", SpokenRead.book(true, 1_000))
+        pressBook(1_000); assertTrue(taps.isEmpty())
+        var told = 0
+        val off = SpokenRead.onChange { told++ }
+        SpokenRead.onDoc(bookDoc(), 2_000); off()
+        assertEquals("the line comes at once", 1, told)
+        assertEquals("", SpokenRead.book(true, 2_000))
+        assertNull("no game", SpokenRead.book(false, 2_000))
+        assertNull("an old word", SpokenRead.book(true, 2_001 + SpokenRead.FRESH_MS))
+    }
+
+    @Test fun oneTapThenItsAnswer() {
+        SpokenRead.onDoc(bookDoc(), 1_000)
+        pressBook(1_100); pressBook(1_200)
+        assertEquals("one tap", listOf(34), taps)
+        assertEquals("Waiting", SpokenRead.book(true, 1_300))
+        assertTrue("open: the host leaves the room", SpokenRead.bookAck(true, "", 1_400))
+        assertEquals("", SpokenRead.book(true, 1_400))
+        assertTrue("a second word of it is nobody's", !SpokenRead.bookAck(true, "", 1_500))
+        pressBook(2_000)
+        assertTrue(!SpokenRead.bookAck(false, "After the fight", 2_100))
+        assertEquals("After the fight", SpokenRead.book(true, 2_200))
+        assertEquals("", SpokenRead.book(true, 2_000 + SpokenRead.SAY_MS))
+        SpokenRead.onDoc(bookDoc(), 30_000)
+        pressBook(30_000)
+        assertEquals("No answer", SpokenRead.book(true, 30_000 + SpokenRead.ASK_MS))
+        lands = false; pressBook(35_000)
+        assertEquals("the tap could not go", "No answer", SpokenRead.book(true, 35_000))
+    }
+
+    @Test fun theHostLeavesTheRoomForIt() {
+        val dir = listOf("companion", "../companion").map { java.io.File(it, "app/src/main/java/com/jrees/wowcompanion") }.first { it.isDirectory }
+        val ack = java.io.File(dir, "CompanionHost.kt").readText().substringAfter("            \"interactack\" -> {").take(1_400)
+        assertTrue(ack.contains("if (current && SpokenRead.bookAck(") && ack.contains("room == Room.SETTINGS) {"))
+        // one screen mode: never back to the DS menu's row, which would hold the controller over Spoken's window
+        assertTrue(Regex("""menuNoFold = true\s+try \{ show\(Room\.HOME\) } finally \{ menuNoFold = false }""").containsMatchIn(ack))
+    }
+
     /** the host passes the beat, the logout and the login on (its own code, as text: the host cannot run here) */
     @Test fun theHostPassesThemOn() {
         val dir = listOf("companion", "../companion").map { java.io.File(it, "app/src/main/java/com/jrees/wowcompanion") }.first { it.isDirectory }

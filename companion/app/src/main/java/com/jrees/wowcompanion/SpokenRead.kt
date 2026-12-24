@@ -28,7 +28,7 @@ object SpokenRead {
     val NO_GAME = View(null, "Needs the game")
     val NO_ANSWER = View(null, "No answer")
 
-    private class Word(val read: Boolean?, val cells: JSONObject?, val pad: JSONObject?, @Volatile var at: Long)
+    private class Word(val read: Boolean?, val cells: JSONObject?, val pad: JSONObject?, @Volatile var at: Long, val book: Int)
     @Volatile private var word: Word? = null
     @Volatile private var asked: Boolean? = null
     @Volatile private var askedAt = 0L
@@ -42,10 +42,10 @@ object SpokenRead {
         val sp = msg.optJSONObject("spoken")
         val read = if (sp != null && sp.has("read")) sp.optBoolean("read") else null
         val was = word
-        word = Word(read, sp?.optJSONObject("readCells"), msg.optJSONObject("pad"), now)
+        word = Word(read, sp?.optJSONObject("readCells"), msg.optJSONObject("pad"), now, sp?.optInt("book", -1) ?: -1)
         val answered = asked != null && read == asked
         if (answered) asked = null
-        if (answered || was == null || was.read != read || now - was.at > FRESH_MS) changed()
+        if (answered || was == null || was.read != read || was.book != word?.book || now - was.at > FRESH_MS) changed()
     }
 
     /** the add-on's in-fight heartbeat (Core.lua core2: no "interact" document in a fight unless something in it changed): the last word
@@ -87,6 +87,41 @@ object SpokenRead {
         if (col < 0 || !tap(w.pad, col, no)) no()
     }
 
+    // ---------------------------------------------------------------- OPEN COMPENDIUM (the card's last line)
+    // The owner, 2026-12-23: "On our Spoken card in Settings. It opens Spoken's window on the top screen". The add-on gives its cell
+    // (doc.spoken.book, on Quests' pfocus row) only while this Spoken can open it; it opens, or says why not (ACT.spkbook)
+
+    /** the add-on's command, and the pad row of its cell */
+    const val BOOK = "spkbook"
+    const val BOOK_ROW = "pfocus"
+    @Volatile private var bookAt = 0L                 // the press that still speaks (0 = none)
+    @Volatile private var bookWhy: String? = null       // its refusal
+
+    /** the line's words: null = no line, "" = the button alone */
+    fun book(gameUp: Boolean, now: Long): String? {
+        val w = word
+        if (!gameUp || w == null || w.book < 0 || now - w.at > FRESH_MS) return null
+        val t = now - bookAt
+        return when { bookAt == 0L || t >= SAY_MS -> ""; bookWhy != null -> bookWhy; t < ASK_MS -> "Waiting"; else -> NO_ANSWER.value }
+    }
+
+    /** the player's press: ONE tap; nothing while the last one still waits */
+    fun pressBook(gameUp: Boolean, now: Long, tap: (JSONObject?, Int, () -> Unit) -> Boolean) {
+        val w = word ?: return
+        if (book(gameUp, now).let { it == null || it == "Waiting" }) return
+        bookAt = now; bookWhy = null
+        val no = { bookWhy = NO_ANSWER.value; changed() }
+        if (!tap(w.pad, w.book, no)) no()
+    }
+
+    /** the add-on's answer to a press of ours; true = Spoken's window is up now (the host leaves the room for it) */
+    fun bookAck(ok: Boolean, why: String, now: Long): Boolean {
+        if (bookAt == 0L || now - bookAt >= SAY_MS) return false          // nobody here pressed (a replayed line, the chat command)
+        if (ok) bookAt = 0L else bookWhy = why.ifEmpty { NO_ANSWER.value }
+        changed()
+        return ok
+    }
+
     /** as at the app's start (the tests; [gone]) */
-    internal fun forget() { word = null; asked = null; askedAt = 0L }
+    internal fun forget() { word = null; asked = null; askedAt = 0L; bookAt = 0L; bookWhy = null }
 }

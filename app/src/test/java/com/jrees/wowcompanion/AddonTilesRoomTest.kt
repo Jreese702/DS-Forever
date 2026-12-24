@@ -278,7 +278,7 @@ class AddonTilesRoomTest {
     /** Spoken's own Read quests: with no word from the game its state alone (no buttons), with one On / Off as Spoken has it */
     @Test fun spokensOwnReadQuests() {
         val a = ThirdPartyAddons.SPOKEN
-        SpokenRead.forget()
+        SpokenRead.gone()
         try {
             installed("spoken", "spoken/quests"); ThirdPartyAddons.setCore(a, true); ThirdPartyAddons.setModule(a, a.modules[0], true)
             val r = room(game = true); open(r, "spoken")
@@ -293,7 +293,31 @@ class AddonTilesRoomTest {
             // a press with no game to take it: Spoken's value stays shown
             tap(cards(r), bandButtons(r)[none]); lay(r)
             assertEquals(SpokenRead.View(false, "No answer"), SpokenRead.view(true, android.os.SystemClock.elapsedRealtime()))
-        } finally { SpokenRead.forget() }
+        } finally { SpokenRead.gone() }
+    }
+
+    /** Open compendium, the card's last line: only once the game gives its cell; a press with nobody to take it says so */
+    @Test fun spokensCompendium() {
+        val a = ThirdPartyAddons.SPOKEN
+        SpokenRead.gone()
+        try {
+            installed("spoken", "spoken/quests"); ThirdPartyAddons.setCore(a, true); ThirdPartyAddons.setModule(a, a.modules[0], true)
+            for (l in listOf("en", "es", "fr")) {
+                lang(l)
+                SpokenRead.gone()
+                val r = room(game = true); open(r, "spoken")
+                assertEquals("$l: no word from the game, no line", "read", cards(r).bandKeys().last())
+                val w = JSONObject().put("read", true).put("readCells", JSONObject().put("on", 7).put("off", 8)).put("book", 34)
+                SpokenRead.onDoc(JSONObject().put("spoken", w), android.os.SystemClock.elapsedRealtime())
+                lay(r)
+                assertEquals(listOf("read", "book"), cards(r).bandKeys().takeLast(2))
+                shot(r, "add_25_band_spoken_book_$l", scrollTo = 500f)
+                tap(cards(r), bandButtons(r).last()); lay(r)
+                assertEquals("No answer", SpokenRead.book(true, android.os.SystemClock.elapsedRealtime()))
+                SpokenRead.bookAck(false, "After the fight", android.os.SystemClock.elapsedRealtime()); lay(r)
+                shot(r, "add_26_band_spoken_book_fight_$l", scrollTo = 500f)
+            }
+        } finally { SpokenRead.gone(); lang("en") }
     }
 
     /** Spoken with no voice pack on, or one waiting for the restart, says so on the status line (player reports, 2026-12-22) */
