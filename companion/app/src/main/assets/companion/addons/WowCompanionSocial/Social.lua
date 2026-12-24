@@ -92,6 +92,11 @@
 --     game's own order, pinned first). TryRequestRecentAlliesData is NEVER called (so17: the game keeps it for its own UI and
 --     blocked the add-on for it); the list is what the game already holds. Invite / Add Friend / Ignore work on a row of it (the character's full name, as the game's
 --     own Recent Allies buttons use).
+--     so19 (issue 755, a player's words: "not showing my most recent ally"): the game's own copy is only as fresh as its last answer
+--     from the server, and asking again is the protected call above. So the people of this session's groups, whom the `group` part
+--     reads anyway, are merged in (after the pinned ones, last seen first; one row a person, matched by GUID, else by name;
+--     `was` = the name the row was first sent under, when the game's list now spells it another way).
+--     A row only we know carries `met`; once the group is left its online state is not known (`unk`), Whisper / Invite stay on.
 --   The four codes reuse four of the six retired Who columns (whozone 24 -> vreq, wholevel 25 -> vallies, whoboth 26 -> accept,
 --   vwho 31 -> decline): the row stays 40 cells, and the app looks codes up BY NAME, so an app meets an older add-on with no
 --   such names and shows no such buttons. Each tap is one press; no CVar, binding or macro; nothing read off the screen.
@@ -105,7 +110,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local SOV = "so18"   -- so18: the game's social window opens only when it can be hidden (Interact i203; the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"); so17: Recent Allies no longer asks the game for fresh data (a protected call: the "blocked" dialog on test 1648); the 40 pick slots slide down a long list (swdn / swup on the two retired Who columns 34-35: no game action), Battle.net friends read up to 500 (a player with 207 lost 7); so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
+local SOV = "so19"   -- so19: Recent Allies also lists the people of this session's groups (issue 755); so18: the game's social window opens only when it can be hidden (Interact i203; the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"); so17: Recent Allies no longer asks the game for fresh data (a protected call: the "blocked" dialog on test 1648); the 40 pick slots slide down a long list (swdn / swup on the two retired Who columns 34-35: no game action), Battle.net friends read up to 500 (a player with 207 lost 7); so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
 
 local MAX_GROUP = 40        -- a raid
 local MAX_FRIENDS = 100     -- the game's cap on character friends
@@ -116,6 +121,7 @@ local MAX_NOTE = 60         -- characters of a friend's or guildmate's note
 local MAX_MOTD = 255
 local MAX_REQ = 40          -- friend requests read
 local MAX_ALLIES = 100      -- recent allies sent
+local MAX_MET = 40          -- so19: people of this session's groups kept
 local SLOTS = 40            -- pad columns: 40 rows of the shown list can be acted on, from slotBase on (so17)
 local SLOT_STEP = 20        -- so17: swdn / swup move the window by this many actable rows
 local GUILD_MIN_GAP = 5     -- seconds between two guild documents (GUILD_ROSTER_UPDATE is chatty)
@@ -360,7 +366,63 @@ local function extras(m, unit, petUnit)
     return 0
 end
 
-local function collectGroup()
+-- so19: the people of this session's groups, for Recent Allies: [name] = { n, guid, cls, lvl, zone, on, at (server time last seen
+-- in the group), seq (join order), grp (in the group now), key (the name the room first saw the row under) }. Kept in memory only
+local met = {}
+local metSeq, metScan, metChanged = 0, 0, false
+local function noteMet(unit, m)
+    if m.me then return end
+    local e = met[m.n]
+    if not e then
+        -- a name still loading, or a follower of the game's own (not a player)
+        if m.n == _G.UNKNOWNOBJECT or TB(function() return UnitIsPlayer(unit) end) == false then return end
+        local guid = TS(function() return UnitGUID(unit) end)
+        -- the same person under the other spelling (party and raid calls write a realm differently)
+        if guid then for k, x in pairs(met) do if x.guid == guid then e = x; met[k] = nil break end end end
+        if not e then metSeq = metSeq + 1; e = { seq = metSeq, guid = guid } end
+        e.n = m.n
+        met[m.n] = e
+        metChanged = true
+    end
+    e.guid = e.guid or TS(function() return UnitGUID(unit) end)
+    if not e.grp or e.on ~= m.on then metChanged = true end
+    e.grp, e.on, e.scan = true, m.on, metScan
+    e.cls, e.zone = m.cls or e.cls, m.zone
+    if m.lvl and m.lvl > 0 then e.lvl = m.lvl end
+    e.at = TN(function() return GetServerTime() end) or e.at or 0
+end
+local function metNewer(a, b)
+    if a.at ~= b.at then return a.at > b.at end
+    return a.seq > b.seq
+end
+local function metList()
+    local l = {}
+    for _, e in pairs(met) do l[#l + 1] = e end
+    table.sort(l, metNewer)
+    return l
+end
+-- Did this look at the group name everyone? A member whose name is secret for a moment is missing from the list, one still loading
+-- is called "Unknown": neither has left, so nobody is said to have left until a look names all of them (or the group is gone).
+local function sawEveryone(out)
+    if out.kind == "none" then return true end
+    if out.n < 1 or #out.list < out.n then return false end
+    for _, m in ipairs(out.list) do if m.n == _G.UNKNOWNOBJECT then return false end end
+    return true
+end
+-- after a look at the group: who is no longer in it, and the oldest let go
+local function closeMet(all)
+    local n = 0
+    for _, e in pairs(met) do
+        n = n + 1
+        if all and e.grp and e.scan ~= metScan then e.grp = nil; metChanged = true end
+    end
+    if n > MAX_MET then
+        local l = metList()
+        for i = MAX_MET + 1, #l do met[l[i].n] = nil end
+    end
+end
+
+local function readGroup()
     local inRaid = TB(function() return IsInRaid() end)
     local inGroup = TB(function() return IsInGroup() end)
     if not inGroup then return { kind = "none" } end
@@ -388,6 +450,7 @@ local function collectGroup()
                 m.ma = (rr == "MAINASSIST") or nil
                 pets = pets + extras(m, unit, "raidpet" .. i)
                 m._c = { n = name, ri = i, me = m.me }
+                noteMet(unit, m)
                 if m.rank == 2 then out.lead = name end
                 out.list[#out.list + 1] = m
             end
@@ -420,12 +483,19 @@ local function collectGroup()
                 end
                 pets = pets + extras(m, unit, petUnits[i])
                 m._c = { n = name, me = m.me }
+                noteMet(unit, m)
                 if lead then out.lead = name end
                 out.list[#out.list + 1] = m
             end
         end
     end
     if pets > 0 then out.pets = pets end
+    return out
+end
+local function collectGroup()
+    metScan = metScan + 1
+    local out = readGroup()
+    closeMet(sawEveryone(out))
     return out
 end
 
@@ -655,25 +725,76 @@ local function allyRow(a, now)
     r._c = { n = name }
     return r
 end
+-- so19: one spelling of a name for matching when a GUID is missing ("Name" = "Name-<own realm>"; no spaces, - or ' in the realm)
+local function nameKey(n)
+    local base, realm = n:match("^([^%-]+)%-(.+)$")
+    realm = realm or TS(function() return GetRealmName() end) or ""
+    return (base or n) .. "-" .. (realm:gsub("[%s%-']", ""))
+end
+local function agoOf(now, at)
+    if now and at and at > 0 and at <= now + 86400 then return math.max(0, math.floor((now - at) / 3600)) end
+end
 local function collectAllies()
     local out = { on = TB(function() return C_RecentAllies.IsSystemEnabled() end) or false, api = alliesApi() }
     if not out.on then return out end
     out.ready = TB(function() return C_RecentAllies.IsRecentAllyDataReady() end) or false
-    if not out.ready then return out end
-    local all = T(function() return C_RecentAllies.GetRecentAllies() end)
-    out.list = {}
-    if type(all) ~= "table" then return out end
+    local mine = metList()
+    if not out.ready and #mine == 0 then return out end
+    local byGuid, byName = {}, {}
+    for _, e in ipairs(mine) do
+        if e.guid then byGuid[e.guid] = e end
+        byName[nameKey(e.n)] = e
+    end
+    local all = out.ready and T(function() return C_RecentAllies.GetRecentAllies() end) or nil
+    if type(all) ~= "table" then all = {} end
     local now = TN(function() return GetServerTime() end)
     local n = 0
+    local pins, rest, rowOf = {}, {}, {}
     for i = 1, 1000 do
         local a = T(function() return all[i] end)
         if type(a) ~= "table" then break end
         n = n + 1
-        if #out.list < MAX_ALLIES then
+        local e
+        if #mine > 0 then
+            local guid = TS(function() return a.characterData.guid end)
+            e = guid and byGuid[guid]
+            if not e then
+                local name = TS(function() return a.characterData.fullName end) or TS(function() return a.characterData.name end)
+                e = name and byName[nameKey(name)]
+                if e and guid and e.guid then e = nil end      -- both GUIDs known and different: someone else
+            end
+        end
+        if e or #pins + #rest < MAX_ALLIES then
             local r = allyRow(a, now)
-            if r then out.list[#out.list + 1] = r end
+            if r then
+                if e and not rowOf[e] then
+                    rowOf[e] = r
+                    local ago = agoOf(now, e.at)
+                    if ago and (not r.ago or ago < r.ago) then r.ago = ago end
+                    -- in the group now: what the group says is newer than the game's copy
+                    if e.grp then
+                        r.on, r.lvl = e.on, e.lvl or r.lvl
+                        if e.on then r.zone = e.zone or r.zone end
+                    end
+                end
+                if r.pin then pins[#pins + 1] = r elseif not e then rest[#rest + 1] = r end
+            end
         end
     end
+    out.list = pins
+    for _, e in ipairs(mine) do
+        local r = rowOf[e]
+        if not r then
+            n = n + 1
+            r = { n = e.n, lvl = e.lvl, cls = e.cls, on = e.on or false, zone = e.grp and e.on and e.zone or nil,
+                  ago = agoOf(now, e.at), met = true, unk = (not e.grp) or nil, _c = { n = e.n } }
+        end
+        -- the party says "Name", the game's list "Name-Realm": `was` = the name the room first saw, so a chosen row stays chosen
+        e.key = e.key or r.n
+        if e.key ~= r.n then r.was = e.key end
+        if not r.pin and #out.list < MAX_ALLIES then out.list[#out.list + 1] = r end
+    end
+    for _, r in ipairs(rest) do if #out.list < MAX_ALLIES then out.list[#out.list + 1] = r end end
     out.n = n
     if n > #out.list then out.cut = n - #out.list end
     return out
@@ -826,8 +947,10 @@ end
 
 -- Collect one part and send it if it changed (or when forced). Does NOT push: callers decide, so a
 -- heartbeat ride-along costs no flush of its own. Returns true when something was written.
+local mark
 local function emitPart(part, force)
     local doc = WC.collectSocial(part)
+    if metChanged then metChanged = false; mark("allies") end    -- so19: someone joined or left the group
     local key = WC.encode(doc)
     if key == lastKey[part] and not force then return false end
     lastKey[part] = key
@@ -859,7 +982,7 @@ local function flushDirty()
         C_Timer.After(GUILD_MIN_GAP, flushDirty)
     end
 end
-local function mark(...)
+function mark(...)
     for i = 1, select("#", ...) do dirty[select(i, ...)] = true end
     if queued then return end
     queued = true
