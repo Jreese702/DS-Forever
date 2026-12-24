@@ -96,6 +96,24 @@ class SocialAlliesTest {
         assertFalse(model().rows(Tab.ALLIES).any { it.unsure })
     }
 
+    /** the game's list catches up and the short name becomes "Name-Realm" (`was`): the same line for the room, a fresh pick for the game */
+    @Test fun aNameThatGainsItsRealmStaysTheSameLine() {
+        val m = model()
+        fun show(row: JSONObject): SocialModel.Row {
+            m.apply(doc("allies", JSONObject().put("on", true).put("ready", true).put("list", JSONArray().put(row.put("on", true).put("slot", 0)))), 0L)
+            return m.rows(Tab.ALLIES).single()
+        }
+        val before = show(JSONObject().put("n", "Tamsin").put("met", true))
+        pick(m, "Tamsin")
+        assertEquals(Tap("sact", 0), m.actionTap(before, Act.INVITE, 2_000L))
+        val after = show(JSONObject().put("n", "Tamsin-Elsewhere").put("was", "Tamsin"))
+        assertEquals(before.id, after.id)
+        assertEquals("Tamsin-Elsewhere", after.label); assertEquals("Tamsin-Elsewhere", after.actName)
+        assertNull("the old pick names the short name", m.actionTap(after, Act.INVITE, 2_000L))
+        pick(m, "Tamsin-Elsewhere")
+        assertEquals(Tap("sact", 0), m.actionTap(after, Act.INVITE, 2_000L))
+    }
+
     @Test fun theViewTap() {
         val m = SocialModel()
         m.apply(doc("me", JSONObject().put("view", "friends").put("rows", true).put("codes", so16)

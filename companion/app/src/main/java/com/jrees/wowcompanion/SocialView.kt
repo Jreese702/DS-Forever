@@ -182,7 +182,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         val r = chosenRow() ?: return
         if (model.shown != r.tab) return
         if (r.slot == null) { slide(r); return }
-        val key = "${r.tab}:${r.id}:${r.slot}"
+        val key = "${r.tab}:${r.id}:${r.label}:${r.slot}"      // the label too: an ally whose name gained its realm is picked anew
         if (key == lastPickKey || model.pickMatches(r, Act.INVITE, System.currentTimeMillis())) return
         if (send(model.selectTap(r))) lastPickKey = key
     }

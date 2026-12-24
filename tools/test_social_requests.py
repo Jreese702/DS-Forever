@@ -17,7 +17,8 @@ Recent Allies never calls TryRequestRecentAlliesData (so17: protected); its rows
 (7) Invite / Add Friend / Ignore on an ally = the game's calls with the full name; (8) no spied call (no binding, macro or CVar), no
 load or snippet error; (9) so19, issue 755 ("Recent Allies is not showing my most recent ally I just partied with"): the people of this
 session's groups are merged in: at once, after the group is left, before the game's data is ready, never twice, never a follower or the
-player, and still without the protected request. Needs lupa. Exit code 1 on any failure."""
+player, and still without the protected request; (10) a groupmate whose name is
+secret or still loading for a moment has not left. Needs lupa. Exit code 1 on any failure."""
 import json
 import os
 import re
@@ -277,6 +278,7 @@ fire("RECENT_ALLIES_CACHE_UPDATE"); advance(2)""")
 al9 = allies(G).get('list') or []
 check(len(al9) == 4 and allies(G).get('n') == 4 and [r['n'].split('-')[0] for r in al9] == ["Brannoc", "Oswin", "Tamsin", "Elwyn"]
       and not any(r.get('met') for r in al9), "(9) known to both: one row, moved up", al9)
+check([r.get('was') for r in al9] == [None, "Oswin", "Tamsin", None], "(9) a row whose name gained its realm says the name it had", al9)
 check(len(al9) == 4 and al9[1].get('on') is True and al9[2].get('on') is False and al9[2].get('ago') == 2,
       "(9) the group's own word on who is in it now, the game's on who left; the later meeting counts", al9)
 # someone else of the same name: GUIDs differ
@@ -302,6 +304,38 @@ function GetRaidRosterInfo(i) return i == 1 and WHO or "Tamsin", 0, 1, 20, "x", 
 tap(Q, "sact", code("vallies"))
 roster(Q, 'NOP = 1')
 check(names(Q) == ["Brannoc-Stormrage", "Tamsin", "Elwyn-Stormrage"], "(9) a raid: its people, not the player", names(Q))
+
+# a groupmate whose name is secret (or still loading) for a moment has not left
+P = world()
+P.execute('''ALLIES_READY = true
+UNITS.party1 = { name = "Tamsin", cls = "PRIEST", alive = true, guid = "Player-1-0A" }
+UNITS.party2 = { name = "Oswin", cls = "MAGE", alive = true, guid = "Player-1-0B" }''')
+tap(P, "sact", code("vallies"))
+roster(P, 'NOP = 1')
+
+
+def row(L, n):
+    return next((r for r in allies(L).get('list') or [] if r.get('n') == n), {})
+
+
+def docs(L):
+    return len(sent(L, 'social', 'allies'))
+
+
+check(row(P, "Tamsin").get('on') is True and row(P, "Oswin").get('on') is True, "(10) two groupmates", allies(P))
+n0 = docs(P)
+for how in ('SECRETV', 'nil', 'UNKNOWNOBJECT'):
+    P.execute('UNKNOWNOBJECT = "Unknown"; UNREAL = UnitName; function UnitName(u) if u == "party1" then return %s end return UNREAL(u) end' % how)
+    roster(P, 'NOP = 1')
+    check('unk' not in row(P, "Tamsin") and row(P, "Tamsin").get('on') is True and docs(P) == n0 and "Unknown" not in names(P),
+          "(10) name not readable (%s): still in the group, nothing sent again" % how, (allies(P), docs(P) - n0))
+    P.execute('UnitName = UNREAL')
+roster(P, 'UNITS.party1 = nil; UNITS.party2 = nil; UNITS.party1 = { name = "Oswin", cls = "MAGE", alive = true, guid = "Player-1-0B" }')
+check(row(P, "Tamsin").get('unk') is True and 'unk' not in row(P, "Oswin"), "(10) who really left is said to have left", allies(P))
+P.execute('UNREAL = UnitName; function UnitName(u) if u == "party1" then return nil end return UNREAL(u) end')
+roster(P, 'function IsInGroup() return false end')
+check(row(P, "Oswin").get('unk') is True, "(10) the group is gone: everyone has left it", allies(P))
+check(clean(P) == {}, "(10) clean", clean(P))
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

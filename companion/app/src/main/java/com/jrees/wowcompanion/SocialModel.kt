@@ -92,7 +92,8 @@ class SocialModel {
         val pinned: Boolean = false, // a recent ally the player pinned
         val what: String? = null,   // a recent ally: the last thing done together (the game's own words)
         val unsure: Boolean = false, // so19: a recent ally from a group just left: nobody says if they are still online
-        /** what the room keys a line by (chosen, the cursor): the label, or the request's row number (anonymous rows share a label) */
+        /** what the room keys a line by (chosen, the cursor): the label, the request's row number (anonymous rows share a label),
+         *  or the name a recent ally was first shown under (`was`: "Name" becomes the game's "Name-Realm") */
         val id: String = if (reqKey != null) "req:$reqKey" else label,
     )
 
@@ -276,7 +277,7 @@ class SocialModel {
                 Row(Tab.ALLIES, a.optString("n"), a.optString("n"), slotOf(a), a.optBoolean("on", false), level = int(a, "lvl"),
                     cls = str(a, "cls"), zone = str(a, "zone"), afk = a.optBoolean("afk", false), dnd = a.optBoolean("dnd", false),
                     note = str(a, "note"), hoursAgo = int(a, "ago"), pinned = a.optBoolean("pin", false), what = str(a, "what"),
-                    unsure = a.optBoolean("unk", false))
+                    unsure = a.optBoolean("unk", false), id = str(a, "was") ?: a.optString("n"))
             }
             "guild" -> objs(s.optJSONArray("list")).map { g ->
                 // the player's own line: shown, never acted on (the guild's roster does not mark it; the name does)

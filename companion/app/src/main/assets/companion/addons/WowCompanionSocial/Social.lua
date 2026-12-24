@@ -94,7 +94,8 @@
 --     own Recent Allies buttons use).
 --     so19 (issue 755, a player's words: "not showing my most recent ally"): the game's own copy is only as fresh as its last answer
 --     from the server, and asking again is the protected call above. So the people of this session's groups, whom the `group` part
---     reads anyway, are merged in (after the pinned ones, last seen first; one row a person, matched by GUID, else by name).
+--     reads anyway, are merged in (after the pinned ones, last seen first; one row a person, matched by GUID, else by name;
+--     `was` = the name the row was first sent under, when the game's list now spells it another way).
 --     A row only we know carries `met`; once the group is left its online state is not known (`unk`), Whisper / Invite stay on.
 --   The four codes reuse four of the six retired Who columns (whozone 24 -> vreq, wholevel 25 -> vallies, whoboth 26 -> accept,
 --   vwho 31 -> decline): the row stays 40 cells, and the app looks codes up BY NAME, so an app meets an older add-on with no
@@ -366,7 +367,7 @@ local function extras(m, unit, petUnit)
 end
 
 -- so19: the people of this session's groups, for Recent Allies: [name] = { n, guid, cls, lvl, zone, on, at (server time last seen
--- in the group), seq (join order), grp (in the group now) }. Kept in memory only
+-- in the group), seq (join order), grp (in the group now), key (the name the room first saw the row under) }. Kept in memory only
 local met = {}
 local metSeq, metScan, metChanged = 0, 0, false
 local function noteMet(unit, m)
@@ -400,12 +401,20 @@ local function metList()
     table.sort(l, metNewer)
     return l
 end
+-- Did this look at the group name everyone? A member whose name is secret for a moment is missing from the list, one still loading
+-- is called "Unknown": neither has left, so nobody is said to have left until a look names all of them (or the group is gone).
+local function sawEveryone(out)
+    if out.kind == "none" then return true end
+    if out.n < 1 or #out.list < out.n then return false end
+    for _, m in ipairs(out.list) do if m.n == _G.UNKNOWNOBJECT then return false end end
+    return true
+end
 -- after a look at the group: who is no longer in it, and the oldest let go
-local function closeMet()
+local function closeMet(all)
     local n = 0
     for _, e in pairs(met) do
         n = n + 1
-        if e.grp and e.scan ~= metScan then e.grp = nil; metChanged = true end
+        if all and e.grp and e.scan ~= metScan then e.grp = nil; metChanged = true end
     end
     if n > MAX_MET then
         local l = metList()
@@ -486,7 +495,7 @@ end
 local function collectGroup()
     metScan = metScan + 1
     local out = readGroup()
-    closeMet()
+    closeMet(sawEveryone(out))
     return out
 end
 
@@ -780,6 +789,9 @@ local function collectAllies()
             r = { n = e.n, lvl = e.lvl, cls = e.cls, on = e.on or false, zone = e.grp and e.on and e.zone or nil,
                   ago = agoOf(now, e.at), met = true, unk = (not e.grp) or nil, _c = { n = e.n } }
         end
+        -- the party says "Name", the game's list "Name-Realm": `was` = the name the room first saw, so a chosen row stays chosen
+        e.key = e.key or r.n
+        if e.key ~= r.n then r.was = e.key end
         if not r.pin and #out.list < MAX_ALLIES then out.list[#out.list + 1] = r end
     end
     for _, r in ipairs(rest) do if #out.list < MAX_ALLIES then out.list[#out.list + 1] = r end end
