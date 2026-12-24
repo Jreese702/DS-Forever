@@ -212,6 +212,54 @@ class VendorSlotsShotsTest {
         assertEquals("3550 / 3600", VendorSlots.text(slotsOf(v)!!.ammo!!))
     }
 
+    /** the touch areas as last drawn */
+    private fun hitsOf(v: InteractView): List<Pair<android.graphics.RectF, String>> {
+        val f = InteractView::class.java.getDeclaredField("hits"); f.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        return ArrayList(f.get(v) as List<Pair<android.graphics.RectF, String>>)
+    }
+
+    private fun field(v: InteractView, name: String) = InteractView::class.java.getDeclaredField(name).apply { isAccessible = true }
+
+    /** [cmd] just went out from a tap and the game has not answered: what InteractView.send leaves behind (a test has no tap pad) */
+    private fun sent(v: InteractView, cmd: String) {
+        field(v, "pendingCmd").set(v, cmd)
+        field(v, "pendingAt").setLong(v, System.currentTimeMillis())
+    }
+
+    /**
+     * issue 756 ("hitting repair all in the merchant ui hides the sell all junk button"): while the game is waited for, and while the
+     * result message is up, the strip still has both touch areas, each where it was before the press
+     */
+    @Test fun repairAndJunkStayTouchable() {
+        artRoot()
+        val roomy = bags(listOf(16 to 9, 6 to 3), Triple(14, 1850, 1))
+        for ((what, b) in listOf("no figures" to null, "roomy" to roomy, "widest figures" to bags(WIDEST, Triple(18, 3550, 1))))
+            for ((cmd, ok) in listOf("repair" to true, "junk" to true, "repair" to false, "junk" to false)) {
+                val v = view(merchant("buy", "buy 1 159"), b)
+                fun areas(at: String): List<android.graphics.RectF> {
+                    save("vendor_15_${what.replace(' ', '_')}_${cmd}_${if (ok) "ok" else "refused"}_$at.png", v)
+                    val hits = hitsOf(v)
+                    return listOf("act:repair|1", "act:junk|2").map { id ->
+                        val box = hits.lastOrNull { it.second == id }?.first
+                        org.junit.Assert.assertNotNull("$what, $cmd, $at: $id is there; hits ${hits.map { it.second }}", box)
+                        // the press goes to it: nothing drawn later covers its middle
+                        assertEquals("$what, $cmd, $at", id, hits.last { it.first.contains(box!!.centerX(), box.centerY()) }.second)
+                        android.graphics.RectF(box!!)
+                    }
+                }
+                val before = areas("before")
+                sent(v, cmd)
+                assertEquals("$what, $cmd: during the wait", before, areas("wait"))
+                assertEquals("the wait was on while it was drawn", cmd, field(v, "pendingCmd").get(v))
+                v.ack(JSONObject().put("type", "interactack").put("cmd", cmd).put("ok", ok).put("why", if (ok) "" else "not now").put("_gt", gameNow()))
+                assertNull(field(v, "pendingCmd").get(v))
+                assertEquals("the message is up", if (!ok) "Refused: not now" else if (cmd == "repair") "Repaired" else "Junk sold",
+                    field(v, "noteText").get(v))
+                assertEquals("$what, $cmd: during the message", before, areas("message"))
+            }
+    }
+
     private companion object {
         /** a full bag bar of the biggest Classic bags: the backpack and three 18s, every slot used */
         val WIDEST = listOf(16 to 0, 18 to 0, 18 to 0, 18 to 0)

@@ -3616,6 +3616,7 @@ local ON = {
         if LOOT.ms == "quest" then LOOT.full, LOOT.ms, LOOT.retry, LOOT.hold, LOOT.rare = false, nil, nil, nil, nil end
         LOOT.qStart = nil
         mark("quest", false)
+        N.spk.later()
     end,
     QUEST_REMOVED = function() if LOOT.QF.wait then LOOT.qfLanded(true) end end,      -- i175: an abandon's answer
     MERCHANT_SHOW = function() mark("merchant", true) end,
@@ -5095,7 +5096,23 @@ end
 function N.spk.stop(why)
     local sp = N.spk.on()
     if not sp then return end
-    if (why == "accept" and N.spk.accept) or (why ~= "accept" and N.spk.close) then pcall(sp.StopAll, sp) end
+    if not ((why == "accept" and N.spk.accept) or (why ~= "accept" and N.spk.close)) then return end
+    pcall(sp.StopAll, sp)
+    N.spk.at, N.spk.offer, N.spk.till = ev, LOOT.qfLast, (TN(function() return GetTime() end) or 0) + 2
+    N.spk.later()
+end
+-- Spoken queues a page closed before it was read (within its 0.4 s) at its next 0.1 s look AFTER the close: past our stop. So once more a
+-- moment after the stop, and after the game's own close (an Accept waits for the server); never once anything opened since the stop
+function N.spk.later()
+    local at, offer = N.spk.at, N.spk.offer
+    if not at or (TN(function() return GetTime() end) or 0) > N.spk.till then return end
+    pcall(C_Timer.After, 0.25, function()
+        for _, n in pairs(shownAt) do if n > at then return end end
+        if LOOT.qfLast ~= offer then return end          -- an offer another add-on took at once (i143): no window, its line stays
+        if (TN(function() return GetQuestID() end) or 0) ~= 0 or isOpen("quest") or isOpen("gossip") then return end
+        local sp = N.spk.on()
+        if sp then pcall(sp.StopAll, sp) end
+    end)
 end
 -- its windows off, in its own settings (the voice alone: Frame.Style "none"; no portrait; the minimap icon hidden; the welcome seen)
 function N.spk.hide()
@@ -5145,7 +5162,6 @@ function ACT.booknext()
 end
 
 function ACT.close()
-    N.spk.stop("close")
     local any = false
     if isOpen("quest") then any = true; CALL(function() CloseQuest() end) end
     if isOpen("merchant") then any = true; CALL(function() CloseMerchant() end) end
@@ -5164,6 +5180,7 @@ function ACT.close()
         CALL(function() if C_Bank and C_Bank.CloseBankFrame then C_Bank.CloseBankFrame() else CloseBankFrame() end end)
     end
     if not any then return false, "nothing open" end
+    N.spk.stop("close")
     return true
 end
 
@@ -10174,6 +10191,7 @@ do
                 b:RegisterForClicks("AnyDown", "AnyUp")
                 b:HookScript("PostClick", function(_, _, down) if down ~= false then pcall(N.closeClicked) end end)
                 N.closeBtn = b
+                b:HookScript("PreClick", function(_, _, down) if down ~= false then N.closeAny = anyOpenByEvent() end end)
             end)
         end
         if not N.closeBtn then return nil end
@@ -10185,7 +10203,7 @@ do
     end
     -- what ACT.close did besides the game's call: the voice stops, B's time noted, the room told
     function N.closeClicked()
-        pcall(function() N.spk.stop("close") end)
+        if N.closeAny ~= false then pcall(function() N.spk.stop("close") end) end      -- (nothing was open: a line playing goes on)
         N.backAt = TN(function() return GetTime() end)
         emitSoon()
     end
