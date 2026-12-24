@@ -254,9 +254,9 @@ class AddonTilesRoomTest {
         val r = room()
         open(r, "spoken")
         // Spoken 3.6+ (2026-11-27, PR 628): Places (was Zones), Readables (was Books), Bosses
-        assertEquals(listOf("core", "m.quests", "m.places", "m.readables", "m.bosses", "o.stopClose", "o.stopAccept"), cards(r).bandKeys())
+        assertEquals(listOf("core", "m.quests", "m.places", "m.readables", "m.bosses", "o.stopClose", "o.stopAccept", "read"), cards(r).bandKeys())
         // one short word per option, so every label can stay at Top's 25 px (it was "Stop on Accept", which shrank the band)
-        assertEquals(listOf("Version", "Quests", "Places", "Readables", "Bosses", "Stop on B", "On Accept"),
+        assertEquals(listOf("Version", "Quests", "Places", "Readables", "Bosses", "Stop on B", "On Accept", "Read quests"),
             AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).map { it.label })
         assertEquals("3.13.2", AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first().value)
         val places = AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first { it.key == "m.places" }
@@ -273,6 +273,27 @@ class AddonTilesRoomTest {
         assertEquals(GameUiTiles.Badge.SENT, AddonCards.badge(ThirdPartyAddons.SPOKEN))
         assertEquals("Keep it", AddonCards.lines(ThirdPartyAddons.SPOKEN, AddonCards.Env()).first().words.single())
         assertEquals(listOf("core"), cards(r).bandKeys())
+    }
+
+    /** Spoken's own Read quests: with no word from the game its state alone (no buttons), with one On / Off as Spoken has it */
+    @Test fun spokensOwnReadQuests() {
+        val a = ThirdPartyAddons.SPOKEN
+        SpokenRead.forget()
+        try {
+            installed("spoken", "spoken/quests"); ThirdPartyAddons.setCore(a, true); ThirdPartyAddons.setModule(a, a.modules[0], true)
+            val r = room(game = true); open(r, "spoken")
+            val none = bandButtons(r).size
+            shot(r, "add_23_band_spoken_read_unknown", scrollTo = 400f)
+            SpokenRead.onDoc(JSONObject().put("spoken", JSONObject().put("read", false).put("readCells", JSONObject().put("on", 7).put("off", 8))),
+                android.os.SystemClock.elapsedRealtime())
+            lay(r)
+            assertEquals("On and Off, last", none + 2, bandButtons(r).size)
+            assertTrue(cards(r).bandKeys().last() == "read")
+            shot(r, "add_24_band_spoken_read_off", scrollTo = 400f)
+            // a press with no game to take it: Spoken's value stays shown
+            tap(cards(r), bandButtons(r)[none]); lay(r)
+            assertEquals(SpokenRead.View(false, "No answer"), SpokenRead.view(true, android.os.SystemClock.elapsedRealtime()))
+        } finally { SpokenRead.forget() }
     }
 
     /** Spoken with no voice pack on, or one waiting for the restart, says so on the status line (player reports, 2026-12-22) */

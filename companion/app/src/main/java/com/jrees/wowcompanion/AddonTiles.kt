@@ -29,6 +29,7 @@ import kotlin.math.abs
  *    to turn it on and off"; for a base add-on Install / Uninstall IS that choice, PolestarGuide.set), one tap each way. Then Restart
  *    game while a change waits, then, only while installed and staying, the add-on's own lines (Polestar's Quest tracking Vanilla /
  *    Polestar and QoL switches - the design's section 5; Spoken's modules and stop rules). A line that cannot act now is not drawn (C10).
+ *    Spoken's last line is READ QUESTS ([SpokenRead]): Spoken's own setting, shown and set in the game, never kept here.
  *  - The labels are fitted one by one from Top's 25 px, as Top's band does (one short word per option, so none shrinks in English).
  *  - The status line says only state the value word does not (Restarting..., No Wi-Fi, No space, no voice pack on), never what a setting does. No
  *    by-line (design section 5). NEWER VERSIONS (the user, 2026-11-29: "new version notices that can be updated from the apps addons"):
@@ -46,9 +47,9 @@ object AddonCards {
 
     /** what the band's lines depend on beyond the add-on: the game is up (Restart), a restart was pressed (it runs ~20 s), the armed
      *  two-tap ("<addon>.uninstall"), the character (Polestar's per-character switches), the add-ons whose own tab of ours can show
-     *  now ([opens]: AddonOpen.canShow; their band's Open line) */
+     *  now ([opens]: AddonOpen.canShow; their band's Open line), Spoken's own Read quests ([reading]) */
     data class Env(val gameRunning: Boolean = false, val restarting: Boolean = false, val armed: String? = null, val who: String? = null,
-                   val opens: Set<String> = emptySet())
+                   val opens: Set<String> = emptySet(), val reading: SpokenRead.View = SpokenRead.NO_GAME)
 
     /** one line of a band: an [action] (ONE button, [words][0]) or a choice of [words] ([chosen] lit, -1 = none); [label] / [value] in
      *  the label column (null label = a line across, the card's own choice as Top's first line); [signs] = On / Off with the eye signs */
@@ -179,6 +180,10 @@ object AddonCards {
             out += Line("m.${m.id}", m.title, v, listOf("On", "Off"), if (on) 0 else 1)
         }
         for (o in a.options) out += Line("o.${o.id}", OPTION_LABELS[o.id] ?: o.title, null, listOf("On", "Off"), if (ThirdPartyAddons.option(a, o)) 0 else 1)
+        // Spoken's own Read quests: last, so no line moves when the game's word comes; no buttons while it is not known (C10)
+        if (a.id == ThirdPartyAddons.SPOKEN.id) env.reading.let { v ->
+            out += Line("read", "Read quests", v.value, if (v.on == null) emptyList() else listOf("On", "Off"), when (v.on) { true -> 0; false -> 1; null -> -1 })
+        }
         // Polestar's per-character switches: only with a character (no dead stops)
         if (a.base && env.who != null)
             for ((bit, label) in PQ) out += Line("pq.$bit", label, null, listOf("On", "Off"), if (PolestarQol.on(env.who, bit)) 0 else 1)
@@ -201,16 +206,22 @@ object AddonCards {
     }
 
     /** the band's one status line: state the card's value word does not already say, in few words (the terse rule, design
-     *  0.2: "used only for state, never for explanations"): Restarting..., No Wi-Fi, No space, Spoken's voice packs ([packs]);
+     *  0.2: "used only for state, never for explanations"): Restarting..., No Wi-Fi, No space, Spoken's voice packs ([packs]) and
+     *  its reading switched off ([silent]);
      *  otherwise empty (a download's % is the card's value, its bar the first line's action place) */
     fun status(a: ThirdPartyAddons.Addon, env: Env, tr: (String) -> String = { it }): String {
         if (env.restarting) return tr("Restarting...")
         return when (ThirdPartyAddons.status(a, "core").kind) {
             ThirdPartyAddons.Kind.WAITING_WIFI -> tr("No Wi-Fi")
             ThirdPartyAddons.Kind.NO_SPACE -> tr("No space")
-            else -> (packs(a, env) ?: ThirdPartyAddons.updateLine(a))?.let(tr) ?: ""
+            else -> (packs(a, env) ?: silent(a, env) ?: ThirdPartyAddons.updateLine(a))?.let(tr) ?: ""
         }
     }
+
+    /** Spoken's quest voices are in and Spoken itself does not read quests: why it is silent (known only from the running game) */
+    private fun silent(a: ThirdPartyAddons.Addon, env: Env): String? =
+        if (a.id == ThirdPartyAddons.SPOKEN.id && env.reading.on == false && ThirdPartyAddons.coreInstalled(a) && ThirdPartyAddons.present(a, "quests"))
+            "Quest reading is off in Spoken" else null
 
     /** Spoken's voice packs (player reports, 2026-12-22: "Installed", and silent): one is downloaded and waits for the game's restart
      *  (the core alone: no word of a pack), or the core is in and no pack is on (one still moving out is still read) */
@@ -257,6 +268,7 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         val again = { post { refresh() } }
         context.atHostEnd(ThirdPartyAddons.onChange { again() })
         context.atHostEnd(Settings.onChange { again() })
+        context.atHostEnd(SpokenRead.onChange { again() })
         context.atHostEnd(Theme.onChange { postInvalidate() })
     }
 
@@ -264,7 +276,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
 
     private fun env() = AddonCards.Env(host.gameRunning(), SystemClock.elapsedRealtime() - restartAt < RESTART_MS,
         armed?.takeIf { SystemClock.elapsedRealtime() - armedAt < ARM_MS }, GameUi.character,
-        AddonOpen.TABLE.filter { (_, d) -> runCatching { host.addonCanOpen(d) }.getOrDefault(false) }.keys)
+        AddonOpen.TABLE.filter { (_, d) -> runCatching { host.addonCanOpen(d) }.getOrDefault(false) }.keys,
+        SpokenRead.view(host.gameRunning(), SystemClock.elapsedRealtime()))
 
     private fun slots() = AddonCards.slots()
 
@@ -289,7 +302,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         val band = grid.band?.let { GameUiTiles.band(it.l, it.t, it.w, gl, noteH) }
         // an action's ONE button keeps the red button's own proportions (a 600 px plate reads as a bar, not a button)
         val buttons = band?.lines?.mapIndexed { i, lb ->
-            lb.buttons.map { b ->
+            if (lines.getOrNull(i)?.words?.isEmpty() == true) emptyList<RectF>()          // a line that only says its state (Read quests)
+            else lb.buttons.map { b ->
                 val r = RectF(b.l, b.t, b.r, b.b)
                 val one = lines.getOrNull(i)?.let { it.action || it.isBar } == true
                 if (one && r.width() > ACTION_W) r.right = r.left + ACTION_W
@@ -392,6 +406,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
             line.key == "update" -> ThirdPartyAddons.takeUpdate(a)                                   // the ONLY way a newer version downloads
             line.key == "goback" -> ThirdPartyAddons.goBack(a)                                       // "Go back to the tested version"
             line.key == "qt" -> PolestarGuide.set(Settings.QUEST_TRACKING.getOrNull(k) == "polestar")   // Vanilla / Polestar
+            line.key == "read" -> SpokenRead.press(on, host.gameRunning(), now) { pad, col, no ->
+                TapBridge.tap(context, pad, SpokenRead.ROW, col) { no() } }                          // Spoken's own setting, in the game
             line.key.startsWith("pq.") -> PolestarQol.set(GameUi.character, line.key.removePrefix("pq.").toInt(), on)
             line.key.startsWith("m.") -> a.modules.firstOrNull { it.id == line.key.removePrefix("m.") }?.let { ThirdPartyAddons.setModule(a, it, on) }
             line.key.startsWith("o.") -> a.options.firstOrNull { it.id == line.key.removePrefix("o.") }?.let { ThirdPartyAddons.setOption(a, it, on) }
@@ -433,6 +449,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
         // a download moves: its % and the band's line follow; an armed Uninstall disarms visibly
         if (busy || selected?.let { s -> l.slots.firstOrNull { it.id == s } }?.let { a -> a.modules.any {
                 ThirdPartyAddons.status(a, it.id).kind == ThirdPartyAddons.Kind.DOWNLOADING } } == true) redrawIn(1000)
+        // Read quests: a press's word moves on, and an answer grown old (the game gone) is no longer shown
+        l.lines.firstOrNull { it.key == "read" && it.words.isNotEmpty() }?.let { redrawIn(if (it.value == SpokenRead.PLAIN) 5000 else 1000) }
     }
 
     /** the well: the world's colour, the picture, the dim while not installed, the dark edge */

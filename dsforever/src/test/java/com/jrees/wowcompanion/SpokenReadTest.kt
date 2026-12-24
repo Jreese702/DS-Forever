@@ -1,0 +1,107 @@
+package com.jrees.wowcompanion
+
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/**
+ * Spoken's own Read quests on its card ([SpokenRead], Interact i207): the card shows what the game says, a press is ONE tap, a change
+ * made inside Spoken is only shown (never pressed back), and what is not known is said. The add-on's side: tools/interact_tests/t_spokenread.lua.
+ */
+class SpokenReadTest {
+    @Before fun up() = SpokenRead.forget()
+    @After fun down() = SpokenRead.forget()
+
+    private val taps = ArrayList<Int>()
+    private var lands = true
+    private fun doc(read: Boolean?, cells: Boolean = true) = JSONObject().put("type", "interact").put("pad", JSONObject()).put("spoken",
+        JSONObject().put("close", true).put("accept", false).apply {
+            if (read != null) { put("read", read); if (cells) put("readCells", JSONObject().put("on", 7).put("off", 8)) }
+        })
+    private fun press(on: Boolean, now: Long, up: Boolean = true) = SpokenRead.press(on, up, now) { _, col, _ -> taps += col; lands }
+    private fun view(now: Long, up: Boolean = true) = SpokenRead.view(up, now)
+
+    @Test fun whatIsNotKnownIsSaid() {
+        assertEquals(SpokenRead.NO_GAME, view(1_000))
+        SpokenRead.onDoc(doc(true), 1_000)
+        assertEquals(SpokenRead.View(true, SpokenRead.PLAIN), view(1_000))
+        assertEquals("the game is closed: its last word is not shown", SpokenRead.NO_GAME, view(1_000, up = false))
+        assertEquals("nor an old one", SpokenRead.NO_GAME, view(1_001 + SpokenRead.FRESH_MS))
+        SpokenRead.onDoc(doc(null), 50_000)                              // an older add-on, or Spoken's quests not loaded
+        assertEquals(SpokenRead.NO_ANSWER, view(50_000))
+        SpokenRead.onDoc(JSONObject().put("type", "interact"), 51_000)   // Spoken itself not loaded
+        assertEquals(SpokenRead.NO_ANSWER, view(51_000))
+        press(true, 51_000); press(false, 51_000)
+        assertTrue("nothing to press", taps.isEmpty())
+    }
+
+    @Test fun aPressIsOneTapAndTheGameAnswers() {
+        SpokenRead.onDoc(doc(false), 1_000)
+        press(false, 1_100)
+        assertTrue("Spoken has it already", taps.isEmpty())
+        press(true, 1_200)
+        assertEquals(listOf(7), taps)
+        assertEquals("still Spoken's value", SpokenRead.View(false, "Waiting"), view(1_300))
+        press(true, 1_400)
+        assertEquals("one press at a time", listOf(7), taps)
+        SpokenRead.onDoc(doc(true), 1_500)
+        assertEquals(SpokenRead.View(true, SpokenRead.PLAIN), view(1_500))
+        press(false, 1_600)
+        assertEquals(listOf(7, 8), taps)
+    }
+
+    @Test fun aChangeInsideSpokenIsNeverPressedBack() {
+        SpokenRead.onDoc(doc(false), 1_000)
+        press(true, 1_100); SpokenRead.onDoc(doc(true), 1_200)
+        var told = 0
+        val off = SpokenRead.onChange { told++ }
+        for (k in 1..5) SpokenRead.onDoc(doc(false), 1_200L + k * 10_000L)
+        off()
+        assertEquals("told once", 1, told)
+        assertEquals(SpokenRead.View(false, SpokenRead.PLAIN), view(51_200))
+        assertEquals("only the player's own press", listOf(7), taps)
+    }
+
+    @Test fun aPressWithoutAnAnswerSaysSo() {
+        SpokenRead.onDoc(doc(false), 1_000)
+        press(true, 1_000)
+        assertEquals(SpokenRead.View(false, "No answer"), view(1_000 + SpokenRead.ASK_MS))
+        assertEquals(SpokenRead.View(false, SpokenRead.PLAIN), view(1_000 + SpokenRead.SAY_MS))
+        SpokenRead.onDoc(doc(false), 20_000)
+        lands = false
+        press(true, 20_000)
+        assertEquals("the tap could not go", "No answer", view(20_000).value)
+        SpokenRead.onDoc(doc(false, cells = false), 40_000)
+        press(true, 40_000)
+        assertEquals("no cell: no tap", 2, taps.size)
+        assertEquals("No answer", view(40_000).value)
+    }
+
+    // ---------------------------------------------------------------- the card
+    private fun installed(vararg keys: String, run: () -> Unit) {
+        val f = ThirdPartyAddons::class.java.getDeclaredField("stateJ").apply { isAccessible = true }
+        val was = f.get(ThirdPartyAddons)
+        val a = ThirdPartyAddons.SPOKEN
+        val j = JSONObject()
+        for (k in keys) j.put("${a.id}/$k", JSONObject().put("in", a.pkgs().first { it.first == k }.second.tag))
+        f.set(ThirdPartyAddons, j)
+        try { run() } finally { f.set(ThirdPartyAddons, was) }
+    }
+
+    @Test fun theOffLineOnlyWhenThatIsWhy() {
+        val a = ThirdPartyAddons.SPOKEN
+        fun say(v: SpokenRead.View) = AddonCards.status(a, AddonCards.Env(gameRunning = true, reading = v))
+        val off = SpokenRead.View(false, SpokenRead.PLAIN)
+        installed("core", "quests") {
+            assertEquals("Quest reading is off in Spoken", say(off))
+            for (v in listOf(SpokenRead.View(true, SpokenRead.PLAIN), SpokenRead.NO_GAME, SpokenRead.NO_ANSWER)) assertEquals("", say(v))
+            assertEquals("", AddonCards.status(ThirdPartyAddons.MANNERS, AddonCards.Env(gameRunning = true, reading = off)))
+        }
+        installed("core", "places") { assertEquals("no quest voices: not the reason", "", say(off)) }
+        installed { assertNull(AddonCards.lines(a, AddonCards.Env()).firstOrNull { it.key == "read" }) }
+    }
+}
