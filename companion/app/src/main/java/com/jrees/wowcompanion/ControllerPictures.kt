@@ -42,7 +42,7 @@ object ControllerPictures {
 
     /** the ids with a picture of their own (every Controller tile) */
     val IDS = setOf(ABXY, GLYPHS, PET_B, SMART_Y, PAUSE, ITEM, SPELL, CLASS_L, CLASS_R, GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID,
-        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS, RETICLE_TIP, MELEE_SWAP)
+        ATTACK_CAST, GameUi.SHOT_ID, HOLD_TIME, CD_NUMBERS, RETICLE_TIP, MELEE_SWAP, FIGHT_START)
 
     const val ABXY = "abxy"; const val GLYPHS = "glyphs"; const val PET_B = "petb"; const val SMART_Y = "smarty"
     const val PAUSE = "pause"; const val ITEM = "item"; const val SPELL = "spell"; const val CLASS_L = "classL"; const val CLASS_R = "classR"
@@ -55,6 +55,8 @@ object ControllerPictures {
     const val RETICLE_TIP = "reticletip"
     /** m240 -> p76: Settings' "In melee spells" tile (On / Off: this character's In melee spells, In combat only) */
     const val MELEE_SWAP = "meleeswap"
+    /** m252: Settings' "Combat bars start" tile (When you attack / Only in combat; Look.on = When you attack) */
+    const val FIGHT_START = "fightstart"
     /** m240's picture: a melee strike and a ranged shot (icons.pak file ids: Raptor Strike's and Arcane Shot's; samples only) */
     const val ICON_MELEE = 132223
     const val ICON_RANGED = 132218
@@ -126,6 +128,7 @@ object ControllerPictures {
             CD_NUMBERS -> cdNumbers(c, look)
             RETICLE_TIP -> reticleTip(c, look)
             MELEE_SWAP -> meleeSwap(c, look)
+            FIGHT_START -> fightStart(c, look)
         }
     }
 
@@ -583,6 +586,34 @@ object ControllerPictures {
         pS.color = if (lit) Theme.gold else Theme.bronzeDim; pS.strokeWidth = 2.4f
         c.drawLine(84f, 54f, 120f, 54f, pS); c.drawLine(120f, 54f, 112f, 47f, pS); c.drawLine(120f, 54f, 112f, 61f, pS)
         swords(c, 160f, 54f, 30f, lit)
+    }
+
+    /** m252 Combat bars start: a pull from left to right - your attack (the swords), then the fight (the enemy hit) - and under it the
+     *  combat buttons, there from the swords on (When you attack) or only from the hit on (Only in combat); the band walks the pull */
+    private fun fightStart(c: Canvas, look: Look) {
+        val xAtk = 48f; val xHit = 124f; val end = 204f; val y = 58f
+        val from = if (look.on) xAtk else xHit
+        val at = if (look.t > 0f) 12f + (end - 12f) * ((look.t % 3.6f) / 3f).coerceAtMost(1f) else end
+        // the line of time: dim, gold while the combat buttons are up
+        pS.strokeWidth = 3f; pS.color = Theme.bronzeDim; c.drawLine(12f, y, end, y, pS)
+        if (at > from) { pS.color = Theme.gold; c.drawLine(from, y, at, y, pS) }
+        // your attack, then the fight: the enemy's plate losing health with the hit
+        swords(c, xAtk, 30f, 18f, at >= xAtk)
+        val np = RectF(xHit - 6f, 24f, xHit + 66f, 36f)
+        val hit = at >= xHit
+        pF.color = Color.rgb(40, 20, 16); c.drawRoundRect(np, 2f, 2f, pF)
+        pF.color = Color.rgb(200, 40, 30)
+        c.drawRect(np.left + 2f, np.top + 2f, np.left + 2f + (np.width() - 4f) * (if (hit) 0.6f else 1f), np.bottom - 2f, pF)
+        pS.color = Color.rgb(176, 150, 100); pS.strokeWidth = 1f; c.drawRoundRect(np, 2f, 2f, pS)
+        for (x in floatArrayOf(xAtk, xHit)) { pF.color = if (at >= x) Theme.gold else Theme.bronzeDim; c.drawCircle(x, y, 4.5f, pF) }
+        // the buttons: the combat spells once the bars have started, empty places before
+        for (i in 0 until 4) {
+            val x = 40f + i * 36f
+            if (at >= from && (look.t > 0f || x + 14f >= from)) icon(c, SAMPLE_SPELLS[i], x, 70f, 28f, SPELLS[i % SPELLS.size], dim = false)
+            else { pF.color = Color.argb(150, 12, 12, 14); c.drawRoundRect(RectF(x, 70f, x + 28f, 98f), 3f, 3f, pF)
+                pS.color = Theme.bronzeDim; pS.strokeWidth = 1f; c.drawRoundRect(RectF(x, 70f, x + 28f, 98f), 3f, 3f, pS)
+                pF.color = Color.BLACK }                                   // (its alpha would dim the next icon)
+        }
     }
 
     /** Combat Auto Shot: the shot's icon with the swing timer's arc round it (Off: dark), the third choice's leaf for Smart */

@@ -290,6 +290,9 @@ class SettingsView(context: Context, val onReload: () -> Unit) : View(context) {
      *  game yet, or an add-on before m240 */
     var swapDoc: () -> PadMapModel.SwapDoc? = { null }
         get() = hub?.swapDoc ?: field
+    /** m252 COMBAT BARS START: the last padmap's word; null = no game yet, or an add-on before m252 (no tile) */
+    var startDoc: () -> PadMapModel.StartDoc? = { null }
+        get() = hub?.startDoc ?: field
     /** m240: sends one batch of padtab taps (the host's padTabTap: the talents pad); false = not sent */
     var padTabTaps: (List<Pair<String, Int>>) -> Boolean = { false }
         get() = hub?.padTabTaps ?: field

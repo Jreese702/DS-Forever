@@ -209,14 +209,38 @@ class HomeGrow(staleMs: Long = 20_000L) {
     private var attackWas = false                   // the last word of each, to see a START (false -> true)
     private var fightWas = false
     private var minimized = false
+    private var combatOnly = false                  // Combat bars start = Only in combat: the auto-attack's word is no start
+    private var attackSaid = false                  // the auto-attack's last word as the game said it, and when
+    private var attackAt = -1L
     private var armed = false                       // Top screen live: the router's own switch (the padmap's `fight`, the Wings' word)
 
     /** a document said the auto-attack is [on] at [now] */
     fun noteAttack(on: Boolean, current: Boolean, now: Long) {
         if (!current) return
+        attackSaid = on; attackAt = now
+        attackWord(on && !combatOnly, now)
+    }
+
+    private fun attackWord(on: Boolean, now: Long) {
         if (on && !attackWas) minimized = false     // an auto-attack STARTS (a new target): the controller grows again
         attackWas = on
-        attack.note(on, current, now)
+        attack.note(on, true, now)
+    }
+
+    /**
+     * COMBAT BARS START (PadMap m252, issue 757; the owner's pick 2026-12-23: "It covers every bar at once, so the picture always matches
+     * what a press casts"): with Only in combat ([only]) the add-on's switch waits for the game's combat, so the auto-attack's word grows
+     * nothing here either. A change during a running attack counts at once: the last word (while it is not stale) is taken again.
+     * [switched] = the add-on's own switch now (the padmap's `fight`): back to When you attack with an attack the add-on no longer counts,
+     * the grow stays down as after a let-go. -> true when the setting changed
+     */
+    fun noteStart(only: Boolean, switched: Boolean, now: Long): Boolean {
+        if (only == combatOnly) return false
+        combatOnly = only
+        if (attackAt < 0) return true
+        attackWord(attackSaid && !only, attackAt)   // (its own time: a stale word stays stale)
+        if (!only && attackSaid && !switched) minimize(now)
+        return true
     }
 
     /** a document said the player is in combat ([on]) at [now] */

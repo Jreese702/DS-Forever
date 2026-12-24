@@ -127,6 +127,61 @@ class CastBarAttackStartTest {
         assertFalse(strip(home).fightNow); assertEquals(0, cellOf(home, 0))
     }
 
+    /** the add-on's padmap (PadMap m252): [start] = its `face.start` ("attack" / "combat"; null = an add-on before m252), [fight] its switch */
+    private fun padmap(home: HomeView, start: String?, fight: Boolean = false, combat: Boolean = false) {
+        val face = JSONObject().put("cc", true).also { if (start != null) it.put("start", start) }
+        home.onPadMap(PadMapModel.parse(JSONObject().put("type", "padmap").put("v", "m252").put("m", JSONObject().put("page", 1)
+            .put("sets", JSONArray()).put("face", face).also { if (fight) it.put("fight", true); if (combat) it.put("combat", true) }))!!)
+        ShadowLooper.idleMainLooper()
+    }
+
+    /** m252 COMBAT BARS START, Only in combat: the attack before the pull changes nothing on Home or the bar; the fight word does; the
+     *  fight's end goes back even while still swinging */
+    @Test fun onlyInCombatWaitsForTheFight() {
+        val home = page()
+        padmap(home, "combat")
+        state(home, c = false, aa = true)
+        assertFalse("an attack before the pull: the bar keeps its own set", strip(home).fightNow)
+        assertFalse(home.fightShown())
+        assertEquals(0, cellOf(home, 0))
+        padmap(home, "combat", fight = true, combat = true)
+        state(home, c = true, aa = true)
+        assertTrue("the fight: the In-combat set", strip(home).fightNow); assertEquals(9, cellOf(home, 0))
+        padmap(home, "combat")
+        state(home, c = false, aa = true)
+        assertFalse("the fight over, still swinging: its own set again", strip(home).fightNow); assertEquals(0, cellOf(home, 0))
+    }
+
+    /** a change while the attack runs counts at once, both ways, with no further word on the attack */
+    @Test fun aChangeDuringAnAttackCountsAtOnce() {
+        val home = page()
+        padmap(home, "attack", fight = true)
+        state(home, c = false, aa = true)
+        assertTrue(strip(home).fightNow)
+        padmap(home, "combat")
+        assertFalse("Only in combat: back at once", home.fightShown()); assertFalse(strip(home).fightNow)
+        padmap(home, "attack", fight = true)
+        assertTrue("When you attack: up again at once", home.fightShown()); assertTrue(strip(home).fightNow)
+        padmap(home, "combat")
+        padmap(home, "attack", fight = false)
+        assertFalse("an attack the add-on no longer counts brings nothing up", home.fightShown())
+    }
+
+    /** an add-on before m252 says nothing: the attack grows Home as ever, and Settings has no tile */
+    @Test fun anOlderAddOnIsAsBefore() {
+        val home = page()
+        padmap(home, null, fight = true)
+        state(home, c = false, aa = true)
+        assertTrue(strip(home).fightNow); assertEquals(9, cellOf(home, 0))
+        val old = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m251","m":{"page":1,"sets":[],"face":{"cc":true}}}"""))!!
+        assertEquals(null, old.fightStart); assertEquals(null, PadMapModel.startDoc(old))
+        val now = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m252","m":{"page":1,"sets":[],"combat":true,"face":{"start":"combat"}}}"""))!!
+        assertEquals(PadMapModel.StartDoc(only = true, combat = true), PadMapModel.startDoc(now))
+        val p4 = listOf(39, 38, 0, 37).map { PadMapModel.ROW_PADTAB to it }
+        assertEquals(p4 + (PadMapModel.ROW_PADTAB to 28), PadMapModel.fightStartCells(false))
+        assertEquals(p4 + (PadMapModel.ROW_PADTAB to 29), PadMapModel.fightStartCells(true))
+    }
+
     @Test fun theWcLogWords() {
         assertEquals("In-combat set", CastStripModel.layerWord("f"))
         assertEquals("Party mode set", CastStripModel.layerWord("p"))

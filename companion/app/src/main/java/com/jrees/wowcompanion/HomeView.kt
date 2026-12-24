@@ -1240,6 +1240,9 @@ class HomeView(
         castView.smartYIcon = map.qitem?.icon?.takeIf { it > 0 } ?: map.smartY?.icon ?: 0     // m61: Smart Y's food / drink; m74: a quest item first
         val fightWas = fightNow
         fightNow = map.fight                                            // m49: A / X / Y's switch (start attack / auto-repeat / combat)
+        // m252 COMBAT BARS START: Only in combat = an attack out of combat grows nothing here (the add-on's switch waits too); a change
+        // counts at once, before the switch's edges below read the grow
+        if (grow.noteStart(map.fightStart == "combat", map.fight, System.currentTimeMillis())) tick()
         applyDpad()                                                      // Track C: the D-pad's In-combat spells, in fights only
         topFightSync(fightWas, map.fight, map.combat)                    // the 11-23 B rule: the band follows the add-on's give-back / re-arm
         growFightSync(fightWas, map.fight, map.combat)                   // issue 725: Grow follows them too, out of a fight

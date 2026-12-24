@@ -1407,6 +1407,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         settingsView.smartDoc = { lastPadMap?.smartBuffs }
         settingsView.petB = { petBNow }                                     // B: pet follow's row (a pet class only)
         settingsView.swapDoc = { PadMapModel.swapDoc(lastPadMap) }          // m240: the melee / range swap's tile
+        settingsView.startDoc = { PadMapModel.startDoc(lastPadMap) }        // m252: Combat bars start's tile
         settingsView.padTabTaps = { cells -> padTabTap(cells) }
         settingsView.smartNow = { lastPadMap?.smartY?.kind }                // m127: the row Y would act on now
         settingsView.smartTaps = { cells -> TapBridge.tapsSpaced(this, spellsPad ?: questsPad, cells, 120L) }   // the user 11-11: Pick added nothing - a repeated cell inside 0.25 s was swallowed (as Polestar's digits)
