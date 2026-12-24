@@ -246,6 +246,7 @@ object GameLife {
         if (ended) { val by = closer; val c = crashOf(by, now); runCatching { record(by, c) }; return }
         ended = true
         endedAt = now
+        SpokenRead.gone()                                    // Spoken's value went with the game
         LastRun.gameEnded()
         val ran = if (startedAt == 0L) 0L else now - startedAt
         val mem = memAvailableMiB()?.let { "$it MiB" } ?: "unknown"

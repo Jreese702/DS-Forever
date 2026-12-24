@@ -137,6 +137,7 @@ class InteractView(context: Context) : View(context) {
     fun update(msg: JSONObject, current: Boolean = true) {
         lastDocAt = System.currentTimeMillis()
         tradeStopSync(msg, current)
+        if (current) SpokenRead.onDoc(msg, android.os.SystemClock.elapsedRealtime())
         if (current) spokenSync(msg)
         if (current) qtModeSync(msg)
         if (current) takeLootGone(msg, doc?.optJSONObject("loot"))
