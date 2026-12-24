@@ -104,7 +104,9 @@ object ProfessionsModel {
                    /** the game's professions window is shown (its book or a page), and the book cell's column (its Professions button) */
                    val win: Boolean = false, val bslot: Int? = null,
                    /** B cancels the craft now (addon p12: while a craft runs, B is the game's own /stopcasting and the room stays) */
-                   val bstop: Boolean = false) {
+                   val bstop: Boolean = false,
+                   /** add-on p32: a companion add-on's buttons (LevelSmith's Guide tab): key -> its cell's column on the secure row */
+                   val gkeys: Map<String, Int> = emptyMap()) {
         /** the game's word for [key], or [fallback] (English) when the addon did not send it */
         fun word(key: String, fallback: String): String = str[key] ?: fallback
         /** the tabs, in the game's order: every listed line with a crafting page (class-only lines only for their class) */
@@ -179,6 +181,8 @@ object ProfessionsModel {
         p.optJSONObject("ctl")?.let { c -> for (k in c.keys()) ctl[k] = c.optInt(k) }
         val rows = HashSet<String>()
         p.optJSONObject("pad")?.optJSONObject("rows")?.let { r -> for (k in r.keys()) rows.add(k) }
+        val gkeys = HashMap<String, Int>()
+        p.optJSONObject("gkeys")?.let { g -> for (k in g.keys()) g.int(k)?.let { gkeys[k] = it } }
         val busy = p.optJSONObject("busy")?.let { b ->
             val cast = b.optJSONObject("cast")
             Busy(b.optInt("id"), b.optInt("n"), b.optInt("made"), b.int("left"), cast?.int("d"), cast?.int("el"))
@@ -190,7 +194,7 @@ object ProfessionsModel {
         return Overview(list, p.int("open"), p.optBoolean("foreign"), p.int("sel"), p.str("selName"), busy,
             p.optBoolean("cb"), ctl, rows, full, p.str("openName"), if (p.has("openListed")) p.optBoolean("openListed") else true, words,
             p.optBoolean("held"), p.str("heldWhy"), p.str("mode"), p.optBoolean("back"), p.int("cslot"), p.optBoolean("tabs"),
-            p.optBoolean("win"), p.int("bslot"), p.optBoolean("bstop"))
+            p.optBoolean("win"), p.int("bslot"), p.optBoolean("bstop"), gkeys)
     }
 
     fun parseBook(p: JSONObject): Book {
@@ -523,6 +527,11 @@ object ProfessionsModel {
     private fun ctlTap(ov: Overview, key: String): Tap? =
         if (ROW_CTL in ov.padRows) ov.ctl[key]?.let { Tap(ROW_CTL, it) } else null
 
+    /** add-on p32: one press of LevelSmith's Guide tab ([key]: "opt:2", "trainer", "shop:1", ...); null = an older add-on, or LevelSmith's
+     *  bridge has no such key. No game action: LevelSmith changes what it shows and sends its guide again */
+    fun guideTap(ov: Overview?, key: String): Tap? =
+        if (ov != null && ROW_OPEN in ov.padRows) ov.gkeys[key]?.let { Tap(ROW_OPEN, it) } else null
+
     /** p24 (voice): the app's search keyboard up ([on]) / down: B the room's while it is up (no game action); null = an older add-on */
     fun kbdTap(ov: Overview?, on: Boolean): Tap? = ov?.let { ctlTap(it, if (on) "kbd" else "nokbd") }
 
@@ -759,14 +768,49 @@ object ProfessionsModel {
      */
     class GuideMat(val item: Int, val name: String?, val need: Int, val have: Int)
     class GuideTrain(val rank: String, val status: String, val at: Int, val level: Int, val trainer: String?, val zone: String?,
-                     val how: String?)
+                     val how: String?,
+                     /** [more]: another trainer teaches it too; [spot]: where this one stands, for a pin on our map */
+                     val more: Boolean = false, val spot: GuideSpot? = null)
+    /** a place: world yards on continent [cont] ([wx], [wy]) and 0..1 on zone map [map] ([x], [y]), as [CustomPin.Pin] keeps them */
+    class GuideSpot(val cont: Int, val wx: Double, val wy: Double, val map: Int, val x: Double, val y: Double)
+    /** a recipe the step can be done with: [n] = its key ("opt:n"), its own for as long as it is listed, [guide] the route's own, [cur] the
+     *  one the step uses now, [tag] LevelSmith's few words on it, [can] how many can be made now */
+    class GuideOpt(val n: Int, val rid: Int, val name: String, val tag: String?, val diff: String?, val can: Int?, val guide: Boolean, val cur: Boolean)
+    /** LevelSmith's shopping list (`lsshop`), sent only while it is open here */
+    class ShopRow(val item: Int, val name: String?, val n: Int, val vendor: Boolean, val cost: Long?)
+    class Shop(val who: String, val prof: String, val toNext: Boolean, val until: Int, val cost: Long, val unpriced: Int, val more: Int,
+               val rows: List<ShopRow>)
+
+    /** an `lsshop` message, or null when the list is closed (`off`) or it is not one this room understands */
+    fun parseShop(msg: JSONObject): Shop? {
+        val p = msg.optJSONObject("p") ?: return null
+        if (msg.optString("type") != "lsshop" || p.optBoolean("off")) return null
+        val rows = ArrayList<ShopRow>()
+        p.optJSONArray("rows")?.let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                rows.add(ShopRow(o.int("id") ?: 0, o.str("name"), o.int("n") ?: continue, o.optBoolean("vendor"),
+                    if (o.has("cost")) o.optDouble("cost", 0.0).toLong() else null))
+            }
+        }
+        return Shop(msg.str("who") ?: "", p.str("prof") ?: return null, p.str("scope") == "rank", p.int("until") ?: 300,
+            p.optDouble("cost", 0.0).toLong(), p.int("unp") ?: 0, p.int("more") ?: 0, rows)
+    }
+
+    /** the shopping list for guide [g]'s page: the same profession and, when both say, the same character */
+    fun shopFor(s: Shop?, g: Guide?): Shop? =
+        s?.takeIf { g != null && it.prof.equals(g.prof, ignoreCase = true) && (it.who.isEmpty() || g.who.isEmpty() || it.who == g.who) }
+
     class Guide(val who: String, val prof: String, val skill: Int, val total: Int, val done: Boolean, val stepNo: Int, val steps: Int,
                 val recipe: String?, val rid: Int?, val crafts: Int, val to: Int, val learned: Boolean, val get: String?,
                 val mats: List<GuideMat>, val train: GuideTrain?,
                 /** the game shows the step's recipe grey already (no more points): [alt] = LevelSmith's live advice */
                 val grey: Boolean = false, val alt: String? = null,
                 /** the step's skill range starts here (0 = not said); [diff] its difficulty word ("orange", "yellow", ...) */
-                val from: Int = 0, val diff: String? = null)
+                val from: Int = 0, val diff: String? = null,
+                /** the recipes the step can be done with (empty: only the guide's own); [advice] = LevelSmith picks among them by itself
+                 *  (null: an older bridge) */
+                val opts: List<GuideOpt> = emptyList(), val advice: Boolean? = null)
 
     /** an `lsguide` message, or null when it is not one this room understands */
     fun parseGuide(msg: JSONObject): Guide? {
@@ -783,12 +827,26 @@ object ProfessionsModel {
         }
         val t = p.optJSONObject("train")
         val train = t?.str("rank")?.let { rank ->
-            GuideTrain(rank, t.str("st") ?: "", t.int("at") ?: 0, t.int("lvl") ?: 0, t.str("who"), t.str("zone"), t.str("how"))
+            GuideTrain(rank, t.str("st") ?: "", t.int("at") ?: 0, t.int("lvl") ?: 0, t.str("who"), t.str("zone"), t.str("how"),
+                t.optBoolean("more"), t.optJSONObject("pos")?.let { o ->
+                    fun d(k: String) = o.optDouble(k, Double.NaN).takeIf { !it.isNaN() }
+                    GuideSpot(o.int("c") ?: return@let null, d("wx") ?: return@let null, d("wy") ?: return@let null, o.int("m") ?: return@let null,
+                        d("x") ?: return@let null, d("y") ?: return@let null)
+                })
+        }
+        val opts = ArrayList<GuideOpt>()
+        p.optJSONArray("opts")?.let { a ->
+            for (i in 0 until a.length()) {
+                val o = a.optJSONObject(i) ?: continue
+                opts.add(GuideOpt(o.int("k") ?: continue, o.int("id") ?: continue, o.str("name") ?: continue, o.str("tag"), o.str("diff"), o.int("can"),
+                    o.optBoolean("guide"), o.optBoolean("cur")))
+            }
         }
         return Guide(msg.str("who") ?: "", prof, p.int("skill") ?: 0, p.int("total") ?: 300, p.optBoolean("done"),
             p.int("n") ?: 0, p.int("of") ?: 0, step?.str("name"), step?.int("rid")?.takeIf { it > 0 }, step?.int("n") ?: 0,
             step?.int("to") ?: 0, step?.optBoolean("learned", true) ?: true, step?.str("get"), mats, train,
-            step?.optBoolean("grey") ?: false, step?.str("alt"), step?.int("from") ?: 0, step?.str("diff"))
+            step?.optBoolean("grey") ?: false, step?.str("alt"), step?.int("from") ?: 0, step?.str("diff"),
+            opts, if (p.has("adv")) p.optBoolean("adv") else null)
     }
 
     /** the guide for [prof]'s page: same profession (by name) and, when both say, the same character */

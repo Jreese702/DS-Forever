@@ -355,14 +355,19 @@ object ThirdPartyAddons {
     val LEVELSMITH = Addon(
         id = "levelsmith", title = "LevelSmith",
         what = "Step-by-step profession leveling, 1 to 300, in the Professions room's Guide tab; track it on Home",
-        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.17.2",
+        by = "Pythagorean", license = "All rights reserved", repo = "tsnider92/LevelSmith", version = "1.21.2",
         // 1.13.0 (2026-12-09, ours: the PR pinned 1.4.0): GitHub's size and digest; a TEST build first (the owner's rule).
         // 1.17.0 (2026-12-13, test 1665): the same two folders and LevelSmithDB; every name the Hub's hide uses still there
         // (LevelSmithFrame / Arrow / Welcome, LevelSmithAPI WindowOpen / RegisterCallback / Refresh, LevelSmith_Binding, the
         // LEVELSMITH command, welcomed / newsSeen); no CVar, binding or macro writes
         // 1.17.2 (2026-12-21, test 1690): read in full against 1.17.0: the bridge is the same, no new writes; it stops hooking the game's
         // item tooltip, which had the game refuse a click on a bag item ("LevelSmith has been blocked from an action", eating, drinking)
-        core = Pkg("1.17.2", "LevelSmith-DSForever-1.17.2.zip", 167_978L, "053ae092924b554ce082c7d282959e1c3f83ef5c7dea1f722c3d5ae9a32d6e27",
+        // 1.21.2 (2026-12-23, the next test build; with the Guide tab's buttons, add-on p32): read in full, and the zip is its tagged
+        // source. The bridge hands DS Forever its keys (WC.professionKeys) and sends the choices and the shopping list. Its old windows
+        // are gone from this edition (LevelSmithFrame / Arrow / Welcome: the Hub's hide finds nothing to hide); it has a start card, a
+        // trainer arrow and a profession picker of its own on the top screen instead, which nothing here hides. No CVar, binding or
+        // macro writes, no secure frames
+        core = Pkg("1.21.2", "LevelSmith-DSForever-1.21.2.zip", 152_984L, "b1300cf41da8b59f9c8e63c47d5cab5a73d448c2f69912db38f059db0b175775",
             listOf("LevelSmith", "LevelSmith_DSForever"), follow = follow("", "LevelSmith-DSForever-")),
         space = Regex("""LevelSmith(_DSForever)?"""), scan = listOf("LevelSmith_DSForever"), needs = quoted("lsguide"))
 
