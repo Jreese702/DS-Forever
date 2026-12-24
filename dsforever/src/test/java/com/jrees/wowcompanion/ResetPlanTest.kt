@@ -59,7 +59,7 @@ class ResetPlanTest {
         assertEquals("the toolbar back ON, never 'not asked'", true, ResetPlan.SV_KEYS.first { it.top == "dpad" }.default)
         // Skills: binds, fight spells, radials, Smart Y, pet wheels' picks, macros on buttons
         for (k in listOf("faceBy", "fightBy", "formFightBy", "cmdBy", "binds", "stickBy", "smartOn", "smartBuffs", "sradials", "sradial",
-                "radialPins", "castBar", "castBarFight", "castBarParty", "partyBy")) assertEquals(k, ResetPlan.Kind.SKILLS, kind(sp, k))
+                "radialPins", "castBar", "castBarFight", "castBarParty", "partyBy", "fightStart")) assertEquals(k, ResetPlan.Kind.SKILLS, kind(sp, k))
         // Professions p29: the marked recipes are the player's own picks per character, as the radial pins: Skills, this character
         assertEquals(ResetPlan.Kind.SKILLS, kind(db, "profFav"))
         assertTrue(ResetPlan.SV_KEYS.first { it.variable == db && it.top == "profFav" }.perChar)

@@ -215,6 +215,9 @@ object PadMapModel {
          *  second B inside [ButtonModes.window] goes Back), else a Hold (as before); one choice per character, used by B in fights and in
          *  Party mode; null = a Hold with nothing of its own (or an add-on before m242) */
         val bBack: ButtonModes.Mode? = null,
+        /** PadMap m252 COMBAT BARS START (issue 757): the padmap's `face.start` - "attack" (an attack out of combat starts the combat
+         *  bars, as ever) or "combat" (they wait for the game's combat), per character; null = an add-on before m252 (no tile) */
+        val fightStart: String? = null,
     ) {
         /** m242: B's Back is a double tap */
         val bBackDt: Boolean get() = bBack?.dt == true
@@ -231,6 +234,11 @@ object PadMapModel {
      *  ([classWay]), and whether a fight is on ([combat]: the add-on refuses a change then) */
     data class SwapDoc(val way: String, val classWay: String?, val combat: Boolean)
     fun swapDoc(m: Map?): SwapDoc? = m?.swapWay?.let { SwapDoc(it, m.swapClassWay, m.combat) }
+
+    /** m252 COMBAT BARS START for Settings' tile: [only] = Only in combat, [combat] = a fight is on (the add-on refuses a change then);
+     *  null = an add-on before m252: no tile */
+    data class StartDoc(val only: Boolean, val combat: Boolean)
+    fun startDoc(m: Map?): StartDoc? = m?.fightStart?.let { StartDoc(it == "combat", m.combat) }
 
     /** m177: one of the player's saved macros: its [name] (how every put names it) and [icon] */
     data class Mac(val name: String, val icon: Int)
@@ -321,6 +329,7 @@ object PadMapModel {
             swapWay = textOrNull(m, "xw")?.takeIf { it == "near" || it == "far" || it == "off" },                                // m240
             swapClassWay = textOrNull(m, "xcw")?.takeIf { it == "near" || it == "far" },
             bBack = ButtonModes.parse(m.optJSONObject("bd")),                                                                // m242
+            fightStart = m.optJSONObject("face")?.let { textOrNull(it, "start") }?.takeIf { it == "attack" || it == "combat" },  // m252
             forms = objects(m.optJSONArray("forms")).mapNotNull { o ->
                 val id = o.optInt("id", 0)
                 if (id <= 0) null else Form(o.optInt("x", 0), id, o.optString("n", ""), o.optInt("i", 0), o.optBoolean("on", false),
@@ -1193,6 +1202,9 @@ object PadMapModel {
     /** m240: code 37, then 23 / 26 = this character's In melee spells On / Off (Settings > Controller > "In melee spells"; Book b110:
      *  [way] "off" Off, anything else On). Out of combat only (the add-on refuses it in a fight: "swapway" not ok) */
     fun swapWayCells(way: String?): List<Pair<String, Int>> = page4(P4_HOLD_MODE) + (ROW_PADTAB to (if (way == "off") 26 else 23))
+    /** m252 COMBAT BARS START (Book b114): code 37, then 28 = When you attack / 29 = Only in combat, this character's (Settings >
+     *  Controller > Combat helpers). Out of combat only (the add-on refuses it in a fight: "fightstart" not ok) */
+    fun fightStartCells(only: Boolean): List<Pair<String, Int>> = page4(P4_HOLD_MODE) + (ROW_PADTAB to (if (only) 29 else 28))
     /** feat/button-modes THE LT / RT PROBE (test builds only; the user's pick 2026-12-07: "Probe it on the Thor first"): Book's
      *  fourth-page code 38 starts PadMap's read-only probe (LtRtProbe: sent by a test build only) */
     const val P4_LTRT_PROBE = 38

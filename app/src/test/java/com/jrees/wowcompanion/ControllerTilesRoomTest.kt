@@ -43,6 +43,7 @@ class ControllerTilesRoomTest {
     private var doc: SmartYModel.Doc? = null
     private var pet: PadMapModel.PetB? = null
     private var swap: PadMapModel.SwapDoc? = null                       // p75 / p76: In melee spells On / Off (null: no game yet)
+    private var start: PadMapModel.StartDoc? = null                     // m252: Combat bars start (null: an add-on before it)
     private val sent = ArrayList<List<Pair<String, Int>>>()
     private var live = true
 
@@ -63,6 +64,7 @@ class ControllerTilesRoomTest {
         v.petB = { pet }
         v.smartTaps = { t -> sent.add(t); live }
         v.swapDoc = { swap }
+        v.startDoc = { start }
         v.padTabTaps = { t -> sent.add(t); live }
         return SettingsRoom(app, v) { null }.also { it.show(SettingsTabs.Tab.CONTROLLER); lay(it) }
     }
@@ -302,6 +304,35 @@ class ControllerTilesRoomTest {
         GameUi::class.java.getDeclaredField("playerClass").apply { isAccessible = true }.set(GameUi, null)
         w.refresh(); lay(r)
         assertEquals(listOf("pause", "item", "spell", "classL", "classR"), w.tileIds())
+    }
+
+    /** m252 COMBAT BARS START: no tile with an add-on that does not say it; When you attack / Only in combat by the add-on's taps, echoed
+     *  until the padmap says it; refused in a fight; its picture draws both ways */
+    @Test fun combatBarsStart() {
+        val r = room(); game(); openAll(r)
+        val c = partOf(r, GameUi.ATK_ID)
+        val id = ControllerPictures.FIGHT_START
+        assertFalse("an older add-on: hidden", id in c.tileIds())
+        start = PadMapModel.StartDoc(only = false, combat = false); c.refresh(); lay(r)
+        assertTrue(id in c.tileIds())
+        assertEquals("Combat bars start", c.name(id)); assertEquals("When you attack", c.value(id))
+        assertEquals(listOf("When you attack", "Only in combat"), c.lines(id).single().words); assertEquals(0, c.lines(id).single().chosen)
+        c.press(id, id, 1)
+        assertEquals(PadMapModel.fightStartCells(true), sent.last()); assertEquals("the echo", "Only in combat", c.value(id))
+        start = PadMapModel.StartDoc(only = true, combat = true)
+        assertEquals(1, c.lines(id).single().chosen)
+        val n = sent.size
+        c.press(id, id, 0)
+        assertEquals("a fight: nothing sent", n, sent.size); assertEquals("Not in a fight", c.status(id)); assertEquals("Only in combat", c.value(id))
+        start = PadMapModel.StartDoc(only = true, combat = false)
+        assertNull("the fight over: the note goes", c.status(id))
+        c.press(id, id, 0)
+        assertEquals(PadMapModel.fightStartCells(false), sent.last())
+        val a = Bitmap.createBitmap(216, 108, Bitmap.Config.ARGB_8888); val b = Bitmap.createBitmap(216, 108, Bitmap.Config.ARGB_8888)
+        val box = RectF(0f, 0f, 216f, 108f)
+        assertTrue(ControllerPictures.draw(Canvas(a), app, id, box, ControllerPictures.Look(on = true)))
+        assertTrue(ControllerPictures.draw(Canvas(b), app, id, box, ControllerPictures.Look(on = false)))
+        assertFalse("the two choices look different", a.sameAs(b))
     }
 
     /** Smart Y: dim "..." before the game; On / Off through Smart Y's own taps; "List" opens the list as a sub-page that lands on its

@@ -18,7 +18,7 @@ import kotlin.math.max
  * settings menu with the pictures and want to do something similar to the other menus where we can in general I want this to be an ultra
  * code 'beautification' task"). The design (res/beautify_design.md section 4, critic C6): THREE tile rows - Buttons (ABXY location, Button
  * glyphs, B: pet follow for a pet class, Smart Y as the one WIDE tile), Wheels (one tile per wheel block: Pause, Item, Spell, Left and
- * Right class), Combat helpers (Party mode, Smart Res, Start attack, Attack on cast, Auto Shot) - drawn in Top screen's tile language
+ * Right class), Combat helpers (Party mode, Smart Res, Start attack, Attack on cast, Combat bars start, Auto Shot) - drawn in Top screen's tile language
  * (GameUiTiles' 232 x 184 tiles, the kit's ring edge, the 36 px badge, the band under the row with the picture large and the choices
  * as the game's red buttons).
  *
@@ -62,6 +62,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         SettingsTabs.Group.COMBAT -> listOfNotNull(Slot(GameUi.PMODE_ID),
             Slot(GameUi.SRES_ID).takeIf { GameUi.sresClass(GameUi.playerClass) != false },
             Slot(GameUi.ATK_ID), Slot(ControllerPictures.ATTACK_CAST),
+            Slot(ControllerPictures.FIGHT_START).takeIf { hub.startDoc() != null },    // m252: hidden with an add-on that does not know it
             Slot(GameUi.SHOT_ID).takeIf { shotClass(GameUi.playerClass) })
         else -> emptyList()
     }
@@ -78,6 +79,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         ControllerPictures.RETICLE_TIP -> onOff(Settings.reticleTooltip)
         ControllerPictures.PET_B -> onOff(HomeSettings.petRecall(GameUi.character))
         ControllerPictures.MELEE_SWAP -> swapWayNow()?.let { onOff(it != "off") } ?: WAIT
+        ControllerPictures.FIGHT_START -> startOnlyNow()?.let { START_WORDS[if (it) 1 else 0] } ?: WAIT
         ControllerPictures.SMART_Y -> hub.smartDoc()?.let { onOff(it.on) } ?: WAIT
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state?.let { onOff(it.on) } ?: WAIT
         GameUi.SHOT_ID -> if (rowOf(id) == null) WAIT else GameUi.SHOT_WORDS[GameUi.shotMode().coerceIn(0, 2)]
@@ -95,6 +97,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         ControllerPictures.PET_B -> listOf(onOffLine(id, HomeSettings.petRecall(GameUi.character), GameUi.character != null))
         ControllerPictures.MELEE_SWAP -> swapWayNow().let { w -> listOf(Line(id, null, SWAP_WORDS, if (w == null) -1 else if (w == "off") 1 else 0, w != null,
             listOf(UiMode.ON, UiMode.OFF))) }
+        ControllerPictures.FIGHT_START -> startOnlyNow().let { o -> listOf(Line(id, null, START_WORDS, if (o == null) -1 else if (o) 1 else 0, o != null)) }
         ControllerPictures.SMART_Y -> hub.smartDoc().let { d -> listOf(onOffLine(id, d?.on == true, d != null), Line(LIST, null, listOf("List"), -1)) }
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state.let { s -> listOf(onOffLine(id, s?.on == true, s != null && !s.paused).let {
             if (s == null || s.paused) Line(it.key, null, it.words, -1, false, it.modes) else it }) }
@@ -120,6 +123,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
     /** the game has not said yet (a dim "..." tile, its choices greyed) */
     fun waiting(id: String): Boolean = when (id) {
         ControllerPictures.MELEE_SWAP -> swapWayNow() == null
+        ControllerPictures.FIGHT_START -> startOnlyNow() == null
         ControllerPictures.SMART_Y -> hub.smartDoc() == null
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state == null
         in GAME_ROWS -> rowOf(id).let { it == null || !it.known }
@@ -144,6 +148,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         ControllerPictures.CD_NUMBERS -> CD_NUMBERS_LINE                      // its short description line (the brief's one)
         ControllerPictures.RETICLE_TIP -> RETICLE_TIP_LINE                    // issue 566: takes effect at the next game start
         ControllerPictures.MELEE_SWAP -> swapStatus()
+        ControllerPictures.FIGHT_START -> startStatus()
         ControllerPictures.SMART_Y -> if (hub.smartDoc() == null) "Waiting for the game" else smartNote
         ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state.let { s -> when {
             s == null -> "Waiting for the game"; s.paused -> "Coming back later"; s.pending -> "Sent"; else -> null } }
@@ -173,6 +178,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
                 ControllerPictures.RETICLE_TIP -> (k == 0).let { on -> if (Settings.reticleTooltip != on) Settings.reticleTooltip = on }
                 ControllerPictures.PET_B -> HomeSettings.setPetRecall(GameUi.character, k == 0)
                 ControllerPictures.MELEE_SWAP -> SWAP_WAYS.getOrNull(k)?.let { w -> swapSend(w) }
+                ControllerPictures.FIGHT_START -> startSend(k == 1)
                 ControllerPictures.SMART_Y -> hub.smartDoc()?.let { d -> val on = k == 0; if (d.on != on) smartSend(SmartYModel.toggleTaps(d, on)) }
                 ControllerPictures.ATTACK_CAST -> HomeAttackSwitch.state?.let { s -> if (!s.paused) HomeAttackSwitch.turn(context, k == 0) }
                 GameUi.SHOT_ID -> if (GameUi.shotThree()) GameUi.setShotMode(k) else GameUi.setSwitch(GameUi.SW_SHOT, k == 0)
@@ -213,6 +219,32 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         swapNote = null
         if (hub.padTabTaps(PadMapModel.swapWayCells(w))) { swapWant = w; swapWantAt = SystemClock.uptimeMillis() }
         else swapNote = "Game not live"
+    }
+
+    // ---------------------------------------------------------------- m252 COMBAT BARS START (PadMap m252, Book b114; issue 757; the
+    // owner's pick 2026-12-23): When you attack (as ever) or Only in combat, this character's, kept by the add-on and refused in a fight.
+    // The tile echoes a press until the padmap says it, as In melee spells does ([SWAP_ECHO_MS])
+    private var startWant: Boolean? = null
+    private var startWantAt = 0L
+    /** true = Only in combat: a press's echo, else the padmap's; null = an add-on before m252 (no tile) */
+    private fun startOnlyNow(): Boolean? {
+        val doc = hub.startDoc() ?: return null
+        val want = startWant
+        if (want != null && SystemClock.uptimeMillis() - startWantAt < SWAP_ECHO_MS && doc.only != want) return want
+        startWant = null
+        return doc.only
+    }
+    private var startNote: String? = null
+    private fun startStatus(): String? {
+        if (startNote == SWAP_FIGHT && hub.startDoc()?.combat != true) startNote = null
+        return startNote
+    }
+    private fun startSend(only: Boolean) {
+        val doc = hub.startDoc() ?: return
+        if (doc.combat) { startNote = SWAP_FIGHT; return }
+        startNote = null
+        if (hub.padTabTaps(PadMapModel.fightStartCells(only))) { startWant = only; startWantAt = SystemClock.uptimeMillis() }
+        else startNote = "Game not live"
     }
 
     /** the Smart Y list's "List" was pressed: the room opens the list as a sub-page (SmartYPage) */
@@ -267,6 +299,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
                 glide = glide, t = t)
             ControllerPictures.PET_B -> ControllerPictures.Look(on = HomeSettings.petRecall(GameUi.character), t = t)
             ControllerPictures.MELEE_SWAP -> ControllerPictures.Look(on = swapWayNow() != "off", t = t)
+            ControllerPictures.FIGHT_START -> ControllerPictures.Look(on = startOnlyNow() != true, t = t)
             ControllerPictures.CD_NUMBERS -> ControllerPictures.Look(on = CastSettings.cdNumbers, t = t)
             ControllerPictures.RETICLE_TIP -> ControllerPictures.Look(on = Settings.reticleTooltip, t = t)
             ControllerPictures.SMART_Y -> ControllerPictures.Look(on = d?.on ?: true, t = t,
@@ -316,7 +349,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
     private var docSig: Any? = null
     private val watch = object : Runnable {
         override fun run() {
-            val sig = listOf(hub.smartDoc(), hub.petB()?.cls, GameUi.playerClass)
+            val sig = listOf(hub.smartDoc(), hub.petB()?.cls, GameUi.playerClass, hub.startDoc())
             if (sig != docSig) { docSig = sig; refresh() }
             if (isAttachedToWindow && isShown) postDelayed(this, 1000L)
         }
@@ -637,7 +670,9 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         private val GAME_ROWS = setOf(GameUi.PMODE_ID, GameUi.SRES_ID, GameUi.ATK_ID, GameUi.SHOT_ID)
         /** the band pictures that move */
         private val ANIMATED = WHEEL_IDS + setOf(ControllerPictures.PET_B, ControllerPictures.ATTACK_CAST, GameUi.SHOT_ID, ControllerPictures.CD_NUMBERS,
-            ControllerPictures.MELEE_SWAP)
+            ControllerPictures.MELEE_SWAP, ControllerPictures.FIGHT_START)
+        /** m252: Combat bars start's choices, in the band's order */
+        val START_WORDS = listOf("When you attack", "Only in combat")
         /** m240 -> p76: On / Off (the add-on's words "near" / "off") and their words, in the band's order */
         val SWAP_WAYS = listOf("near", "off")
         val SWAP_WORDS = listOf("On", "Off")
@@ -656,7 +691,7 @@ class ControllerTiles(context: Context, val group: SettingsTabs.Group, private v
         val NAMES: Map<String, String> = mapOf(
             ControllerPictures.ABXY to "ABXY location", ControllerPictures.GLYPHS to "Button glyphs",     // (the pet recall's names a button: [name])
             ControllerPictures.HOLD_TIME to "Hold time", ControllerPictures.CD_NUMBERS to "Cooldown numbers",
-            ControllerPictures.MELEE_SWAP to "In melee spells",
+            ControllerPictures.MELEE_SWAP to "In melee spells", ControllerPictures.FIGHT_START to "Combat bars start",
             ControllerPictures.RETICLE_TIP to "Tooltip at the reticle",
             ControllerPictures.SMART_Y to "Smart Y", ControllerPictures.PAUSE to "Pause menu", ControllerPictures.ITEM to "Item wheel",
             ControllerPictures.SPELL to "Spell wheel", ControllerPictures.CLASS_L to "Left class wheel", ControllerPictures.CLASS_R to "Right class wheel",

@@ -9,7 +9,7 @@ package com.jrees.wowcompanion
  * THE INVENTORY (every store DS Forever keeps, 1.0.36 test 1504; "per char" = keyed by the character's "Name-Realm"):
  *
  * ADD-ON SAVED TABLES (WoW SavedVariables; the app keeps a copy, SvKeep, and the merges respect a reset's marks, SvReset)
- *  WowCompanionSpellsDB  SKILLS  (per char) faceBy, fightBy, formFightBy, cmdBy, binds, stickBy, attackBy, ccOff, lowPickBy, smartOn,
+ *  WowCompanionSpellsDB  SKILLS  (per char) faceBy, fightBy, formFightBy, cmdBy, binds, stickBy, attackBy, ccOff, fightStart, lowPickBy, smartOn,
  *                                 smartBuffs, partyBy, radialPins, sradials (+ the legacy sradial it is rebuilt from), castBar,
  *                                 castBarFight (cb14: the tap-to-cast bar's in-combat layer, next to castBar), castBarParty (cb15: its
  *                                 Party mode layer, the user's Option C, 2026-11-20), castBar2, castBar3 (cb24, issue 653: the More bars)
@@ -103,7 +103,7 @@ object ResetPlan {
     data class SvKey(val variable: String, val top: String, val kind: Kind?, val perChar: Boolean, val default: Any? = null)
 
     val SV_KEYS: List<SvKey> = listOf(
-        *listOf("faceBy", "fightBy", "formFightBy", "cmdBy", "binds", "stickBy", "attackBy", "ccOff", "lowPickBy", "smartOn", "smartBuffs",
+        *listOf("faceBy", "fightBy", "formFightBy", "cmdBy", "binds", "stickBy", "attackBy", "ccOff", "fightStart", "lowPickBy", "smartOn", "smartBuffs",
             "partyBy", "radialPins", "sradials", "sradial", "castBar", "castBarFight", "castBarParty", "castBar2", "castBar3", "holdBy").map { SvKey(SPELLS, it, Kind.SKILLS, true) }.toTypedArray(),
         SvKey(SPELLS, "dpad", Kind.LAYOUTS, true, default = true),
         SvKey(SPELLS, "rbm", Kind.LAYOUTS, true),                                   // movable Home: the DS toolbar's mirror bit (none = off)
