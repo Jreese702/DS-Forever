@@ -14,7 +14,8 @@ package com.jrees.wowcompanion
  *  - Say = say, yell, emote. Party = party (the add-on sends instance chat as party). Raid only in a raid. Guild = guild + officer.
  *  - A channel's tab is matched by its NAME ("Trade"), never its number (the numbers move as channels are joined and left).
  *  - Whisper tabs: one per partner (both directions, Battle.net whispers too), newest first, at most [MAX_WHISPER_TABS]; older partners
- *    are offered only in the chip's picker. Names match with or without a realm ([sameName]).
+ *    are offered only in the chip's picker. Names match with or without a realm ([sameName]). The whisper tab that is OPEN always stays,
+ *    a fourth one if it must (2026-12-23: three other people wrote, the friend's tab went, and the words typed to them went out in Say).
  *  - A tab that went away (the group left, a channel left) falls back to All.
  *
  * Pure Kotlin (tested off the device); ChatView and Home's chat pane draw it.
@@ -96,27 +97,42 @@ object ChatTabs {
         return chans.sortedBy { it.first }.map { ChatFilter.chanBase(it.second) }.filter { it.isNotEmpty() && seen.add(it.lowercase()) }
     }
 
-    /** the tabs now, in their order; [partners] newest first ([Partners.list]) */
-    fun tabs(can: Can, partners: List<String>): List<Tab> = buildList {
+    /** the tabs now, in their order; [partners] newest first ([Partners.list]); [open] = the open tab's id: a whisper's is always there */
+    fun tabs(can: Can, partners: List<String>, open: String? = null): List<Tab> = buildList {
         add(ALL)
         add(Tab(Kind.SAY))
         if (can.party || can.raid) add(Tab(Kind.PARTY))
         if (can.raid) add(Tab(Kind.RAID))
         if (can.guild) add(Tab(Kind.GUILD))
         for (n in channelNames(can.chans)) add(Tab(Kind.CHANNEL, n))
-        for (p in partners.take(MAX_WHISPER_TABS)) add(Tab(Kind.WHISPER, p))
+        for (p in withPerson(partners, MAX_WHISPER_TABS, open)) add(Tab(Kind.WHISPER, p))
     }
 
-    /** the chip's picker on All: every place a message can go now (Say, Yell, the group's, the channels, recent whisper partners) */
-    fun targets(can: Can, partners: List<String>): List<Target> = buildList {
+    /** the newest [max] of [partners], and the person of the whisper [id] (a tab's or a target's) behind them when they are not among those */
+    private fun withPerson(partners: List<String>, max: Int, id: String?): List<String> {
+        val near = partners.take(max)
+        val who = id?.takeIf { it.startsWith("WHISPER:") }?.substringAfter(":")?.takeIf { it.isNotEmpty() } ?: return near
+        if (near.any { sameName(it, who) }) return near
+        return near + (partners.firstOrNull { sameName(it, who) } ?: who)
+    }
+
+    /**
+     * the chip's picker on All: every place a message can go now (Say, Yell, the group's, the channels, recent whisper partners);
+     * [now] = where All sends now: a whisper's person is always among them
+     */
+    fun targets(can: Can, partners: List<String>, now: Target? = null): List<Target> = buildList {
         add(Target("SAY"))
         add(Target("YELL"))
         if (can.party || can.raid) add(Target("PARTY"))
         if (can.raid) add(Target("RAID"))
         if (can.guild) add(Target("GUILD"))
         for (n in channelNames(can.chans)) add(Target("CHANNEL", n))
-        for (p in partners.take(MAX_WHISPER_TARGETS)) add(Target("WHISPER", p))
+        for (p in withPerson(partners, MAX_WHISPER_TARGETS, now?.id)) add(Target("WHISPER", p))
     }
+
+    /** where [t] stands among [ts] (a whisper by its person); -1 = not there */
+    fun indexOf(ts: List<Target>, t: Target): Int = ts.indexOf(t).takeIf { it >= 0 }
+        ?: if (t.type == "WHISPER") ts.indexOfFirst { it.type == "WHISPER" && sameName(it.name, t.name) } else -1
 
     /** [t] can be sent to now (a whisper always can) */
     fun available(t: Target, can: Can): Boolean = when (t.type) {

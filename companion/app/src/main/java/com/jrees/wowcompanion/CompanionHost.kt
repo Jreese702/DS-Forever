@@ -5660,7 +5660,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             }
             "bye" -> {
                 // issue 622: a logout clears the chat (the next login starts empty); the app's own reload keeps it
-                if (reloadAt == 0L) { chatView.loggedOut(); homeView.chatLoggedOut() }
+                if (reloadAt == 0L) { chatView.loggedOut(); homeView.chatLoggedOut() } else chatView.addonGone()
                 if (current) {
                     leftWindows.clear(); roomBack.end()
                     QuestWatchKeep.cleanEnd(); byeShow(); PartyModel.live.newSession()      // a logout: the game writes its state (the watch list)

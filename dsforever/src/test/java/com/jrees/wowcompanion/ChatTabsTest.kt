@@ -50,6 +50,28 @@ class ChatTabsTest {
         assertEquals("Anduin", ChatTabs.tabs(solo, p.list).first { it.kind == Kind.WHISPER }.name)
     }
 
+    /** 2026-12-23: the open whisper tab went when three others wrote, and what was typed to them went out in Say */
+    @Test fun theOpenWhisperTabStays() {
+        val people = listOf("Ccc", "Bbb", "Aaa", "Friendly-Area52", "Older")
+        fun whispers(open: String?) = ChatTabs.tabs(solo, people, open).filter { it.kind == Kind.WHISPER }.map { it.name }
+        assertEquals("a fourth, by the name as it is known now", listOf("Ccc", "Bbb", "Aaa", "Friendly-Area52"), whispers("WHISPER:Friendly"))
+        assertEquals("one of the three: no second tab", listOf("Ccc", "Bbb", "Aaa"), whispers("WHISPER:Bbb"))
+        assertEquals("nobody's line left (a logout)", listOf("Ccc", "Bbb", "Aaa", "Gone"), whispers("WHISPER:Gone"))
+        assertEquals(listOf("Ccc", "Bbb", "Aaa"), whispers("GUILD"))
+        assertEquals(listOf("Ccc", "Bbb", "Aaa"), whispers(null))
+    }
+
+    @Test fun thePickerHasThePersonAllSendsTo() {
+        val people = (1..8).map { "Person" + ('a' + it) }
+        val now = Target("WHISPER", people.last())
+        val ts = ChatTabs.targets(solo, people, now)
+        assertEquals("the picker opens on them, not on Say", ts.size - 1, ChatTabs.indexOf(ts, now))
+        assertEquals(7, ts.count { it.type == "WHISPER" })
+        assertEquals("a friend on another character is the same person", 1,
+            ChatTabs.indexOf(listOf(Target.SAY, Target("WHISPER", "Jaina~bn:7")), Target("WHISPER", "Thrall~bn:7")))
+        assertEquals(-1, ChatTabs.indexOf(listOf(Target.SAY), Target("GUILD")))
+    }
+
     @Test fun aWhisperTabShowsBothDirections() {
         val t = Tab(Kind.WHISPER, "Thrall")
         assertTrue("from them", ChatTabs.shows(t, "whisper", "", "Thrall"))

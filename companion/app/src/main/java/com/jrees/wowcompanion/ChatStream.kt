@@ -421,6 +421,15 @@ class ChatStream(
         busyUntil = 0L; goingUntil = 0L
     }
 
+    /**
+     * the add-on this stream talked to is gone (a /reload, a logout, the game started again): a new one stands on Say with empty buffers, and
+     * nothing heard before counts. A quick phrase went by the old one's last word ("on Whisper, to this person") and came out in Say
+     */
+    fun addonGone() {
+        heardT = null; heardType = null; targetUnsure = true
+        forget()                                        // (a message on its way keeps its words: its check finds the new add-on out)
+    }
+
     /** the chat type (SAY .. WHISPER): one tap, no game action */
     fun setType(t: String): Boolean {
         val col = TYPES[t] ?: return false

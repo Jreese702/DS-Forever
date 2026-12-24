@@ -178,8 +178,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         post {
             k["partners"]?.split("\n")?.asReversed()?.forEach { partners.touch(it) }
             k["allTarget"]?.let { id -> ChatTabs.Target.fromKey(id, chans = chans)?.let { allTarget = it } }
-            // the tab only when it is still there (ChatTabs.find: gone = All)
-            k["tab"]?.let { id -> tabId = ChatTabs.find(id, tabsNow()).id }
+            // the tab only when it is still there (ChatTabs.find: gone = All; a whisper's always is)
+            k["tab"]?.let { id -> tabId = ChatTabs.find(id, tabsNow(id)).id }
             k["typed"]?.let { typed = it }
             k["group"]?.let { g -> ChatGroupDefault.Group.values().firstOrNull { it.name == g }?.let { group = it } }
             syncTarget(tell = true)
@@ -240,6 +240,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     /** the checklist's boxes (ChatFilter keys) where something for the player arrived unseen: a whisper or group chat */
     private val unread = HashSet<String>()
 
+    private var addonS = 0L     // the addon session the last document came from
     private var lastS = 0L      // the addon session the last numbered line came from
     private var lastI = 0       // and its line number
     private var legacyN = -1    // an addon from before line numbers: the last document's count
@@ -280,9 +281,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private var chans: List<Pair<Int, String>> = emptyList()
 
     private fun can() = ChatTabs.Can(canParty, canRaid, canGuild, chans)
-    private fun tabsNow(): List<ChatTabs.Tab> = ChatTabs.tabs(can(), partners.list)
+    private fun tabsNow(open: String = tabId): List<ChatTabs.Tab> = ChatTabs.tabs(can(), partners.list, open)
     private fun tabNow(): ChatTabs.Tab = ChatTabs.find(tabId, tabsNow())
-    private fun targetsNow(): List<ChatTabs.Target> = ChatTabs.targets(can(), partners.list)
+    private fun targetsNow(): List<ChatTabs.Target> = ChatTabs.targets(can(), partners.list, allTarget)
+    /** the chip's picker shows the places as they were when it opened: someone writing meanwhile cannot put a channel under the cursor */
+    private var picks: List<ChatTabs.Target> = emptyList()
+    private fun picksNow(): List<ChatTabs.Target> = if (pickerOpen) picks else targetsNow()
 
     /** the tab row as drawn: each tab's words and colour ([Kind.key] = the tab's id) */
     private fun kinds(): List<Kind> = tabsNow().map { Kind(it.id, tabLabel(it), tabColour(it)) }
@@ -320,6 +324,13 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun targetNow(): ChatTabs.Target = ChatTabs.sendTarget(tabNow(), allTarget)
 
     /**
+     * The player is writing (or speaking, or picking a phrase) to one person: only the player moves that to another chat. A character named, a
+     * kept tab that is there at last, a logout or a /reload with the words still in the bar moved it to All or a kept Guild tab before, and
+     * Send said in public what was written to a friend (2026-12-23)
+     */
+    private fun writingToPerson(): Boolean = (typed.isNotBlank() || board != Board.NONE) && targetNow().type == "WHISPER"
+
+    /**
      * The composer's key from the open tab ([ChatTabs.sendTarget]): a tab that went falls back to All, All's target that went to Say.
      * [tell]: the add-on learns it (no game action) when it changed, or always when [always].
      */
@@ -344,8 +355,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     /** a tab opened (LB / RB, the D-pad, a finger, Home's pane): its lines, its target, its dot gone; kept per character ([ChatTabKeep]) */
     private fun openTab(id: String, save: Boolean = true) {
-        val tab = ChatTabs.find(id, tabsNow())
-        if (save) { wantedTab = null; ChatTabKeep.pick(tab.id) }
+        val tab = ChatTabs.find(id, tabsNow(id))               // (a person picked on Home's list is there, however many wrote since it was drawn)
+        if (save) { ChatTabKeep.pick(tab.id); wantedTab = null }
         val dot = tabUnread.remove(tab.id)
         if (tab.id == tabId) { head.invalidate(); if (dot) onTabs(); return }
         tabId = tab.id
@@ -369,7 +380,15 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun keptTabChanged() {
         val id = ChatTabKeep.tab
         if (id == tabId) return
+        if (writingToPerson()) { wantedTab = null; return }
         if (ChatTabs.has(id, tabsNow())) openTab(id) else { wantedTab = id; if (tabId != ChatTabs.ALL_ID) openTab(ChatTabs.ALL_ID, save = false) }
+    }
+
+    /** the tab waited for is there now: it opens, unless the player writes to a person meanwhile ([writingToPerson]) */
+    private fun openWanted() {
+        val w = wantedTab ?: return
+        if (writingToPerson()) { wantedTab = null; return }
+        if (ChatTabs.has(w, tabsNow())) openTab(w)
     }
 
     // ---- HOME'S CHAT PANE (issue 693, the owner: a button on the pane with the tab, a pop-up of the same tabs): it shows the room's tab
@@ -709,14 +728,15 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 val wasTab = tabId
                 syncTarget(tell = isShown)
                 if (tabId != wasTab) { refill(); onTabs() }
-                wantedTab?.let { w -> if (ChatTabs.has(w, tabsNow())) openTab(w) }
+                openWanted()
                 onTalkChannel()                                  // hold to talk's chat may be there now, or gone (Say)
             }
             groupChanged(ChatGroupDefault.of(party, raid))
             TalkKeep.group(ChatGroupDefault.of(party, raid))    // hold to talk's kept chat follows too ("Voice follows too")
         }
-        val lines = chat.optJSONArray("lines") ?: return
         val s = chat.optLong("s", 0L)
+        if (s != 0L && s != addonS) { if (addonS != 0L) stream.addonGone(); addonS = s }      // a /reload nobody announced
+        val lines = chat.optJSONArray("lines") ?: return
         val fresh = ArrayList<Line>()
         if (s == 0L) {
             // An addon from before line numbers. Its document IS the log, so it replaces it.
@@ -768,7 +788,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         }
         if (fresh.any { it.ch == "whisper" }) {
             syncTarget(tell = false)                                          // a new partner's tab
-            wantedTab?.let { w -> if (ChatTabs.has(w, tabsNow())) openTab(w) }
+            openWanted()
         }
         onTabs()
         head.invalidate()
@@ -801,10 +821,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     fun character(key: String?) { if (book.character(key)) cleared() }
 
     /** the game's logout ("bye") or a client restart: the chat clears ([ChatSinceLogin.loggedOut]); the app's own reload never calls it */
-    fun loggedOut() { book.loggedOut(); cleared() }
+    fun loggedOut() { book.loggedOut(); addonGone(); cleared() }
 
-    /** a clear: the selection, the unread dots, Reply's person and the whisper target go with the lines */
+    /** the add-on goes (the app's own reload too): what it said it holds counts no more ([ChatStream.addonGone]) */
+    fun addonGone() = stream.addonGone()
+
+    /** a clear: the selection, the unread dots, Reply's person and the whisper target go with the lines (not the person being written to) */
     private fun cleared() {
+        val writing = writingToPerson()
         select(null)
         unread.clear()
         replyTo = ""
@@ -815,6 +839,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         tabUnread.clear()
         partners.clear()
         for (l in history) if (l.ch == "whisper" && l.who.isNotEmpty()) partners.touch(l.person)
+        if (!writing && !ChatTabs.has(tabId, tabsNow(ChatTabs.ALL_ID))) tabId = ChatTabs.ALL_ID
         val t = type
         syncTarget(tell = false)
         if (type != t) stream.setType(type)
@@ -982,13 +1007,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     /** the picker's row [i] chosen */
     private fun chooseTarget(i: Int) {
-        val t = targetsNow().getOrNull(i) ?: return
+        val t = picksNow().getOrNull(i) ?: return
         chooseType(t.id)
     }
 
     private fun setPicker(open: Boolean) {
         val on = open && tabNow().chipPressable
         if (on == pickerOpen) return
+        if (on) picks = targetsNow()
         pickerOpen = on
         if (on) { menuOpen = false; viewOpen = false }
         invalidate()
@@ -1108,8 +1134,12 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         if (was != board || pad.focus == Focus.LinkBtn) pad.focus = Focus.Field
     }
 
-    /** MOVABLE HOME P2: Home's edit mode's chat menu, "Filters": the room opens on its checklist (on the All tab, its only home) */
-    fun openFilters() { if (!tabNow().filters) openTab(ChatTabs.ALL_ID); setMenu(true) }
+    /** MOVABLE HOME P2: Home's edit mode's chat menu, "Filters": the room opens on its checklist (on the All tab, its only home); what is
+     *  being written to a person still goes to them (All's chip says so) */
+    fun openFilters() {
+        if (!tabNow().filters) { if (writingToPerson()) allTarget = targetNow(); openTab(ChatTabs.ALL_ID) }
+        setMenu(true)
+    }
 
     private fun setMenu(open: Boolean) {
         if (open && !tabNow().filters) return            // the checklist is All's only (the owner)
@@ -1792,8 +1822,8 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             notice = !morphOn && world?.live() == true,
             chip = tabNow().chipPressable,
             picker = pickerOpen,
-            picks = targetsNow().size,
-            pickNow = targetsNow().indexOfFirst { it.id == allTarget.id }.coerceAtLeast(0),
+            picks = picksNow().size,
+            pickNow = ChatTabs.indexOf(picksNow(), allTarget).coerceAtLeast(0),
             filter = tabNow().filters,
             linkBtn = board != Board.NONE,
         )
@@ -2164,8 +2194,9 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun drawPicker(c: Canvas) {
         pickRows.clear(); pickerBox = null
         if (!pickerOpen) return
-        val ts = targetsNow()
+        val ts = picksNow()
         if (ts.isEmpty()) return
+        val now = ChatTabs.indexOf(ts, allTarget)
         val anchor = chipRect()
         val bottom = composer.top + composer.translationY - 6f
         val titleH = 64f
@@ -2184,7 +2215,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         for ((i, t) in ts.withIndex()) {
             val r = RectF(inner.left + 6f, inner.top + titleH + 6f + i * rowH, inner.right - 6f, inner.top + titleH + 6f + (i + 1) * rowH)
             if (cur == i) UiKit.focus(c, RectF(r.left + 4f, r.top + 3f, r.right - 4f, r.bottom - 3f))
-            val on = t.id == allTarget.id
+            val on = i == now
             if (on) { dot.color = Theme.gold; c.drawCircle(r.left + 26f, r.centerY(), 8f, dot) }
             val p = UiKit.bodyPaint(minOf(30f, rowH * 0.5f), targetColour(t))
             val words = android.text.TextUtils.ellipsize(Tr.t(targetLabel(t)), android.text.TextPaint(p), r.width() - 70f,

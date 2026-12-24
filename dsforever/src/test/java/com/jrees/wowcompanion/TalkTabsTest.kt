@@ -191,7 +191,8 @@ class TalkTabsTest {
         val c = File(src, "ChatView.kt").readText()
         // the room and the panel find a whisper's person the same way; the kept room tab goes by the person too
         assertTrue(c.contains("TalkTabs.whisperAt(ts, w) != null) ts"))
-        assertEquals(2, Regex("wantedTab\\?\\.let \\{ w -> if \\(ChatTabs\\.has\\(w, tabsNow\\(\\)\\)\\) openTab\\(w\\) \\}").findAll(c).count())
+        assertTrue(c.contains("if (ChatTabs.has(w, tabsNow())) openTab(w)"))
+        assertEquals("the group's news and a whisper's", 2, Regex("\\n +openWanted\\(\\)").findAll(c).count())
         assertTrue(c.contains("if (ChatTabs.has(id, tabsNow())) openTab(id) else { wantedTab = id"))
         // the hold's send keeps its chat as the last used one
         assertTrue(Regex("ChatStream\\.Event\\.Sent -> \\{[^}]*\\}\\s+talkTo\\?\\.let \\{ \\(t, w\\) -> keepUsed\\(t, w\\) \\}; talkEnd\\(true, \"\"\\)").containsMatchIn(c))
