@@ -90,10 +90,14 @@ class SocialModel {
         val reqKey: Int? = null,    // a friend request: the add-on's own row number (`rk`; the request's id never leaves the game)
         val days: Int? = null,      // a friend request: sent this many days ago
         val pinned: Boolean = false, // a recent ally the player pinned
+        val bnKey: String? = null,  // Battle.net: the friend's whisper key (issue 754), null = an older add-on
         val what: String? = null,   // a recent ally: the last thing done together (the game's own words)
         /** what the room keys a line by (chosen, the cursor): the label, or the request's row number (anonymous rows share a label) */
         val id: String = if (reqKey != null) "req:$reqKey" else label,
-    )
+    ) {
+        /** who Whisper writes to: a Battle.net friend by their key (their whisper stays on Battle.net), else the character */
+        val tell: String? get() = actName?.let { if (bnKey == null) it else ChatNames.person(it.substringBefore('-'), bnKey) }
+    }
 
     /** One tap: the pad row's NAME and the column. */
     data class Tap(val row: String, val col: Int)
@@ -257,7 +261,7 @@ class SocialModel {
                     b.optBoolean("on", false), level = int(b, "lvl"), cls = str(b, "cls"), zone = str(b, "area"),
                     afk = b.optBoolean("afk", false), dnd = b.optBoolean("dnd", false), note = str(b, "note"),
                     bnTag = b.optString("tag"), game = str(b, "game"), favourite = b.optBoolean("fav", false), race = str(b, "race"),
-                    lastOnline = if (b.has("last")) b.optLong("last") else null)
+                    bnKey = str(b, "bk"), lastOnline = if (b.has("last")) b.optLong("last") else null)
             } + objs(s.optJSONArray("list")).map { f ->
                 Row(Tab.FRIENDS, f.optString("n"), f.optString("n"), slotOf(f), f.optBoolean("on", false),
                     level = int(f, "lvl"), cls = str(f, "cls"), zone = str(f, "area"), afk = f.optBoolean("afk", false),

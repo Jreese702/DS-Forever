@@ -514,6 +514,10 @@ function WC.bnTell.keep(id, info)
     WC.bnTell.ids[key] = id
     return key
 end
+-- a friend's key from their account info (the Social room's Whisper); the id is kept only when no tag names them
+function WC.bnTell.key(info)
+    return WC.bnTell.tagKey(info) or (type(info) == "table" and WC.bnTell.keep(info.bnetAccountID, info)) or nil
+end
 -- key -> the account id now: the kept one while its tag still agrees, else the one friend whose tag has this key (nobody or two: nil)
 function WC.bnTell.find(key)
     local bt = WC.bnTell
@@ -553,8 +557,8 @@ end
 -- CHAT_MSG_BN_WHISPER_PLAYER_OFFLINE: true when it answers the whisper THIS add-on just sent (one answer a send, as notFound.bounce)
 function WC.bnTell.offline(id)
     local s = WC.bnTell.sent
-    id = num(id)
-    if not s or (id and id ~= s.id) then return false end
+    id = num(id)                                     -- 0 = the game left it empty: not known, as a secret one (its own chat reads the name only)
+    if not s or (id and id ~= 0 and id ~= s.id) then return false end
     WC.bnTell.sent = nil
     return GetTime() - s.at <= BOUNCE_S
 end

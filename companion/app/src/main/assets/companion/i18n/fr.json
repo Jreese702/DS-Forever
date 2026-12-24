@@ -1682,6 +1682,8 @@
 "Not delivered: that player isn't online": "Non remis : ce joueur n'est pas en ligne",
 "Not sent: That friend was not found": "Non envoyé : Cet ami est introuvable",
 "Not sent: That friend isn't online": "Non envoyé : Cet ami n'est pas en ligne",
+"That friend was not found": "Cet ami est introuvable",
+"That friend isn't online": "Cet ami n'est pas en ligne",
 "Link in Chat": "Lier dans le chat",
 "This name can't be typed in chat": "Ce nom ne peut pas être écrit dans le chat",
 "No room for the link in this message": "Pas de place pour le lien dans ce message",

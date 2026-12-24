@@ -199,4 +199,13 @@ class ChatTabsTest {
         ChatTabKeep.character("Alt-Realm")
         assertEquals("kept across a restart", "CHANNEL:Trade", ChatTabKeep.tab)
     }
+
+    @Test fun aKeptTabIsThereByItsPerson() {
+        // issue 754's review: the kept tab named the friend's old character, and the room stayed on All
+        val tabs = ChatTabs.tabs(ChatTabs.Can(guild = true), listOf("Jaina~bn:77", "Mirelle"))
+        assertTrue(ChatTabs.has("WHISPER:Thrall~bn:77", tabs))
+        assertEquals("WHISPER:Jaina~bn:77", ChatTabs.find("WHISPER:Thrall~bn:77", tabs).id)
+        assertTrue(ChatTabs.has("WHISPER:Mirelle", tabs)); assertTrue(ChatTabs.has("GUILD", tabs)); assertTrue(ChatTabs.has(ChatTabs.ALL_ID, tabs))
+        for (gone in listOf("WHISPER:Jaina", "WHISPER:Jaina~bn:78", "PARTY", "CHANNEL:Trade")) assertFalse(gone, ChatTabs.has(gone, tabs))
+    }
 }

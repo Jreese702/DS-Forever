@@ -4,9 +4,11 @@ The REAL Chat.lua (with Safety.lua and TapPad.lua) under tools/wowstub.py, throu
   (what the app spells for that friend's tab), typed or as a quick phrase, go out by C_BattleNet.SendWhisper, never SendChatMessage;
 - an ordinary whisper, /w and Quests' Whisper stay ordinary, whoever has the same name;
 - the key outlives a /reload with new account ids; a friend gone from the list, or two with one key: nothing is sent;
-- offline: the game's offline line, or its "no", is told; secret values never throw and never guess.
+- the Social room's row of an online friend carries the same key, and its Whisper goes the same way;
+- offline: the game's offline line, or its "no", is told, in Spanish and French too; secret values never throw and never guess.
 Run: python -B tools/test_bnet_reply.py
 """
+import json
 import os
 import sys
 
@@ -178,6 +180,12 @@ ok(bounces(L, n) == [], "another friend's line: no note")
 L.execute(OFF % 11)
 L.execute(OFF % 11)
 b = bounces(L, n)
+send(L, "k2", REPLY)
+n0 = nsent(L)
+L.execute(OFF % 0)
+ok(len(bounces(L, n0)) == 1, "the game's line without an id (0): our send's answer")
+L.execute(OFF % 0)
+ok(len(bounces(L, n0)) == 1, "... once")
 ok(len(b) == 1 and b[0]["ok"] is False and b[0]["why"] == "offline" and "who" not in b[0], "one 'Not delivered' note, no name: %r" % b)
 send(L, "l", REPLY)
 L.execute('NOW = NOW + 6')
@@ -212,6 +220,25 @@ if L.eval('SECRETV ~= nil'):
     L.execute('FRIENDS[1].battleTag = "Palfriend#1234"')
     L.execute(OFF % "SECRETV")
     ok(len(bounces(L, n)) == 1, "a secret offline line right after the send is its answer")
+
+# ---------------------------------------------------------------- 8. the Social room's Whisper
+L = world()
+SOCIAL = open(os.path.join(ADDONS, "WowCompanionSocial", "Social.lua"), encoding="utf-8").read()
+L.execute('FRIENDS[4] = { bnetAccountID = 14, battleTag = "Awayone", gameAccountInfo = { isOnline = false } }')
+L.eval('function(src) local f, e = loadstring(src, "@Social.lua"); if not f then error(e) end; f("WowCompanionSocial") end')(SOCIAL)
+L.execute('fire("ADDON_LOADED", "WowCompanionSocial"); fire("PLAYER_LOGIN"); fire("PLAYER_ENTERING_WORLD", true, false); runTimers(NOW + 10)')
+fr = [d for d in docs(L, typ="social") if d.get("k") == "friends"][-1]["s"]["bn"]
+by = {r.get("char") or r["tag"]: r for r in fr}
+ok(by["Thrall"]["bk"] == key and "." in by["Notag"]["bk"], "an online friend's row: the chat's own key: %r" % fr)
+ok(all("bk" not in r for r in fr if not r["on"] or not r.get("char")), "nobody to whisper there: no key")
+ok(send(L, "w", WHISPER, "bn:" + by["Thrall"]["bk"])["ok"] and sent(L, "SENTBN") == ["11|w"], "a friend who never wrote: Battle.net")
+ok(send(L, "x", WHISPER, "bn:" + by["Notag"]["bk"])["ok"] and sent(L, "SENTBN")[-1] == "13|x" and sent(L, "SENTCHAT") == [], "no tag: too")
+
+# ---------------------------------------------------------------- 9. the refusals in Spanish and French (hold to talk says them alone)
+for lang in ("es", "fr"):
+    words = json.load(open(os.path.join(ADDONS, "..", "i18n", lang + ".json"), encoding="utf-8"))["plain"]
+    for why in ("That friend was not found", "That friend isn't online"):
+        ok(words.get("Not sent: " + why, "").endswith(words.get(why, "?")), "%s: %s" % (lang, why))
 
 ok(L.eval('#SPY') == 0, "no trace: %r" % L.eval('table.concat(SPY, ",")'))
 print("test_bnet_reply: %d checks passed" % passed)

@@ -369,8 +369,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun keptTabChanged() {
         val id = ChatTabKeep.tab
         if (id == tabId) return
-        val tab = ChatTabs.find(id, tabsNow())
-        if (tab.id == id) openTab(id) else { wantedTab = id; if (tabId != ChatTabs.ALL_ID) openTab(ChatTabs.ALL_ID, save = false) }
+        if (ChatTabs.has(id, tabsNow())) openTab(id) else { wantedTab = id; if (tabId != ChatTabs.ALL_ID) openTab(ChatTabs.ALL_ID, save = false) }
     }
 
     // ---- HOME'S CHAT PANE (issue 693, the owner: a button on the pane with the tab, a pop-up of the same tabs): it shows the room's tab
@@ -710,7 +709,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
                 val wasTab = tabId
                 syncTarget(tell = isShown)
                 if (tabId != wasTab) { refill(); onTabs() }
-                wantedTab?.let { w -> if (ChatTabs.find(w, tabsNow()).id == w) openTab(w) }
+                wantedTab?.let { w -> if (ChatTabs.has(w, tabsNow())) openTab(w) }
                 onTalkChannel()                                  // hold to talk's chat may be there now, or gone (Say)
             }
             groupChanged(ChatGroupDefault.of(party, raid))
@@ -769,7 +768,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         }
         if (fresh.any { it.ch == "whisper" }) {
             syncTarget(tell = false)                                          // a new partner's tab
-            wantedTab?.let { w -> if (ChatTabs.find(w, tabsNow()).id == w) openTab(w) }
+            wantedTab?.let { w -> if (ChatTabs.has(w, tabsNow())) openTab(w) }
         }
         onTabs()
         head.invalidate()
@@ -1445,7 +1444,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             t.key(chans)?.let { k -> TalkTabs.Tab(k, targetLabel(t), targetColour(t), if (t.type == "WHISPER") t.name else "") }
         }
         val w = TalkKeep.used.takeIf { it.type == "WHISPER" }?.whisper?.takeIf { it.isNotEmpty() }
-        return if (w == null || ts.any { it.key == "WHISPER" && ChatTabs.sameName(it.whisper, w) }) ts
+        return if (w == null || TalkTabs.whisperAt(ts, w) != null) ts
             else ts + TalkTabs.Tab("WHISPER", "→ ${ChatNames.label(w, partners.list)}", colour("whisper"), w)
     }
 

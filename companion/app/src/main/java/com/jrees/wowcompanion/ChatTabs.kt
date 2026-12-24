@@ -143,6 +143,9 @@ object ChatTabs {
         return ALL
     }
 
+    /** the tab [id] is there now, as [find] finds it (a Battle.net friend on another character is still their tab) */
+    fun has(id: String, tabs: List<Tab>): Boolean = id == ALL_ID || find(id, tabs).kind != Kind.ALL
+
     /** where a send goes: a specific tab's own target, else All's */
     fun sendTarget(tab: Tab, allTarget: Target): Target = tab.target ?: allTarget
 
