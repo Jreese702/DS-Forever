@@ -2036,7 +2036,7 @@ class InteractView(context: Context) : View(context) {
             val on = block == null || busy
             SpokenAloud.button(c, rc, aloud == SpokenAloud.State.READING, state(on, hit, busy),
                 "rev_y".takeIf { stage == "detail" || cur != null }, waiting = wait.isWaiting(hit))
-            if (on) glyphHits[Glyphs.key("rev_y")] = hit
+            if (on) glyphHits["rev_y"] = hit
             ownPress.add(hit)
             hits.add(rc to hit)
             right = rc.left - 16f
