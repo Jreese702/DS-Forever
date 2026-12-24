@@ -79,6 +79,35 @@ class ChatTabsTest {
         assertTrue(ChatTabs.kindShows(Kind.WHISPER, "bn_whisper"))
     }
 
+    /** issue 754: a Battle.net friend is their key (Chat.lua chat49's `bn`), never the character of the same name */
+    @Test fun aBattleNetFriendIsNotTheCharacterOfThatName() {
+        val bn = ChatNames.person("Thrall", "1234567")
+        assertEquals("no key: the plain name, as before", "Thrall", ChatNames.person("Thrall", ""))
+        assertEquals("Thrall", ChatNames.shown(bn))
+        assertEquals("the target the add-on answers on Battle.net", "bn:1234567", ChatNames.forCommand(bn))
+        assertEquals("an ordinary whisper's target is unchanged", "Mylie-Cyriss", ChatNames.forCommand("Mylie Cyriss"))
+        assertTrue("every letter of it can be typed", "bn:1234567.890".all { ChatStream.cellOf(it) != null })
+        assertFalse(ChatTabs.sameName(bn, "Thrall") || ChatTabs.sameName("Thrall-Area52", bn))
+        assertTrue("on another character: the same friend", ChatTabs.sameName(bn, ChatNames.person("Jaina", "1234567")))
+        assertFalse("another friend", ChatTabs.sameName(bn, ChatNames.person("Thrall", "7654321")))
+
+        val p = ChatTabs.Partners()
+        p.touch("Thrall-Area52"); p.touch(bn)
+        assertEquals("two people, two tabs", listOf(bn, "Thrall-Area52"), p.list)
+        assertEquals("Thrall (Battle.net)", ChatNames.label(bn, p.list))
+        assertEquals("Thrall-Area52", ChatNames.label("Thrall-Area52", p.list))
+        assertEquals("alone: the name", "Thrall", ChatNames.label(bn, listOf(bn)))
+        assertTrue(ChatTabs.shows(Tab(Kind.WHISPER, bn), "whisper", "", bn))
+        assertFalse("the character's whisper is not on the friend's tab", ChatTabs.shows(Tab(Kind.WHISPER, bn), "whisper", "", "Thrall-Area52"))
+
+        val moved = ChatNames.person("Jo", "1234567")
+        p.touch(moved)
+        assertEquals("the character they play now", listOf(moved, "Thrall-Area52"), p.list)
+        assertEquals("their open tab stays open", "WHISPER:$moved", ChatTabs.find("WHISPER:$bn", ChatTabs.tabs(solo, p.list)).id)
+        assertEquals("the kept target comes back whole", Target("WHISPER", bn), Target.fromKey(Target("WHISPER", bn).id))
+        assertTrue("a friend in no game has a tab too", p.touch(ChatNames.person("Battle.net friend", "42")))
+    }
+
     @Test fun partyIncludesInstanceAndGuildIncludesOfficer() {
         val party = Tab(Kind.PARTY)
         assertTrue(ChatTabs.shows(party, "party", "", "A"))

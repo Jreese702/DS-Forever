@@ -27,8 +27,28 @@ object ChatNames {
     private val NAME = Regex("^[A-Za-z]+(?: [A-Za-z]+|-[A-Za-z0-9]+)?$")
 
     /** true when the Chat room will whisper this name */
-    fun canWhisper(name: String) = NAME.matches(name.trim())
+    fun canWhisper(name: String) = bnKey(name) != null || NAME.matches(name.trim())
 
-    /** the name as it is typed after /w: one word */
-    fun forCommand(name: String) = name.trim().replace(' ', '-')
+    /** the name as it is typed after /w: one word; a Battle.net friend = their key, which the add-on answers on Battle.net */
+    fun forCommand(name: String) = bnKey(name)?.let { "bn:$it" } ?: name.trim().replace(' ', '-')
+
+    // Issue 754: A BATTLE.NET FRIEND IS A PERSON OF THEIR OWN, never the character of the same name: their whispers carry a key
+    // (Chat.lua chat49's `bn`), and wherever the chat keeps a person as text they are "<name>~bn:<key>". The name is for reading only
+    // ([shown]) and changes with the character they play; the key says who it is.
+    private const val BN = "~bn:"
+
+    /** a whisper line's person: [who], with the friend's key [bn] when it is a Battle.net whisper */
+    fun person(who: String, bn: String) = if (bn.isEmpty() || who.isEmpty()) who else who + BN + bn
+
+    /** the Battle.net friend's key in [name], null = a character */
+    fun bnKey(name: String): String? = name.substringAfterLast(BN, "").trim().takeIf { it.isNotEmpty() }
+
+    /** the name to draw */
+    fun shown(name: String) = name.substringBeforeLast(BN)
+
+    /** the name to draw among [others]: a friend and a character of the same name are told apart */
+    fun label(name: String, others: List<String>): String {
+        val n = shown(name)
+        return if (bnKey(name) != null && others.any { bnKey(it) == null && ChatTabs.sameName(it, n) }) "$n (Battle.net)" else n
+    }
 }

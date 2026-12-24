@@ -78,6 +78,8 @@ private class Line(o: JSONObject) {
     val hm: String = o.optString("hm", "")
     /** issue 716: Chat.lua marked this system line as the answer to the player's own whisper ("No player named ..."): it shows anyway */
     val bounce: Boolean = o.optBoolean("bounce", false)
+    /** who the line is with, as the tabs and the whisper target keep them: a Battle.net friend by their key (issue 754), else [who] */
+    val person: String = ChatNames.person(who, o.optString("bn", ""))
     /** what the text links (Chat.lua chat11: items, spells, quests, players), in the order they stand */
     val links: List<ChatLinks.Link> = o.optJSONArray("links")?.let { a ->
         (0 until a.length()).mapNotNull { k ->
@@ -288,7 +290,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun tabLabel(t: ChatTabs.Tab): String = when (t.kind) {
         ChatTabs.Kind.ALL -> "All"
         ChatTabs.Kind.CHANNEL -> chanLabel(t.name)
-        ChatTabs.Kind.WHISPER -> t.name
+        ChatTabs.Kind.WHISPER -> ChatNames.label(t.name, partners.list)
         else -> t.kind.name.lowercase().replaceFirstChar { it.uppercase() }
     }
 
@@ -297,7 +299,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     /** a target's words on the chip and in its picker: Say, Party, a channel's short name, "→ Name" */
     private fun targetLabel(t: ChatTabs.Target): String = when (t.type) {
         "CHANNEL" -> chanLabel(t.name)
-        "WHISPER" -> "→ ${t.name}"
+        "WHISPER" -> "→ ${ChatNames.label(t.name, partners.list)}"
         else -> t.type.lowercase().replaceFirstChar { it.uppercase() }
     }
 
@@ -746,8 +748,13 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         // A dot on the funnel means "something for you arrived where you were not looking". Only whispers and group chat earn one.
         val looking = isShown
         // issue 693: a whisper either way makes its person a partner (their tab, newest first)
-        for (l in fresh) if (l.ch == "whisper" && l.who.isNotEmpty()) partners.touch(l.who)
+        for (l in fresh) if (l.ch == "whisper" && l.who.isNotEmpty()) partners.touch(l.person)
         val tabs = tabsNow()
+        // issue 754: a Battle.net friend on another character has another tab name: their dot goes along
+        for (id in tabUnread.filter { ChatNames.bnKey(it) != null }) {
+            val t = ChatTabs.find(id, tabs)
+            if (t.id != id) { tabUnread.remove(id); if (t.kind == ChatTabs.Kind.WHISPER) tabUnread.add(t.id) }
+        }
         val open = tabNow()
         for (l in fresh) {
             if (l.me || l.out) continue
@@ -758,7 +765,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             val key = ChatFilter.keyOf(l.ch, l.chan)
             if (key in ALERT && !(looking && ChatFilter.shows(l.ch, l.chan))) unread.add(key)
             // the tab dots: the line's own tabs (else All), not the one being looked at
-            if (key in ALERT) tabUnread.addAll(ChatTabs.unreadFor(tabs, if (looking) open else null, l.ch, l.chan, l.who))
+            if (key in ALERT) tabUnread.addAll(ChatTabs.unreadFor(tabs, if (looking) open else null, l.ch, l.chan, l.person))
         }
         if (fresh.any { it.ch == "whisper" }) {
             syncTarget(tell = false)                                          // a new partner's tab
@@ -808,7 +815,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         // the partners are this login's: only what is left of the log names them again (a whisper tab that went falls back to All)
         tabUnread.clear()
         partners.clear()
-        for (l in history) if (l.ch == "whisper" && l.who.isNotEmpty()) partners.touch(l.who)
+        for (l in history) if (l.ch == "whisper" && l.who.isNotEmpty()) partners.touch(l.person)
         val t = type
         syncTarget(tell = false)
         if (type != t) stream.setType(type)
@@ -817,7 +824,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     /** issue 693: the open tab's lines; the checklist only on All (the owner's pick: a specific tab shows all of its own) */
     private fun lineShows(l: Line, tab: ChatTabs.Tab = tabNow()): Boolean =
-        (l.bounce && bounceShows(tab)) || ChatTabs.shows(tab, l.ch, l.chan, l.who) { ch, chan -> ChatFilter.shows(ch, chan) }
+        (l.bounce && bounceShows(tab)) || ChatTabs.shows(tab, l.ch, l.chan, l.person) { ch, chan -> ChatFilter.shows(ch, chan) }
 
     private fun refill() {
         shown.clear()
@@ -1122,7 +1129,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val l = selected ?: return
         val p = picksOf(l).getOrNull(k) ?: return
         if (p.link.k != "player") return
-        whisperTo(if (p.sender) l.who else (p.link.p ?: p.link.n))
+        whisperTo(if (p.sender) l.person else (p.link.p ?: p.link.n))
     }
 
     private fun hint() = when {
@@ -1259,14 +1266,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      */
     private fun prefixFor(t: String): String = when {
         // the type's word in the app's language, as its tab above shows it (review: "Say:" stood under the "Decir" tab); names as they are
-        t == "WHISPER" -> "${Tr.t("Tell")} $whisperName: "
+        t == "WHISPER" -> "${Tr.t("Tell")} ${ChatNames.shown(whisperName)}: "
         t.startsWith("CHANNEL:") -> t.substringAfter(":").let { i -> "$i. ${chans.firstOrNull { it.first.toString() == i }?.second?.let { chanLabel(it) } ?: ""}: " }
         else -> Tr.t(t.lowercase().replaceFirstChar { it.uppercase() }.takeIf { t in setOf("SAY", "YELL", "PARTY", "RAID", "GUILD") } ?: "Say") + ": "
     }
 
     /** the names voice may hear here (the on-device recognizer's hints): who wrote lately, who is whispered; never logged */
     fun voiceNames(): List<String> =
-        (listOf(whisperName, replyTo) + history.takeLast(120).map { it.who }).filter { it.isNotEmpty() }.map { it.substringBefore('-').trim() }.distinct()
+        (listOf(ChatNames.shown(whisperName), replyTo) + history.takeLast(120).map { it.who }).filter { it.isNotEmpty() }.map { it.substringBefore('-').trim() }.distinct()
 
     /** X on the log screen (or a finger on the bar's microphone): the board comes up on its VOICE page, the cursor on the bar */
     private fun startVoice() {
@@ -1335,7 +1342,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun headerNow(): String = ""
 
     /** the game's header for the target now (the chip's long form, the tests' check) */
-    fun headerText(): String = ChatHeader.shown(type, if (type == "WHISPER") whisperName else "",
+    fun headerText(): String = ChatHeader.shown(type, if (type == "WHISPER") ChatNames.shown(whisperName) else "",
         if (type.startsWith("CHANNEL:")) chanName(type) else "") { Tr.t(it) }
 
     /**
@@ -1439,7 +1446,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         }
         val w = TalkKeep.used.takeIf { it.type == "WHISPER" }?.whisper?.takeIf { it.isNotEmpty() }
         return if (w == null || ts.any { it.key == "WHISPER" && ChatTabs.sameName(it.whisper, w) }) ts
-            else ts + TalkTabs.Tab("WHISPER", "→ $w", colour("whisper"), w)
+            else ts + TalkTabs.Tab("WHISPER", "→ ${ChatNames.label(w, partners.list)}", colour("whisper"), w)
     }
 
     /** the tab the hold starts on: the last used chat as it is now (a whisper by its person: [TalkTabs.Tab.id]) */

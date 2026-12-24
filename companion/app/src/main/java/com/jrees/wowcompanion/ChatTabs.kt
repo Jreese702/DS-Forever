@@ -216,6 +216,9 @@ object ChatTabs {
 
     /** two names are one person: equal, or one is the other with a realm after it ("Thrall" and "Thrall-Area52") */
     fun sameName(a: String, b: String): Boolean {
+        // issue 754: a Battle.net friend is their key, whatever character they play; never the character of that name
+        val ka = ChatNames.bnKey(a); val kb = ChatNames.bnKey(b)
+        if (ka != null || kb != null) return ka == kb
         val x = norm(a); val y = norm(b)
         if (x.isEmpty() || y.isEmpty()) return false
         return x == y || x.startsWith("$y-") || y.startsWith("$x-")
@@ -234,7 +237,7 @@ object ChatTabs {
             val n = name.trim()
             if (!ChatNames.canWhisper(n)) return false
             val i = names.indexOfFirst { sameName(it, n) }
-            val keep = if (i >= 0 && names[i].length > n.length) names[i] else n
+            val keep = if (i >= 0 && names[i].length > n.length && ChatNames.bnKey(n) == null) names[i] else n
             if (i == 0 && names[0] == keep) return false
             if (i >= 0) names.removeAt(i)
             names.add(0, keep)
