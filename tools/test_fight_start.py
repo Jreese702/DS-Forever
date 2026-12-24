@@ -13,10 +13,16 @@ D-pad, a trigger layer and B cast no In combat spell, no let-go clock runs; (3) 
 the lockdown; (4) PLAYER_REGEN_ENABLED with the attack still on: all back at once; (5) a change in a fight is refused, nothing stored;
 (6) a change while an attack runs out of combat applies at once, both ways, and the 4 s let-go still holds after it; an attack the game
 says is over does not count; (7) another character keeps its own; (8) B's give-back and the same value pressed again; (9) nothing
-protected from insecure code, no spied call, no snippet error. Needs lupa. Exit code 1 on any failure."""
+protected from insecure code, no spied call, no snippet error; (10) m253: with the setting never touched, a character known by any ONE saved
+record is still named by the shared macros' safety check, and the login clean-up deletes no shared macro it holds. Needs lupa. Exit code 1 on any failure."""
+import os
+import re
 import sys
 
 from wowstub import boot_world, docs, nsent
+
+PADMAP = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "companion", "app", "src", "main", "assets", "companion", "addons",
+                           "WowCompanionSpells", "PadMap.lua"), encoding="utf-8").read()
 
 fails = passes = 0
 
@@ -221,6 +227,38 @@ W.execute(ATTACK)
 check(casts(W) == ALL, "(7) this character switches at the attack", casts(W))
 W.execute(STOP)
 check(clean(W) == {}, "(9) no lockdown breach, no spied call, no snippet error", clean(W))
+
+# ---------------------------------------------------------------- (10) m253: the setting never touched, the shared macros' safety check
+S = world()
+check(S.eval('WowCompanionSpellsDB.fightStart') is None, "(10) the setting never touched: no record of it")
+S.execute('''MACS, DELS = {}, {}
+GetMacroInfo = function(i) local m = MACS[i]; if m then return m[1], 1, m[2] end end
+DeleteMacro = function(i) DELS[#DELS + 1] = i; MACS[i] = nil end''')
+mac = re.search(r'mn = "(DS [^"]+)"[^\n]*?body = "((?:[^"\\\\]|\\\\.)*)"', PADMAP)
+S.execute('MACS[1] = { "%s", "%s" }' % mac.groups())
+
+
+def shared(L):
+    n0 = nsent(L)
+    L.execute('WowCompanion.padMap.cleanupDoc("test")')
+    s = (docs(L, n0, 'padclean') or [{}])[-1].get('shared') or {}
+    return s.get('names'), list(s.get('users') or []), list(s.get('unchecked') or []), bool(s.get('ok'))
+
+
+check(shared(S) == ([mac.group(1)], [], [], True), "(10) nobody else known: the shared macro may go", shared(S))
+for rec in ("faceBy", "attackBy", "dpad", "dpadZL", "binds", "ccOff", "fightStart", "cmdBy", "formFightBy", "smartBuffs"):
+    S.execute('local D = WowCompanionSpellsDB; HAD = D.%s; D.%s = D.%s or {}; D.%s["Third-Realm"] = {}' % ((rec,) * 4))
+    got = shared(S)
+    S.execute('WowCompanionSpellsDB.%s["Third-Realm"] = nil; WowCompanionSpellsDB.%s = rawget(_G, "HAD")' % (rec, rec))   # rawget: the stub answers a nil global
+    check(got[2] == ["Third-Realm"], "(10) a character known only by %s is named" % rec, got)
+check(S.eval('WowCompanionSpellsDB.fightStart') is None, "(10) still no record of the setting")
+S.execute('WowCompanionSpellsDB.genUse["Other-Realm"] = true')
+check(shared(S) == ([mac.group(1)], ["Other-Realm"], [], False), "(10) a character known only by genUse holds it: named, not ok", shared(S))
+S.execute('WowCompanion.padMap.autoClean("login")')
+check(S.eval('#DELS') == 0, "(10) the login clean-up deletes nothing it still uses", S.eval('#DELS'))
+check(S.eval('(WowCompanion.padMap.sharedRun())') is False and S.eval('#DELS') == 0, "(10) the asked-for run is refused too")
+S.execute('WowCompanionSpellsDB.genUse["Other-Realm"] = false; WowCompanion.padMap.autoClean("login")')
+check(S.eval('#DELS') == 1, "(10) nobody holds it any more: it goes, once", S.eval('#DELS'))
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)
