@@ -5397,6 +5397,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         if (current) silence.word(docLiveAt, msg.optString("type") == "hello")   // the add-ons' silence clock (AddonSilence.Watch)
         // b-face-away-grey (1588): the in-fight beat keeps the bars live (CastView.beat: a still fight sends no bar document for 20 s+)
         if (current && msg.optString("type") == "beat" && ::castView.isInitialized) castView.beat()
+        if (current && msg.optString("type") == "beat") SpokenRead.beat(SystemClock.elapsedRealtime())     // Spoken's card, the same way
         // the re-login: the world is back, so a waiting login.txt goes (NativeLogin.rearm wrote it when the world closed)
         if (current && LauncherHooks.pkg != null) NativeLogin.worldSeen(msg.optString("type"))
         // smoothness A: an answer document's arrival, for the latency chain (inside the launcher only)
@@ -5667,6 +5668,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     GameLife.worldLeft()                        // the world closed: no calm until the next hello (the world map beside the game)
                     // the triage (2026-11-14): no hello within 30 s with the game still running = silence (the game's Disable + ReloadUI)
                     silence.bye(System.currentTimeMillis())
+                    SpokenRead.gone()                           // Spoken's value was that character's
                 }
             }
             "chat" -> msg.optJSONObject("chat")?.let { chatView.update(it); homeView.onChat(it); PreviewStage.feedChat(it) }
@@ -6041,6 +6043,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 status.text = "addon ${msg.optString("v", "?")} connected"
                 // a login or a reload just happened: the game's UI hide waits out the loading screen (GameUiPolicy.SETTLE_MS)
                 if (current) GameUi.onHello()
+                if (current) SpokenRead.gone()                  // before this login's first interact document
                 if (current) QuestWatchKeep.newSession()        // a login or reload: its first quests document is checked
                 if (current) GameLife.worldBack()               // the world back after a logout word: its calm counts from here
                 if (current) LidSleepRun.worldBack()            // Sleep's "Logged out in a rested area" note goes with the next world

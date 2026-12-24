@@ -14,7 +14,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 object SpokenRead {
     /** the pad row of its two cells (doc.spoken.readCells) */
     const val ROW = "isell"
-    /** the add-on speaks every 15 s: an older word is not the game's any more (InteractView.STALE_MS) */
+    /** the add-on speaks every 15 s, in a fight by its beat alone ([beat]): an older word is not the game's any more (InteractView.STALE_MS) */
     const val FRESH_MS = 40_000L
     /** a press waits this long for its answer, then "No answer" stands until [SAY_MS] after the press */
     const val ASK_MS = 4_000L
@@ -28,7 +28,7 @@ object SpokenRead {
     val NO_GAME = View(null, "Needs the game")
     val NO_ANSWER = View(null, "No answer")
 
-    private class Word(val read: Boolean?, val cells: JSONObject?, val pad: JSONObject?, val at: Long)
+    private class Word(val read: Boolean?, val cells: JSONObject?, val pad: JSONObject?, @Volatile var at: Long)
     @Volatile private var word: Word? = null
     @Volatile private var asked: Boolean? = null
     @Volatile private var askedAt = 0L
@@ -46,6 +46,21 @@ object SpokenRead {
         val answered = asked != null && read == asked
         if (answered) asked = null
         if (answered || was == null || was.read != read || now - was.at > FRESH_MS) changed()
+    }
+
+    /** the add-on's in-fight heartbeat (Core.lua core2: no "interact" document in a fight unless something in it changed): the last word
+     *  still stands, as a change inside Spoken is told at once (Interact N.spk.watch) */
+    fun beat(now: Long) {
+        val w = word ?: return
+        val was = w.at
+        w.at = now
+        if (now - was > FRESH_MS) changed()
+    }
+
+    /** a logout, a new login (or reload), the game ended: the last word was that game's, and no beat brings it back */
+    fun gone() {
+        if (word == null && asked == null) return
+        forget(); changed()
     }
 
     fun view(gameUp: Boolean, now: Long): View {
@@ -72,6 +87,6 @@ object SpokenRead {
         if (col < 0 || !tap(w.pad, col, no)) no()
     }
 
-    /** the tests: as at the app's start */
+    /** as at the app's start (the tests; [gone]) */
     internal fun forget() { word = null; asked = null; askedAt = 0L }
 }

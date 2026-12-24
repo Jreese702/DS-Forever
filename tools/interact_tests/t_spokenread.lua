@@ -65,7 +65,7 @@ local REAL = { quests = cut("Spoken_Quests/VoiceOver.lua", { "function Addon:IsA
                api = cut("Spoken/API.lua", { "function Spoken:IsPartOn", "function Spoken:SetPartOn" }) }
 
 -- the game as Spoken leaves it: Spoken, SpokenEnv, and Spoken_Quests' environment in the global VoiceOver
-local fired, hooks, pokes
+local fired, hooks, pokes, Src
 hooksecurefunc = function(t, name, fn)
     if type(t) ~= "table" then return end
     hooks = hooks + 1
@@ -79,7 +79,8 @@ local function spoken(S, noQuests)
     N.spk.hooked = {}
     Spoken = { StopAll = function() end }
     local core = { db = { profile = { Parts = {} } } }
-    local Sources = { byKey = {} }
+    local Sources = { byKey = {}, ordered = { "quests", "bosses" } }
+    Src, SpokenEnv = Sources, setmetatable({ Sources = Sources }, { __index = _G })
     load_(S.sources, { Addon = core, Sources = Sources, SoundQueue = { RemoveSource = function() end },
                        Callbacks = { Fire = function(_, e, k, on) fired[#fired + 1] = e .. " " .. k .. " " .. tostring(on) end } })
     load_(S.api, { Spoken = Spoken, Sources = Sources, Options = { UpdateRows = function() end } })
@@ -122,6 +123,17 @@ local function run(S, w)
     q:SetAutoplay(true); pokes = 0
     Spoken:SetPartOn("quests", false)
     chk(w .. "the quests part off in Spoken: told, reading is off", pokes >= 1 and build().spoken.read == false and audio(q).Autoplay == true)
+    -- Spoken's own front page and its Welcome never pass by SetPartOn: Sources:SetTurnedOff itself
+    pokes = 0
+    Src:SetTurnedOff("quests", false)
+    chk(w .. "the front page's switch on: told at once", pokes >= 1 and build().spoken.read == true, pokes)
+    pokes = 0
+    Src:SetTurnedOff("quests", true)
+    chk(w .. "the front page's switch off: told at once", pokes >= 1 and build().spoken.read == false, pokes)
+    core.db.profile = { Parts = {} }; pokes = 0                              -- Addon:ApplyProfile
+    for _, k in ipairs(Src.ordered) do Src:Apply(k) end
+    chk(w .. "another profile in Spoken: told at once", pokes >= 1 and build().spoken.read == true, pokes)
+    Spoken:SetPartOn("quests", false)
     -- on turns on both
     q:SetAutoplay(false)
     chk(w .. "on with both off: both on", ACT.spkread("on") == true and Spoken:IsPartOn("quests") and q:IsAutoplayOn() and build().spoken.read == true)
@@ -145,6 +157,13 @@ chk("another add-on's VoiceOver: not Spoken's", N.spk.read() == nil and ACT.spkr
 q = spoken(STAND); q.db = { profile = { Audio = {} } }
 Spoken.IsPartOn, Spoken.SetPartOn = nil, nil
 chk("a Spoken without parts: Read Automatically alone", N.spk.read() == true and ACT.spkread("off") == true and N.spk.read() == false)
+for _, env in ipairs({ false, { Addon = {} }, { Sources = {} } }) do
+    q = spoken(STAND); q.db = { profile = { Audio = {} } }
+    SpokenEnv = env or nil
+    N.spk.watch(); pokes = 0
+    Spoken:SetPartOn("quests", false)
+    chk("a Spoken whose Sources is not there: its SetPartOn", hooks == 2 and pokes >= 1 and N.spk.read() == false, hooks)
+end
 q = spoken(STAND); q.db = { profile = { Audio = {} } }
 Spoken.IsPartOn = function() error("no") end
 chk("a function that throws: not known", N.spk.read() == nil and ACT.spkread("on") == false)

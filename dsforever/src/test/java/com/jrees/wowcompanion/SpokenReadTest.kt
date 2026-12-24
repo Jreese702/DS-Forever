@@ -81,6 +81,52 @@ class SpokenReadTest {
         assertEquals("No answer", view(40_000).value)
     }
 
+    /** a fight: the add-on sends only its beat every 15 s (Core.lua core2), no interact document */
+    @Test fun aLongFightKeepsTheWord() {
+        SpokenRead.onDoc(doc(false), 1_000)
+        var told = 0
+        val off = SpokenRead.onChange { told++ }
+        for (k in 1..20) {
+            SpokenRead.beat(1_000L + k * 15_000L)
+            assertEquals("${k * 15} s into the fight", SpokenRead.View(false, SpokenRead.PLAIN), view(1_000L + k * 15_000L + 14_900L))
+        }
+        assertEquals("nothing changed: nobody is woken", 0, told)
+        press(true, 302_000)
+        assertEquals("and its buttons work", listOf(7), taps)
+        SpokenRead.beat(316_000)
+        assertEquals("a beat is no answer", "No answer", view(316_000).value)
+        assertEquals("no beat either: gone", SpokenRead.NO_GAME, view(316_001 + SpokenRead.FRESH_MS))
+        SpokenRead.beat(400_000)
+        off()
+        assertEquals("the stream is back in the same fight", SpokenRead.View(false, SpokenRead.PLAIN), view(400_000))
+        assertEquals("told", 1, told)
+    }
+
+    @Test fun aNewLoginStartsWithoutTheOldWord() {
+        SpokenRead.beat(500)
+        assertEquals("a beat alone says nothing", SpokenRead.NO_GAME, view(500))
+        SpokenRead.onDoc(doc(true), 1_000)
+        press(false, 1_100)
+        var told = 0
+        val off = SpokenRead.onChange { told++ }
+        SpokenRead.gone(); SpokenRead.gone()                             // the logout's word, then the login's
+        off()
+        assertEquals("told once", 1, told)
+        SpokenRead.beat(1_500)
+        assertEquals(SpokenRead.NO_GAME, view(1_500))
+        SpokenRead.onDoc(doc(true), 2_000)
+        assertEquals("the old press waits no more", SpokenRead.View(true, SpokenRead.PLAIN), view(2_000))
+    }
+
+    /** the host passes the beat, the logout and the login on (its own code, as text: the host cannot run here) */
+    @Test fun theHostPassesThemOn() {
+        val dir = listOf("companion", "../companion").map { java.io.File(it, "app/src/main/java/com/jrees/wowcompanion") }.first { it.isDirectory }
+        val host = java.io.File(dir, "CompanionHost.kt").readText()
+        assertTrue(host.contains("if (current && msg.optString(\"type\") == \"beat\") SpokenRead.beat("))
+        for (doc in listOf("bye", "hello")) assertTrue(doc, host.substringAfter("            \"$doc\" -> {").take(1_200).contains("SpokenRead.gone()"))
+        assertTrue(java.io.File(dir, "GameLife.kt").readText().substringAfter("fun ended(status: Int").take(600).contains("SpokenRead.gone()"))
+    }
+
     // ---------------------------------------------------------------- the card
     private fun installed(vararg keys: String, run: () -> Unit) {
         val f = ThirdPartyAddons::class.java.getDeclaredField("stateJ").apply { isAccessible = true }

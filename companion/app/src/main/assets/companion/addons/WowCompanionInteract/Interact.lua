@@ -5137,11 +5137,17 @@ function N.spk.read()
     if not ok2 or type(part) ~= "boolean" then return nil end
     return part and auto
 end
--- a change made inside Spoken is told at once (a profile change by the next heartbeat); each function hooked once
+-- a change made inside Spoken is told at once; each function hooked once. The part's switch: Spoken's own front page and its Welcome
+-- call Sources:SetTurnedOff, its Quests page Spoken:SetPartOn, a profile change Sources:Apply; all of them end in Sources:Apply (its
+-- environment is the global SpokenEnv). A Spoken without it: SetPartOn alone
 N.spk.hooked = {}
 function N.spk.watch()
     if type(hooksecurefunc) ~= "function" then return end
-    for name, t in pairs({ SetAutoplay = N.spk.quests(), SetPartOn = N.spk.on() }) do
+    local env = rawget(_G, "SpokenEnv")
+    local src = type(env) == "table" and rawget(env, "Sources") or nil
+    local at = { SetAutoplay = N.spk.quests() }
+    if type(src) == "table" and type(src.Apply) == "function" then at.Apply = src else at.SetPartOn = N.spk.on() end
+    for name, t in pairs(at) do
         if not N.spk.hooked[name] and type(t[name]) == "function" then
             N.spk.hooked[name] = pcall(hooksecurefunc, t, name, function() pcall(emitSoon) end)
         end
@@ -5153,7 +5159,7 @@ do
     sf:SetScript("OnEvent", function(_, event)
         pcall(N.spk.hide)
         pcall(N.spk.watch)
-        if event == "PLAYER_ENTERING_WORLD" and type(C_Timer) == "table" then C_Timer.After(3, function() pcall(N.spk.hide) end) end
+        if event == "PLAYER_ENTERING_WORLD" and type(C_Timer) == "table" then C_Timer.After(3, function() pcall(N.spk.hide); pcall(emitSoon) end) end   -- a reload in a fight has no heartbeat to say it
     end)
     pcall(function() sf:RegisterEvent("PLAYER_LOGIN") end)
     pcall(function() sf:RegisterEvent("PLAYER_ENTERING_WORLD") end)
