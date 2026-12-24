@@ -298,7 +298,7 @@ class PadTabPage(
         val helpY = if (talkKind() == TALK_CHAT) drawTalkRows(c, w, top + 236f) + 18f else top + 236f
         // two sentences, each its own words (a joined line has no translation of its own)
         val help = Tr.t(t.what) + " " + Tr.t("Turn the DS WoW toolbar off (Out of combat) to put your own spell here; it comes back as you left it.")
-        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, TextPaint(UiKit.inkPaint(24f)), (x1 - x0 - 16f).toInt())
+        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, TextPaint(UiKit.inkPaint(24f)), (x1 - x0 - 16f).toInt().coerceAtLeast(1))
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(4f, 1f).build()
         c.save(); c.translate(x0 + 8f, helpY); lay.draw(c); c.restore()
         flash?.takeIf { SystemClock.uptimeMillis() < flashUntil }?.let {
@@ -1424,7 +1424,7 @@ class PadTabPage(
     private fun drawHelp(c: Canvas, help: String, x0: Float, x1: Float, y: Float) {
         val pd = TextPaint(UiKit.inkPaint(24f))
         val sp = Tr.span(help)
-        val lay = StaticLayout.Builder.obtain(sp, 0, sp.length, pd, (x1 - x0 - 16f).toInt())
+        val lay = StaticLayout.Builder.obtain(sp, 0, sp.length, pd, (x1 - x0 - 16f).toInt().coerceAtLeast(1))
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(4f, 1f).setMaxLines(4).build()
         c.save(); c.translate(x0 + 8f, y); lay.draw(c); c.restore()
     }
@@ -1743,7 +1743,7 @@ class PadTabPage(
             c.drawText(Tr.t(row.third), x0 + 100f, y + 70f, pl)
         }
         val help = when { same -> "Choose the slice it goes on (Up: another page)."; under != 0 -> "The two swap places."; else -> "On an empty slice it just moves." }
-        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, TextPaint(UiKit.inkPaint(23f)), (x1 - x0 - 16f).toInt())
+        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, TextPaint(UiKit.inkPaint(23f)), (x1 - x0 - 16f).toInt().coerceAtLeast(1))
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(4f, 1f).setMaxLines(3).build()
         c.save(); c.translate(x0 + 8f, top + 316f); lay.draw(c); c.restore()
         flash?.takeIf { SystemClock.uptimeMillis() < flashUntil }?.let {
@@ -1794,7 +1794,7 @@ class PadTabPage(
         if (game != null && icon == null) {
             val tp = TextPaint(UiKit.inkPaint(15f)).apply { color = Theme.parchmentInkDim }
             val nm = Tr.span(game.name)
-            val lay = StaticLayout.Builder.obtain(nm, 0, nm.length, tp, (sz - 10f).toInt()).setAlignment(Layout.Alignment.ALIGN_CENTER)
+            val lay = StaticLayout.Builder.obtain(nm, 0, nm.length, tp, (sz - 10f).toInt().coerceAtLeast(1)).setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
             c.save(); c.translate(r.left + 5f, r.centerY() - lay.height / 2f); lay.draw(c); c.restore()
         }
@@ -1815,7 +1815,7 @@ class PadTabPage(
         UiKit.overMark(c, x0 + 22f, y + 16f, 14f)
         val pd = TextPaint(UiKit.inkPaint(22f))
         val t = Tr.span(words)
-        val prose = StaticLayout.Builder.obtain(t, 0, t.length, pd, (x1 - x0 - 56f).toInt())
+        val prose = StaticLayout.Builder.obtain(t, 0, t.length, pd, (x1 - x0 - 56f).toInt().coerceAtLeast(1))
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(2f, 1f).setMaxLines(3)
             .setEllipsize(TextUtils.TruncateAt.END).build()
         c.save(); c.translate(x0 + 46f, y); prose.draw(c); c.restore()
@@ -1884,7 +1884,7 @@ class PadTabPage(
             c.drawText(Tr.t(name), nameLeft, top + 30f - pn.ascent() - 4f, pn)
             nameBottom = top + 30f + pn.textSize
         } else {
-            val lay = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, TextPaint(pn), nameW.toInt())
+            val lay = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, TextPaint(pn), nameW.toInt().coerceAtLeast(1))
                 .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
             c.save(); c.translate(nameLeft, top + 30f - 4f); lay.draw(c); c.restore()
             nameBottom = top + 30f - 4f + lay.height
@@ -1937,7 +1937,7 @@ class PadTabPage(
         else if (cbParty() && sl?.kind == PadMapModel.Kind.SPELL) drawPickList(c, x0, x1, top + 236f)   // p56: "Casts on your pick"
         else {
         val pd = TextPaint(UiKit.inkPaint(24f))
-        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, pd, (x1 - x0 - 16f).toInt())
+        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, pd, (x1 - x0 - 16f).toInt().coerceAtLeast(1))
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(4f, 1f).build()
         c.save(); c.translate(x0 + 8f, top + 236f); lay.draw(c); c.restore()
         }
@@ -2858,7 +2858,7 @@ class PadTabPage(
             else -> "On an empty button it just moves."
         }
         val pd = TextPaint(UiKit.inkPaint(23f))
-        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, pd, (x1 - x0 - 16f).toInt())
+        val lay = StaticLayout.Builder.obtain(Tr.span(help), 0, Tr.span(help).length, pd, (x1 - x0 - 16f).toInt().coerceAtLeast(1))
             .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(4f, 1f).setMaxLines(3).build()
         c.save(); c.translate(x0 + 8f, top + 316f); lay.draw(c); c.restore()
         flash?.takeIf { SystemClock.uptimeMillis() < flashUntil }?.let {
@@ -2893,7 +2893,7 @@ class PadTabPage(
         var nameH = pn.textSize
         if (pn.measureText(name) <= nameW) c.drawText(Tr.t(name), nameLeft, top + 30f - pn.ascent() - 4f, pn)
         else {
-            val lay = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, TextPaint(pn), nameW.toInt())
+            val lay = StaticLayout.Builder.obtain(Tr.span(name), 0, Tr.span(name).length, TextPaint(pn), nameW.toInt().coerceAtLeast(1))
                 .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
             c.save(); c.translate(nameLeft, top + 30f - 4f); lay.draw(c); c.restore()
             nameH = lay.height - 4f
@@ -2929,7 +2929,7 @@ class PadTabPage(
                 else -> null
             }
             why?.let {
-                val prose = StaticLayout.Builder.obtain(Tr.span(it), 0, Tr.span(it).length, pd, (x1 - x0 - 16f).toInt())
+                val prose = StaticLayout.Builder.obtain(Tr.span(it), 0, Tr.span(it).length, pd, (x1 - x0 - 16f).toInt().coerceAtLeast(1))
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(4f, 1f).setMaxLines(3).build()
                 c.save(); c.translate(x0 + 8f, top + 386f); prose.draw(c); c.restore()
             }
@@ -2998,7 +2998,7 @@ class PadTabPage(
         } else null
         why?.let {
             val pd = TextPaint(UiKit.inkPaint(22f))
-            val prose = StaticLayout.Builder.obtain(Tr.span(it), 0, Tr.span(it).length, pd, (x1 - x0 - 16f).toInt())
+            val prose = StaticLayout.Builder.obtain(Tr.span(it), 0, Tr.span(it).length, pd, (x1 - x0 - 16f).toInt().coerceAtLeast(1))
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).setLineSpacing(2f, 1f).setMaxLines(2)
                 .setEllipsize(TextUtils.TruncateAt.END).build()
             c.save(); c.translate(x0 + 8f, FIGHT_ROW_Y + 94f); prose.draw(c); c.restore()

@@ -79,6 +79,19 @@ class ControllerEmptySlotsTest {
         return CastStripModel.parse(d)!!
     }
 
+    /** issue 751, a crash on a handheld whose bottom panel is 920 wide: the right page's words had -34 px. It is cramped there, but it draws */
+    @Test fun aNarrowPanelDraws() {
+        for (wide in listOf(920, 800, 600)) for (view in PadMapModel.TABS) for (full in listOf(false, true)) for (pos in listOf(1, 4)) {
+            CastStripModel.Live.set(bar(own = full, fight = full, party = full))
+            val v = ControllerView(app, { true })
+            v.update(SpellsModel.parse(JSONObject(ControllerSituationsShotsTest.BOOK))!!); v.onPadMap(stand())
+            v.measure(View.MeasureSpec.makeMeasureSpec(wide, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+            v.layout(0, 0, wide, h)
+            v.onPadTabCtl(ctl(view, pos = pos))
+            v.draw(Canvas(Bitmap.createBitmap(wide, h, Bitmap.Config.ARGB_8888)))
+        }
+    }
+
     private fun stand(): PadMapModel.Map = PadMapModel.parse(JSONObject("""{"type":"padmap","v":"m176","m":{"page":1,"pages":3,
         "sets":[{"set":1,"slots":[{"pos":4,"s":4,"kind":"none"},{"pos":1,"s":1,"kind":"none"}]}]}}"""))!!
 
