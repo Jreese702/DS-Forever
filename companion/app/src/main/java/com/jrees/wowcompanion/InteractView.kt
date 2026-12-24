@@ -1538,13 +1538,36 @@ class InteractView(context: Context) : View(context) {
         c.drawText(Tr.t(fit(p, bm.optString("words"), right - left)), left, cy + 8f, p)
     }
 
-    private fun resultLine(c: Canvas, left: Float, right: Float, cy: Float, now: Long): Boolean {
-        val (s, col) = when {
-            noteText != null && now - noteAt < NOTE_MS -> noteText!! to (if (noteOk) Theme.gold else Theme.unusable)
-            pendingCmd != null -> "Waiting for the game" to Theme.dim
-            ageMs() > LIVE_MS -> "Waiting for the game" to Theme.dim
-            else -> return false
+    /** the words of the last action now, and their colour; null = nothing to say */
+    private fun resultWords(now: Long): Pair<String, Int>? = when {
+        noteText != null && now - noteAt < NOTE_MS -> noteText!! to (if (noteOk) Theme.gold else Theme.unusable)
+        pendingCmd != null -> "Waiting for the game" to Theme.dim
+        ageMs() > LIVE_MS -> "Waiting for the game" to Theme.dim
+        else -> null
+    }
+
+    /**
+     * issue 756: the vendor's result line, beside its buttons and never in their place: in [free] (the strip's free place, VendorStrip)
+     * when the words fit there in two lines, else on a bar of their own right above the strip. The bar takes no touch
+     */
+    private fun vendorResult(c: Canvas, strip: RectF, free: VendorStrip.Span?, now: Long) {
+        val (s, col) = resultWords(now) ?: return
+        val p = UiKit.bodyPaint(24f, col)
+        if (free != null) {
+            val l = layout(s, p, free.width.toInt(), 2f)
+            if (l.lineCount <= 2) { drawLayout(c, l, free.left, strip.centerY() + 2f - l.height / 2f); return }
         }
+        val l = layout(s, p, (strip.width() - 48f).toInt(), 2f)
+        val w = (0 until l.lineCount).maxOf { l.getLineWidth(it) }
+        val bar = RectF(strip.left + 8f, strip.top - 6f - l.height - 16f, strip.left + 40f + w, strip.top - 6f)
+        pFill.color = Theme.bronzeDim; c.drawRoundRect(bar, 8f, 8f, pFill)
+        bar.inset(2f, 2f)
+        pFill.color = Theme.panel; c.drawRoundRect(bar, 6f, 6f, pFill)
+        drawLayout(c, l, strip.left + 24f, bar.centerY() - l.height / 2f)
+    }
+
+    private fun resultLine(c: Canvas, left: Float, right: Float, cy: Float, now: Long): Boolean {
+        val (s, col) = resultWords(now) ?: return false
         val p = UiKit.bodyPaint(24f, col)
         if (right - left < 60f) return false
         val l = layout(s, p, (right - left).toInt(), 2f)
@@ -6247,51 +6270,57 @@ class InteractView(context: Context) : View(context) {
             stripButton(c, btn, word, "go", why == null && (block == null || pendingCmd == e.cmd),
                 pendingCmd == e.cmd, glyph = "rev_a".takeIf { cur != null && cur == e.cmd }, id = "go")
         }
-        // the result of the last action takes the strip's left for its 4 s; then repair and junk are back
-        if (!resultLine(c, inner.left + 24f, leftEnd, cy, now)) {
-            var x = inner.left + 8f
-            // on the Buy / Sell / Buyback tabs X = Repair All and Y = Sell Junk (user, 2026-10-01): their glyphs on the icons
-            val onTab = cur?.startsWith("tab ") == true
-            if (m.optBoolean("canRepair") && m.optBoolean("needsRepair")) {
-                val cost = m.optLong("repairCost", 0)
-                val slot = act?.let { slotOf(it, "repair") } ?: -1
-                val box = RectF(x, cy - 54f, x + 280f, cy + 54f)
-                UiKit.tex("icon_repair")?.let { c.drawBitmap(it, null, RectF(x, cy - 52f, x + 104f, cy + 52f), UiKit.pixel) }
-                c.drawText(Tr.t("Repair all"), x + 118f, cy - 10f, UiKit.bodyPaint(24f))
-                if (onTab) UiKit.pad(c, "rev_x", x + 14f, cy - 38f, 40f)
-                UiKit.money(c, cost, x + 118f, cy + 18f, 25f, if (cost <= purse) Theme.text else Theme.unusable)
-                if (pendingCmd == "repair" || pressed.startsWith("act:repair")) UiKit.glow(c, box, Theme.gold, 0.4f)
-                if (cur == "repair") UiKit.focus(c, box)
-                val rh = when {
-                    cost > purse -> "why:Not enough money to repair"
-                    slot < 0 -> "why:The game gave this no tap cell"
-                    else -> "act:repair|$slot"
-                }
-                hits.add(box to rh)
-                if (onTab && !rh.startsWith("why:")) glyphHits["rev_x"] = rh      // X = Repair All: its press shows here
-                x += 292f
+        // issue 756: Repair all and Sell junk stay, each in its own place, whatever the last action says (VendorStrip)
+        val plan = VendorStrip.plan(inner.left + 8f, leftEnd, m.optBoolean("canRepair"), m.optBoolean("needsRepair"), m.optInt("junk", 0) > 0)
+        // on the Buy / Sell / Buyback tabs X = Repair All and Y = Sell Junk (user, 2026-10-01): their glyphs on the icons
+        val onTab = cur?.startsWith("tab ") == true
+        plan.repair?.let { sp ->
+            val x = sp.left
+            val cost = m.optLong("repairCost", 0)
+            val slot = act?.let { slotOf(it, "repair") } ?: -1
+            val box = RectF(x, cy - 54f, sp.right, cy + 54f)
+            UiKit.tex("icon_repair")?.let { c.drawBitmap(it, null, RectF(x, cy - 52f, x + 104f, cy + 52f), UiKit.pixel) }
+            val rp = UiKit.bodyPaint(24f)
+            c.drawText(fit(rp, "Repair all", sp.right - (x + 118f)), x + 118f, cy - 10f, rp)
+            if (onTab) UiKit.pad(c, "rev_x", x + 14f, cy - 38f, 40f)
+            UiKit.money(c, cost, x + 118f, cy + 18f, 25f, if (cost <= purse) Theme.text else Theme.unusable)
+            if (pendingCmd == "repair" || pressed.startsWith("act:repair")) UiKit.glow(c, box, Theme.gold, 0.4f)
+            if (cur == "repair") UiKit.focus(c, box)
+            val rh = when {
+                cost > purse -> "why:Not enough money to repair"
+                slot < 0 -> "why:The game gave this no tap cell"
+                else -> "act:repair|$slot"
             }
-            // review (feat/vendor-bag-slots): the free-slot cells took the strip's spare room, and with two two-digit counts the full
-            // 270 box no longer fitted - Sell junk vanished (the fallback font, a repair due: measured in VendorSlotsShotsTest). The box
-            // now gives up its slack instead (down to JUNK_MIN_W); it is never pushed out by the counts
-            val jRight = min(x + 270f, leftEnd)
-            if (m.optInt("junk", 0) > 0 && jRight - x >= JUNK_MIN_W) {
-                val slot = act?.let { slotOf(it, "junk") } ?: -1
-                val box = RectF(x, cy - 54f, jRight, cy + 54f)
-                UiKit.slot(c, UiKit.tex("icon_junk"), x + 8f, cy - 44f, 88f)
-                // the words run past the box in French ("Vendre la camelote"); with the free-slot cells to the right they would touch
-                // the bag cell, so they shrink (to 20) and then cut to end before leftEnd
-                val jp = UiKit.bodyPaint(24f); val jRoom = leftEnd - (x + 112f); val jw = jp.measureText(Tr.t("Sell junk"))
-                if (jw > jRoom) jp.textSize = max(20f, 24f * jRoom / jw)
-                c.drawText(fit(jp, "Sell junk", jRoom), x + 112f, cy - 10f, jp)
-                if (onTab) UiKit.pad(c, "rev_y", x + 22f, cy - 30f, 40f)
-                UiKit.money(c, m.optLong("junkValue", 0), x + 112f, cy + 18f, 25f)
-                if (pendingCmd == "junk" || pressed.startsWith("act:junk")) UiKit.glow(c, box, Theme.gold, 0.4f)
-                if (cur == "junk") UiKit.focus(c, box)
-                hits.add(box to if (slot >= 0) "act:junk|$slot" else "why:The game gave this no tap cell")
-                if (onTab && slot >= 0) glyphHits["rev_y"] = "act:junk|$slot"     // Y = Sell Junk: its press shows here
-            }
+            hits.add(box to rh)
+            if (onTab && !rh.startsWith("why:")) glyphHits["rev_x"] = rh      // X = Repair All: its press shows here
         }
+        // review (feat/vendor-bag-slots): the free-slot cells took the strip's spare room, and with two two-digit counts the full
+        // 270 box no longer fitted - Sell junk vanished. It gives up its slack instead, never pushed out by the counts
+        var words = plan.words
+        plan.junk?.let { sp ->
+            val x = sp.left
+            val slot = act?.let { slotOf(it, "junk") } ?: -1
+            val box = RectF(x, cy - 54f, sp.right, cy + 54f)
+            UiKit.slot(c, UiKit.tex("icon_junk"), x + 8f, cy - 44f, 88f)
+            // the words run past the box in French ("Vendre la camelote"); with the free-slot cells to the right they would touch
+            // the bag cell, so they shrink (to 20) and then cut to end before leftEnd
+            val jRoom = leftEnd - (x + 112f)
+            if (jRoom >= 40f) {
+                val jp = UiKit.bodyPaint(24f); val jw = jp.measureText(Tr.t("Sell junk"))
+                if (jw > jRoom) jp.textSize = max(20f, 24f * jRoom / jw)
+                val jt = fit(jp, "Sell junk", jRoom); val jv = m.optLong("junkValue", 0)
+                c.drawText(jt, x + 112f, cy - 10f, jp)
+                UiKit.money(c, jv, x + 112f, cy + 18f, 25f)
+                // the answer right of it starts past these words too
+                words = words?.let { VendorStrip.after(it, x, x + 112f + max(jp.measureText(jt), UiKit.moneyWidth(jv, 25f))) }
+            }
+            if (onTab) UiKit.pad(c, "rev_y", x + 22f, cy - 30f, 40f)
+            if (pendingCmd == "junk" || pressed.startsWith("act:junk")) UiKit.glow(c, box, Theme.gold, 0.4f)
+            if (cur == "junk") UiKit.focus(c, box)
+            hits.add(box to if (slot >= 0) "act:junk|$slot" else "why:The game gave this no tap cell")
+            if (onTab && slot >= 0) glyphHits["rev_y"] = "act:junk|$slot"     // Y = Sell Junk: its press shows here
+        }
+        vendorResult(c, strip, words, now)
         UiKit.windowFrame(c, r, m.optJSONObject("npc")?.optString("name", "") ?: "Vendor",
             UiKit.tex("portrait_vendor"), Theme.gold, closeDown = pressed == "x", closeB = closeB())
     }
@@ -6322,8 +6351,6 @@ class InteractView(context: Context) : View(context) {
         const val SLOTS_ICON_2 = 36f
         const val SLOTS_TEXT_2 = 30f
         const val SLOTS_ROW = 58f
-        /** Sell junk's narrowest box (its icon and the start of its words), when the free-slot cells leave less than the 270 */
-        const val JUNK_MIN_W = 220f
 
         const val DISMISS_BACK_MS = 2_500L
         const val STALE_MS = 40_000L      // the addon re-sends every 15 s; two missed = the game is gone
