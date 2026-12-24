@@ -263,7 +263,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
     }
 
     private fun status(r: Row): String = when {
-        !r.online -> "offline"; r.dnd -> "dnd"; r.afk -> "away"; else -> "online"
+        !r.online -> "offline"; r.unsure -> ""; r.dnd -> "dnd"; r.afk -> "away"; else -> "online"
     }
 
     private fun nameColour(r: Row): Int = when {
@@ -284,7 +284,7 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
         Tab.RAID -> listOfNotNull(levelClassNoRace(r), r.zone).joinToString("   ")
         Tab.IGNORE -> ""
         Tab.REQUESTS -> listOfNotNull(r.days?.let { daysAgo(it) }, r.note).joinToString("   ")
-        Tab.ALLIES -> listOfNotNull(levelClassNoRace(r), if (r.online) r.zone else r.hoursAgo?.let { ago(it) }).joinToString("   ")
+        Tab.ALLIES -> listOfNotNull(levelClassNoRace(r), (if (r.online) r.zone else null) ?: r.hoursAgo?.let { ago(it) }).joinToString("   ")
     }
 
     private fun daysAgo(d: Int): String = when { d <= 0 -> "Today"; d == 1 -> "1 day ago"; else -> "$d days ago" }

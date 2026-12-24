@@ -84,6 +84,18 @@ class SocialAlliesTest {
         assertFalse(model().alliesLoading)
     }
 
+    /** issue 755: people of a group just left (`met`, `unk`) show even while the game's own list is not ready, and can be invited */
+    @Test fun theLastGroupBeforeTheGameIsReady() {
+        val m = model(ready = false)
+        m.apply(doc("allies", JSONObject().put("on", true).put("ready", false).put("list", JSONArray()
+            .put(JSONObject().put("n", "Tamsin").put("on", true).put("unk", true).put("met", true).put("ago", 0).put("slot", 0)))), 0L)
+        assertFalse(m.alliesLoading)
+        val r = m.rows(Tab.ALLIES).single()
+        assertTrue(r.unsure); assertEquals(0, r.hoursAgo)
+        assertTrue(Act.WHISPER in m.actions(r)); assertTrue(Act.INVITE in m.actions(r))
+        assertFalse(model().rows(Tab.ALLIES).any { it.unsure })
+    }
+
     @Test fun theViewTap() {
         val m = SocialModel()
         m.apply(doc("me", JSONObject().put("view", "friends").put("rows", true).put("codes", so16)

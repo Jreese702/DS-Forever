@@ -6750,7 +6750,7 @@ object UiKit {
 
     /**
      * ONE PLAYER OF A LIST, [r] 100 px high and the touch target: the game's status light
-     * ([status] "online", "away", "dnd", "offline"), the name in [colour] (the class's;
+     * ([status] "online", "away", "dnd", "offline"; "" = none), the name in [colour] (the class's;
      * `Theme.offline` when offline; `Theme.battleNet` for a BattleTag), a second line, and at
      * the right either a word ([word]: the rank, the guild) or one of the kit's marks ([mark]:
      * "role_tank", "mark_leader", "ready_yes" ...) or both (the mark left of the word's place).
@@ -6758,7 +6758,7 @@ object UiKit {
     fun playerLine(c: Canvas, r: RectF, status: String, name: String, colour: Int, line2: String, chosen: Boolean,
                    word: String? = null, mark: String? = null, mark2: String? = null, nameMark: String? = null, classFile: String? = null) {
         listLine(c, r, chosen)
-        tex("status_$status")?.let { c.drawBitmap(it, null, RectF(r.left + 22f, r.centerY() - 15f, r.left + 52f, r.centerY() + 15f), pixel) }
+        if (status.isNotEmpty()) tex("status_$status")?.let { c.drawBitmap(it, null, RectF(r.left + 22f, r.centerY() - 15f, r.left + 52f, r.centerY() + 15f), pixel) }
         var right = r.right - 24f
         // the friends screens (2026-12-11, the user: "look like the game's window"): the class's picture at the right end of a player
         // who is in the game, as the game's friends list shows the character's class; the word and the marks stand left of it

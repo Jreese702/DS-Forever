@@ -15,7 +15,9 @@ the requests list = BNAcceptFriendInvite(that id) once; (4) Decline on a request
 on a live one = BNDeclineFriendInvite(that id) once; (5) Accept on a row picked from ANOTHER list = refused, nothing called; (6) opening
 Recent Allies never calls TryRequestRecentAlliesData (so17: protected); its rows carry name-realm, class file, level, online, zone, hours since, pinned;
 (7) Invite / Add Friend / Ignore on an ally = the game's calls with the full name; (8) no spied call (no binding, macro or CVar), no
-load or snippet error. Needs lupa. Exit code 1 on any failure."""
+load or snippet error; (9) so19, issue 755 ("Recent Allies is not showing my most recent ally I just partied with"): the people of this
+session's groups are merged in: at once, after the group is left, before the game's data is ready, never twice, never a follower or the
+player, and still without the protected request. Needs lupa. Exit code 1 on any failure."""
 import json
 import os
 import re
@@ -225,6 +227,81 @@ tap(A, "spick", 1)
 tap(A, "sact", code("ignore"))
 check(lst(A, 'IGNORED') == ["Elwyn-Stormrage"], "(7) Ignore an ally = AddIgnore(full name)", lst(A, 'IGNORED'))
 check(clean(A) == {}, "(8) allies: clean", clean(A))
+
+# ---------------------------------------------------------------- (9) so19, issue 755: the ally just grouped with
+def allies(L):
+    d = sent(L, 'social', 'allies')
+    return (d[-1].get('s') if d else {}) or {}
+
+
+def roster(L, lua):
+    L.execute(lua + '; fire("GROUP_ROSTER_UPDATE"); advance(2)')
+
+
+def names(L):
+    return [r.get('n') for r in allies(L).get('list') or []]
+
+
+G = world()
+G.execute('ALLIES_READY = true; NPC = {}; function UnitIsPlayer(u) return not NPC[u] end')
+tap(G, "sact", code("vallies"))
+check(names(G) == ["Brannoc-Stormrage", "Elwyn-Stormrage"], "(9) alone: the game's list only", names(G))
+roster(G, 'UNITS.party1 = { name = "Tamsin", cls = "PRIEST", alive = true, guid = "Player-1-0A" }')
+g = (allies(G).get('list') or [{}, {}])[1]
+check(names(G) == ["Brannoc-Stormrage", "Tamsin", "Elwyn-Stormrage"] and g.get('met') is True and g.get('on') is True and 'unk' not in g
+      and g.get('ago') == 0 and g.get('cls') == "PRIEST" and g.get('slot') == 1,
+      "(9) who joins the group is there at once, after the pinned ones", allies(G).get('list'))
+roster(G, 'UNITS.party1 = nil')
+g = (allies(G).get('list') or [{}, {}])[1]
+check(g.get('n') == "Tamsin" and g.get('unk') is True and g.get('ago') == 0 and allies(G).get('n') == 3,
+      "(9) and still there after the group ended, its online state said as unknown", g)
+G.execute('advance(7300); fire("RECENT_ALLIES_CACHE_UPDATE"); advance(2)')
+check((allies(G).get('list') or [{}, {}])[1].get('ago') == 2, "(9) hours since the group", allies(G).get('list'))
+tap(G, "spick", 1)
+tap(G, "sact", code("invite"))
+check(lst(G, 'INVITED') == ["Tamsin"], "(9) Invite works on that row", lst(G, 'INVITED'))
+roster(G, 'NPC.party1 = true; UNITS.party1 = { name = "Follower", cls = "MAGE", alive = true }')
+check("Follower" not in names(G), "(9) a follower (not a player) is no ally", names(G))
+roster(G, 'NPC.party1 = nil; UNITS.party1 = { name = "Oswin", cls = "MAGE", alive = true, guid = "Player-1-0B" }')
+check(names(G) == ["Brannoc-Stormrage", "Oswin", "Tamsin", "Elwyn-Stormrage"], "(9) last seen first", names(G))
+# the game's copy catches up: one row a person, by GUID and, without one, by name
+G.execute("""local old = C_RecentAllies.GetRecentAllies
+C_RecentAllies.GetRecentAllies = function() local l = old()
+    l[1].characterData.guid = "Player-1-0C"
+    l[3] = { characterData = { fullName = "Tamsin-Elsewhere", name = "Tamsin", level = 21, classID = 99, guid = "Player-1-0A" },
+             stateData = { isOnline = false }, interactionData = { interactions = { { timestamp = GetServerTime() - 90000, description = "Whisper" } } } }
+    l[4] = { characterData = { fullName = "Oswin-" .. REALM:gsub("[%s%-']", ""), name = "Oswin", level = 21, classID = 8 },
+             stateData = { isOnline = false }, interactionData = { interactions = {} } }
+    return l end
+fire("RECENT_ALLIES_CACHE_UPDATE"); advance(2)""")
+al9 = allies(G).get('list') or []
+check(len(al9) == 4 and allies(G).get('n') == 4 and [r['n'].split('-')[0] for r in al9] == ["Brannoc", "Oswin", "Tamsin", "Elwyn"]
+      and not any(r.get('met') for r in al9), "(9) known to both: one row, moved up", al9)
+check(len(al9) == 4 and al9[1].get('on') is True and al9[2].get('on') is False and al9[2].get('ago') == 2,
+      "(9) the group's own word on who is in it now, the game's on who left; the later meeting counts", al9)
+# someone else of the same name: GUIDs differ
+roster(G, 'UNITS.party1 = { name = "Brannoc-Stormrage", cls = "ROGUE", alive = true, guid = "Player-1-0D" }')
+check(names(G).count("Brannoc-Stormrage") == 2, "(9) two GUIDs = two people", names(G))
+check(G.eval('ASKED') == 0 and clean(G) == {}, "(9) never asks the game; clean", (G.eval('ASKED'), clean(G)))
+
+N = world()
+tap(N, "sact", code("vallies"))
+check(allies(N).get('ready') is False and 'list' not in allies(N), "(9) not ready and never grouped: no list", allies(N))
+roster(N, 'UNITS.party1 = { name = "Tamsin", cls = "PRIEST", alive = true }')
+check(allies(N).get('ready') is False and names(N) == ["Tamsin"], "(9) not ready: the group's people alone", allies(N))
+roster(N, 'for i = 1, 60 do UNITS.party1 = { name = "Many" .. string.char(96 + math.floor(i / 26) + 1, 97 + i % 26), cls = "MAGE", alive = true }; '
+          'fire("GROUP_ROSTER_UPDATE"); advance(2) end')
+check(len(names(N)) == 40, "(9) no more than 40 are kept", len(names(N)))
+check(N.eval('ASKED') == 0 and clean(N) == {}, "(9) still no request; clean", (N.eval('ASKED'), clean(N)))
+# a raid: the player's own line is no ally; a raid's reads keep going through the same path
+Q = world()
+Q.execute("""ALLIES_READY = true
+function IsInRaid() return true end; function IsInGroup() return true end; function GetNumGroupMembers() return 2 end
+function UnitIsUnit(a, b) return a == "raid1" and b == "player" end
+function GetRaidRosterInfo(i) return i == 1 and WHO or "Tamsin", 0, 1, 20, "x", "PRIEST", "Zone", true, false, nil, false, "NONE" end""")
+tap(Q, "sact", code("vallies"))
+roster(Q, 'NOP = 1')
+check(names(Q) == ["Brannoc-Stormrage", "Tamsin", "Elwyn-Stormrage"], "(9) a raid: its people, not the player", names(Q))
 
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

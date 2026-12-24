@@ -91,6 +91,7 @@ class SocialModel {
         val days: Int? = null,      // a friend request: sent this many days ago
         val pinned: Boolean = false, // a recent ally the player pinned
         val what: String? = null,   // a recent ally: the last thing done together (the game's own words)
+        val unsure: Boolean = false, // so19: a recent ally from a group just left: nobody says if they are still online
         /** what the room keys a line by (chosen, the cursor): the label, or the request's row number (anonymous rows share a label) */
         val id: String = if (reqKey != null) "req:$reqKey" else label,
     )
@@ -201,8 +202,9 @@ class SocialModel {
     /** Recent Allies: the add-on has the view AND the game's system is on (me.sys.recentAllies) */
     val hasAllies: Boolean get() = codeCol(Tab.ALLIES.viewCode) != null &&
         (me?.optJSONObject("sys")?.optBoolean("recentAllies", false) ?: false)
-    /** the game is still gathering its Recent Allies (asked when the list opened) */
-    val alliesLoading: Boolean get() = parts["allies"]?.let { it.optBoolean("on", false) && !it.optBoolean("ready", false) } ?: true
+    /** the game is still gathering its Recent Allies, and nobody of this session's groups fills the list (so19) */
+    val alliesLoading: Boolean get() = parts["allies"]?.let {
+        it.optBoolean("on", false) && !it.optBoolean("ready", false) && (it.optJSONArray("list")?.length() ?: 0) == 0 } ?: true
 
     /** The code's column on `sact`, from the addon's own table; null when this build does not know it. */
     fun codeCol(code: String): Int? {
@@ -273,7 +275,8 @@ class SocialModel {
             "allies" -> objs(s.optJSONArray("list")).map { a ->
                 Row(Tab.ALLIES, a.optString("n"), a.optString("n"), slotOf(a), a.optBoolean("on", false), level = int(a, "lvl"),
                     cls = str(a, "cls"), zone = str(a, "zone"), afk = a.optBoolean("afk", false), dnd = a.optBoolean("dnd", false),
-                    note = str(a, "note"), hoursAgo = int(a, "ago"), pinned = a.optBoolean("pin", false), what = str(a, "what"))
+                    note = str(a, "note"), hoursAgo = int(a, "ago"), pinned = a.optBoolean("pin", false), what = str(a, "what"),
+                    unsure = a.optBoolean("unk", false))
             }
             "guild" -> objs(s.optJSONArray("list")).map { g ->
                 // the player's own line: shown, never acted on (the guild's roster does not mark it; the name does)
