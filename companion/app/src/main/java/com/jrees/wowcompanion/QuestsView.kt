@@ -340,11 +340,26 @@ class QuestsView(
             postInvalidate()
             return
         }
+        if (op == SpokenAloud.OP) {                          // the button itself says it reads, or has stopped
+            if (!ok) note(SpokenAloud.refused(msg.optString("why", "no reason given")), false)
+            postInvalidate()
+            return
+        }
         note(if (ok) when (op) {
             "watch" -> "Tracked"; "unwatch" -> "Untracked"; "abandon" -> "Abandoned"; "track" -> "Focused"
             "untrack" -> "Focus removed"; "share" -> "Shared"; "useitem" -> "Used"
             else -> "Done"
         } else "Refused: " + msg.optString("why", "no reason given"), ok)
+    }
+
+    /** X / the speaker button ([SpokenAloud]): the selected quest read aloud, or stopped while it speaks (questack "read") */
+    private fun readAloud() {
+        val q = selectedQuest() ?: return
+        if (SpokenAloud.state(q) == SpokenAloud.State.NONE) return
+        val cells = SpokenAloud.cells(pad(), slotOf(q))
+        val sent = cells != null && SpokenAloud.send(context, pad(), cells) { why -> post { pendingOp = null; pendingId = -1; note(why, false) } }
+        if (!sent) { note("Not available for this quest", false); return }
+        pendingOp = SpokenAloud.OP; pendingId = q.optInt("id"); pendingAt = System.currentTimeMillis()
     }
 
     private fun note(s: String, ok: Boolean) {
@@ -805,7 +820,8 @@ class QuestsView(
                 val slot = slotOf(q)
                 if (slot < 0 && act != "abandon!") { note("This quest has no place on the game's tap pad yet", false); return }
                 when (act) {
-                    // X: the game's tracker
+                    "read" -> readAloud()
+                    // A: the game's tracker
                     "track" -> {
                         val on = !tracked(q)
                         if (on) onTrackPicked?.invoke(id)      // issue 650: the player's own track (Polestar's sync stops re-pushing)
@@ -1027,7 +1043,7 @@ class QuestsView(
         val confirm = q != null && confirmAbandonId == q.optInt("id")
         val rows = if (menuSel >= 0 && q != null) moreItems(q, System.currentTimeMillis()).size else 0
         when (val d = cursor.key(k, quests.map { it.optInt("id") }, selectedId, confirm, menuSel, rows, tabs = tabsOn,
-            reward = rewardAt, rewards = rewardCount())) {
+            reward = rewardAt, rewards = rewardCount(), read = SpokenAloud.state(q) != SpokenAloud.State.NONE)) {
             QuestCursor.Do.ToTabs -> onTabs = true
             is QuestCursor.Do.Reward -> { rewardAt = d.i; rewardTouch = -1; rewardFollow = d.i >= 0 }
             is QuestCursor.Do.Select -> select(d.id)
@@ -1036,6 +1052,7 @@ class QuestsView(
             is QuestCursor.Do.MenuPick -> pick(d.i)
             QuestCursor.Do.MenuClose -> closeMenu()
             QuestCursor.Do.Track -> action("track")
+            QuestCursor.Do.Read -> action("read")
             QuestCursor.Do.Cancel -> action("cancel")
             QuestCursor.Do.ConfirmAbandon -> action("abandon!")
             QuestCursor.Do.Leave -> leave(direct)
@@ -1343,14 +1360,29 @@ class QuestsView(
         pDTitle.color = diffColour(q)
         // q64: the quest's usable item at the title's right (the tracker's item button; display only), redrawn while its cooldown runs
         val qItem = QuestItem.parse(q)
-        val tl = layout(q.optString("title", "Quest"), pDTitle, if (qItem != null) tw - (ITEM_SZ + 16f).toInt() else tw)
+        // Read aloud ([SpokenAloud]) at the title's right too, left of the item; its place is as wide with the X glyph as without
+        val aloud = SpokenAloud.state(q)
+        val itemW = if (qItem != null) ITEM_SZ + 16f else 0f
+        val aloudW = if (aloud != SpokenAloud.State.NONE) ALOUD_W + 16f + (if (qItem != null) 6f else 0f) else 0f
+        val tl = layout(q.optString("title", "Quest"), pDTitle, tw - (itemW + aloudW).toInt())
         if (qItem != null) {
             UiKit.questItemButton(c, RectF(tw - ITEM_SZ, 2f, tw.toFloat(), 2f + ITEM_SZ), qItem)
             val ox = x0 + pad; val oy = y0 + 18f - detailScroll
             if (oy + 2f + ITEM_SZ > y0) itemHit = RectF(ox + tw - ITEM_SZ - 10f, oy - 8f, ox + tw + 10f, oy + ITEM_SZ + 12f)
             if (QuestItem.Cd.left(qItem.id) > 0.0) redrawIn(250L)
         }
-        tl.draw(c); y += max(tl.height.toFloat(), if (qItem != null) ITEM_SZ + 4f else 0f) + 8f
+        if (aloud != SpokenAloud.State.NONE) {
+            val r = RectF(tw - itemW - aloudW + 16f, -4f, tw - itemW - aloudW + 16f + ALOUD_W, -4f + ALOUD_H)
+            val on = blocked(now) == null || pendingOp == SpokenAloud.OP
+            val glyph = "rev_x".takeIf { held && cursor.shown && menuSel < 0 && !onTabs && rewardAt < 0 && confirmAbandonId != q.optInt("id") }
+            val st = when { !on -> UiKit.Button.DISABLED; pressed == "read" || padNow.isDown("read") -> UiKit.Button.DOWN; else -> UiKit.Button.UP }
+            SpokenAloud.button(c, r, aloud == SpokenAloud.State.READING, st, glyph, waiting = pendingOp == SpokenAloud.OP)
+            if (glyph != null && on) glyphHits[Glyphs.key(glyph)] = "read"
+            // a finger's place: only what the scrolled pane shows of it
+            val hit = RectF(r).apply { offset(x0 + pad, y0 + 18f - detailScroll) }
+            if (hit.intersect(x0, y0, x1, textBottom)) btnHits.add(hit to "read")
+        }
+        tl.draw(c); y += max(tl.height.toFloat(), max(if (qItem != null) ITEM_SZ + 4f else 0f, if (aloudW > 0f) ALOUD_H else 0f)) + 8f
 
         val meta = buildList {
             if (q.has("lv")) add("Level ${q.optInt("lv")}")
@@ -1708,6 +1740,8 @@ class QuestsView(
         const val SEL_GAP = 28f         // the selected row's gap above and below, for the selector's arrows (UI Art's sheet)
         const val ACTIONS_H = 112f
         const val ITEM_SZ = 56f         // q64: the quest item's button beside the title
+        const val ALOUD_W = 118f        // Read aloud's button beside the title (the X glyph and the speaker)
+        const val ALOUD_H = 66f
         const val REWARD_ROW_H = 96f    // q63: one reward item's row (the game's QuestItemTemplate; Interact's is 116)
         const val REWARD_GAP = 6f
         const val REWARD_LINE_H = 46f   // the Experience / money line, the Honor line

@@ -21,6 +21,7 @@ object InteractRows {
         "tradein" -> "ibuy"
         "tradeout", "tradepick" -> "isell"
         "mailattach", "ahcancel" -> "ibuy"
+        SpokenAloud.PAGE -> SpokenAloud.ROW                // Read aloud on the NPC's page: Quests' pfocus column (Interact i207)
         else -> "iact"
     }
 }

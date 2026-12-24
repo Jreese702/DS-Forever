@@ -99,7 +99,7 @@ def spots(world, *names):
 
 # ---------------------------------------------------------------- 1 the lists
 qs = SRC['quests']
-check('local QV = "q86"' in qs and "found on issue 742" in qs, '1. Quests.lua says q86 and why')
+check('local QV = "q87"' in qs and "found on issue 742" in qs, '1. Quests.lua says q86 and why')
 A = boot(['safety'])
 block = qs[qs.index('local QDB_NODES = {'):qs.index('local pins = {}')]
 A.execute(block + '\nLISTS = {}; for g, l in pairs(QDB_NODES) do LISTS[g] = l end; for _, t in ipairs(QDB_TOWN) do LISTS[t[1]] = { t[2] } end')
