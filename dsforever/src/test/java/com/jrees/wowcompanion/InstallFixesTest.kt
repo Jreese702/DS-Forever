@@ -210,6 +210,8 @@ class InstallFixesTest {
             "No voice pack switched on here", "Voice pack ready: restart the game", "Ready: restart the game", "No Wi-Fi", "No space",
             // Read aloud in the Quests room and at the NPC (2026-12-23)
             "No recording", "Spoken could not play it",
+            // Open compendium on the Spoken card, and its answers ("Compendium" is French too)
+            "Open", "Waiting", "After the fight", "Did not open",
             // Spoken's own Read quests on its card (2026-12-23)
             "Read quests", SpokenRead.PLAIN, SpokenRead.NO_GAME.value, SpokenRead.NO_ANSWER.value, "Quest reading is off in Spoken",
             "Get it from the Spoken card", "Too big: switch it on in the Spoken card")

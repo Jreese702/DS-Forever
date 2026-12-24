@@ -5992,7 +5992,11 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     if (now - npcRefusedAt >= NPC_BACKOFF) Log.i(HomeView.TAG, "guest npc: free refused (${msg.optString("why")}), next try in 30 s")
                     npcRefusedAt = now
                 }
-                interactView.ack(msg)
+                if (msg.optString("cmd") == SpokenRead.BOOK) {
+                    // Spoken's compendium is up on the top screen: the room lets go of the controller for it (Home holds nothing)
+                    if (current && SpokenRead.bookAck(msg.optBoolean("ok"), msg.optString("why"), SystemClock.elapsedRealtime()) &&
+                        room == Room.SETTINGS) show(Room.HOME)
+                } else interactView.ack(msg)
             }
             "dialogs" -> dialogView.update(msg, current)
             "fsg" -> if (current && SmartGraphicsMenu.onDoc(msg)) {          // hub90: Smart Graphics' state (Settings > Performance)

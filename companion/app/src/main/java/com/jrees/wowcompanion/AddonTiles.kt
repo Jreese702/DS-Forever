@@ -49,7 +49,8 @@ object AddonCards {
      *  two-tap ("<addon>.uninstall"), the character (Polestar's per-character switches), the add-ons whose own tab of ours can show
      *  now ([opens]: AddonOpen.canShow; their band's Open line), Spoken's own Read quests ([reading]) */
     data class Env(val gameRunning: Boolean = false, val restarting: Boolean = false, val armed: String? = null, val who: String? = null,
-                   val opens: Set<String> = emptySet(), val reading: SpokenRead.View = SpokenRead.NO_GAME)
+                   val opens: Set<String> = emptySet(), val reading: SpokenRead.View = SpokenRead.NO_GAME,
+                   val book: String? = null)
 
     /** one line of a band: an [action] (ONE button, [words][0]) or a choice of [words] ([chosen] lit, -1 = none); [label] / [value] in
      *  the label column (null label = a line across, the card's own choice as Top's first line); [signs] = On / Off with the eye signs */
@@ -183,6 +184,8 @@ object AddonCards {
         // Spoken's own Read quests: last, so no line moves when the game's word comes; no buttons while it is not known (C10)
         if (a.id == ThirdPartyAddons.SPOKEN.id) env.reading.let { v ->
             out += Line("read", "Read quests", v.value, if (v.on == null) emptyList() else listOf("On", "Off"), when (v.on) { true -> 0; false -> 1; null -> -1 })
+            // its compendium, on the top screen: only while the game says this Spoken has one
+            env.book?.let { out += Line("book", "Compendium", it.ifEmpty { null }, listOf("Open"), action = true) }
         }
         // Polestar's per-character switches: only with a character (no dead stops)
         if (a.base && env.who != null)
@@ -277,7 +280,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
     private fun env() = AddonCards.Env(host.gameRunning(), SystemClock.elapsedRealtime() - restartAt < RESTART_MS,
         armed?.takeIf { SystemClock.elapsedRealtime() - armedAt < ARM_MS }, GameUi.character,
         AddonOpen.TABLE.filter { (_, d) -> runCatching { host.addonCanOpen(d) }.getOrDefault(false) }.keys,
-        SpokenRead.view(host.gameRunning(), SystemClock.elapsedRealtime()))
+        SpokenRead.view(host.gameRunning(), SystemClock.elapsedRealtime()),
+        SpokenRead.book(host.gameRunning(), SystemClock.elapsedRealtime()))
 
     private fun slots() = AddonCards.slots()
 
@@ -408,6 +412,8 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
             line.key == "qt" -> PolestarGuide.set(Settings.QUEST_TRACKING.getOrNull(k) == "polestar")   // Vanilla / Polestar
             line.key == "read" -> SpokenRead.press(on, host.gameRunning(), now) { pad, col, no ->
                 TapBridge.tap(context, pad, SpokenRead.ROW, col) { no() } }                          // Spoken's own setting, in the game
+            line.key == "book" -> SpokenRead.pressBook(host.gameRunning(), now) { pad, col, no ->
+                TapBridge.tap(context, pad, SpokenRead.BOOK_ROW, col) { no() } }                     // Spoken's window, on the top screen
             line.key.startsWith("pq.") -> PolestarQol.set(GameUi.character, line.key.removePrefix("pq.").toInt(), on)
             line.key.startsWith("m.") -> a.modules.firstOrNull { it.id == line.key.removePrefix("m.") }?.let { ThirdPartyAddons.setModule(a, it, on) }
             line.key.startsWith("o.") -> a.options.firstOrNull { it.id == line.key.removePrefix("o.") }?.let { ThirdPartyAddons.setOption(a, it, on) }
@@ -451,6 +457,7 @@ class AddonTiles(context: Context, private val host: SettingsView) : View(contex
                 ThirdPartyAddons.status(a, it.id).kind == ThirdPartyAddons.Kind.DOWNLOADING } } == true) redrawIn(1000)
         // Read quests: a press's word moves on, and an answer grown old (the game gone) is no longer shown
         l.lines.firstOrNull { it.key == "read" && it.words.isNotEmpty() }?.let { redrawIn(if (it.value == SpokenRead.PLAIN) 5000 else 1000) }
+        l.lines.firstOrNull { it.key == "book" }?.let { redrawIn(if (it.value == null) 5000 else 1000) }
     }
 
     /** the well: the world's colour, the picture, the dim while not installed, the dark edge */
