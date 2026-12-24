@@ -108,15 +108,18 @@ class GameLogsTest {
         // the whole way: GameLife.ended finds the crash and exit.txt says it
         val flavor = Files.createTempDirectory("exit753").toFile()
         File(flavor, "Logs").mkdirs()
-        val was = GameLife.endLog
+        // GameLife.endLog is internal to :dsforever, which this module's tests cannot see: by its field
+        val endLog = GameLife::class.java.getDeclaredField("endLog").apply { isAccessible = true }
+        val was = endLog.get(GameLife)
+        val lines: (Long) -> List<String> = { listOf(c!!.line) }
         try {
             GameLife.started()
             GameLogs.beforeLaunch(flavor)
-            GameLife.endLog = { listOf(c!!.line) }
+            endLog.set(GameLife, lines)
             GameLife.ended(0) { closer, crash -> GameLogs.ended(0, closer, crash) }
             val exit = File(flavor, "Logs/${GameLogs.DIR}/${GameLogs.EXIT_FILE}").readText()
             assertTrue(exit, exit.contains("NOT a normal close: crashed (Android's file handle check"))
-        } finally { GameLife.endLog = was }
+        } finally { endLog.set(GameLife, was) }
         val xs = listOf("src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt",
             "app/src/main/java/app/gamenative/ui/screen/xserver/XServerScreen.kt").map { File(it) }.first { it.isFile }.readText()
         assertTrue(xs.contains("GameLife.ended(status) { closer, crash -> app.gamenative.GameLogs.ended(status, closer, crash) }"))

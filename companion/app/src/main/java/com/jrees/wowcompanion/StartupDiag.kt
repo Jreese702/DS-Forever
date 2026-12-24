@@ -144,6 +144,7 @@ object StartupDiag {
             "Report made ${stamp(now)} (${java.util.TimeZone.getDefault().id})",
             // issue 753: how the last game ended, in the first section, so the block's cut from its end never loses it
             line { LastRun.endLine { stamp(it) } },
+            line { FileCheckGuard.reportLine(ctx) { stamp(it) } },    // issue 753: whether the workaround is on, and why
             line { NetStall.summary() },                              // issues 582 / 560 (11-23): the stalls' count and the longest
         )
     }

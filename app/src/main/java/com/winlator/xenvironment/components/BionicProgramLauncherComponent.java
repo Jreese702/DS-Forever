@@ -360,6 +360,15 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
         // The user, 2026-11-14 ("build it"): none with Settings > Windows ID = Original (v2.3.3: the shim reports the address).
         String wowHostname = MachineIdentityApply.shimHostname(context, container);
         if (wowHostname != null) envVars.put(MachineIdentity.ENV_HOSTNAME, wowHostname);
+        // DS Forever (the owner's pick, 2026-12-23, issue 753: "Only after it crashes"): the DNS shim turns Android's file handle check
+        // (fdsan) off in the game's processes, only on a device where the game crashed on it twice in a row before the world
+        // (FileCheckGuard); everywhere else null = nothing added, the launch as before
+        try {
+            String fileCheckOff = com.jrees.wowcompanion.FileCheckGuard.launchEnv(context);
+            if (fileCheckOff != null) envVars.put(com.jrees.wowcompanion.FileCheckGuard.ENV, fileCheckOff);
+        } catch (Throwable t) {
+            Log.w("BionicProgramLauncherComponent", "file handle check: not added (" + t.getClass().getSimpleName() + ")");
+        }
         envVars.put("EVSHIM_WINE", 1);
         envVars.put("EVSHIM_SHM_NAME", "controller-shm0");
 

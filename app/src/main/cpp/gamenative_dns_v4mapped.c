@@ -24,6 +24,10 @@
  * passes straight through.  From upstream v2.4.3, commit 17c46d53 (taken from
  * jaredgei/wow-forever-android#85 by @Demineo04), GPL-3.0.
  *
+ * When the launcher sets DSF_FDSAN_OFF=1, the constructor below also turns off
+ * Android's file handle check in this process.  DS Forever (issue 753,
+ * 2026-12-23); unset, nothing of it runs.
+ *
  * This shim is preloaded for every bionic launch.
  */
 
@@ -45,6 +49,33 @@
 
 #define DNS_LOG(format, ...) \
     dprintf(STDERR_FILENO, "[GameNativeDNS] " format "\n", ##__VA_ARGS__)
+
+/*
+ * Android's file handle check (bionic's fdsan) ends a process that closes a
+ * descriptor owned by somebody else.  On some devices the game hits it at every
+ * sign-in; the launcher (FileCheckGuard.kt) then sets DSF_FDSAN_OFF=1.  This
+ * HIDES the wrong close, it does not repair it.
+ *
+ * libc sets the level in its own constructor, at every exec, so it is not
+ * inherited from the parent and must be set again in each process: this
+ * constructor runs after libc's (a dependency) and before the program's main().
+ * A plain fork() keeps the level with the rest of the memory.
+ * The level is DISABLED, not WARN_ONCE: a warning raises Android's debugger
+ * signal, which can itself end a Wine process.  The function exists from
+ * Android 10, this library is built for 8: dlsym, and nothing when absent.
+ */
+#define FDSAN_OFF_ENV "DSF_FDSAN_OFF"
+#define FDSAN_LEVEL_DISABLED 0 /* ANDROID_FDSAN_ERROR_LEVEL_DISABLED */
+
+__attribute__((constructor)) static void fdsan_off_when_told(void)
+{
+    const char *told = getenv(FDSAN_OFF_ENV);
+    int (*set_error_level)(int);
+
+    if (!told || strcmp(told, "1") != 0) return;
+    set_error_level = dlsym(RTLD_DEFAULT, "android_fdsan_set_error_level");
+    if (set_error_level) set_error_level(FDSAN_LEVEL_DISABLED);
+}
 
 typedef uint64_t android_net_handle_t;
 

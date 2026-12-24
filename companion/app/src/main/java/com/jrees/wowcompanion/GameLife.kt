@@ -170,6 +170,7 @@ object GameLife {
         runCatching { LoadHold.windowStarted() }                   // Light 8: the world entry's own window
         DiagLog.event("game", "in the world after ${minutes(now - startedAt)}")
         LastRun.gameInWorld()
+        runCatching { FileCheckGuard.gameInWorld() }
         // issue triage 2026-11-14: the reports' kills came 7 - 36 s after this, the game still loading the world: the same relief.
         // Verification of the fix (the user, 2026-11-13: "yes on the triage things"): the start screen that draws the loading pictures
         // closes on this same document, so a relief at once found them drawn under Scene's 2 s and kept them until its own 15 s idle
@@ -257,6 +258,10 @@ object GameLife {
         runCatching {
             LastRun.gameEndedAs(endWords(status, by, crash, ran, worldSeen), crash?.let { fatalWords(it.line) },
                 earlyCrash(status, by, crash, startedAt != 0L, worldSeen), now)
+        }
+        // issue 753: two crashes in a row on Android's file handle check before the world turn its workaround on (FileCheckGuard)
+        runCatching {
+            FileCheckGuard.gameEnded(crash?.takeIf { it.fileCheck && earlyCrash(status, by, it, startedAt != 0L, worldSeen) }?.line, now)
         }
         // issue 715: Mesa's disk-cache abort also marks this run's shader cache folder, which the next Play clears (ShaderCache)
         if (crash?.shaderCache == true) {
