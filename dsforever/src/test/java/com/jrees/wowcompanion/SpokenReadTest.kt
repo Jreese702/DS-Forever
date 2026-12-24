@@ -158,7 +158,9 @@ class SpokenReadTest {
     @Test fun theHostLeavesTheRoomForIt() {
         val dir = listOf("companion", "../companion").map { java.io.File(it, "app/src/main/java/com/jrees/wowcompanion") }.first { it.isDirectory }
         val ack = java.io.File(dir, "CompanionHost.kt").readText().substringAfter("            \"interactack\" -> {").take(1_400)
-        assertTrue(ack.contains("if (current && SpokenRead.bookAck(") && ack.contains("room == Room.SETTINGS) show(Room.HOME)"))
+        assertTrue(ack.contains("if (current && SpokenRead.bookAck(") && ack.contains("room == Room.SETTINGS) {"))
+        // one screen mode: never back to the DS menu's row, which would hold the controller over Spoken's window
+        assertTrue(Regex("""menuNoFold = true\s+try \{ show\(Room\.HOME\) } finally \{ menuNoFold = false }""").containsMatchIn(ack))
     }
 
     /** the host passes the beat, the logout and the login on (its own code, as text: the host cannot run here) */

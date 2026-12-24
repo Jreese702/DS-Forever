@@ -7,7 +7,7 @@ behind the line speaking; StopAll; the callbacks).
 
 Checks: `spk` per quest (absent / 1 / 2), the pair qpick + pfocus 33 reads and stops, a press reads at once whatever speaks, no recording /
 stale pick / no sound refused, in a fight too with no lockdown violation, HasStory asked once per quest and again only after its
-event, columns 34 / 35 handed to Interact, nothing of it without Spoken, no CVar / binding / macro. Needs lupa."""
+event, a line that is not of the log asks nothing and one that is asks one quest, columns 34 / 35 handed to Interact, nothing of it without Spoken, no CVar / binding / macro. Needs lupa."""
 import json
 import os
 import sys
@@ -39,15 +39,16 @@ function GetQuestLogQuestText() return nil end
 C_Item = setmetatable({}, { __index = function() return function() return nil end end })
 '''
 SPOKEN = r'''
-VOICED, ASKED, SQ, CB, READY, SOUND = { [33] = true, [7] = true }, 0, {}, {}, true, true
+PLAYASKED = 0
+VOICED, ASKED, SQ, CB, READY, SOUND, QID = { [33] = true, [7] = true }, 0, {}, {}, true, true, true
 local function fire(e, ...) for _, f in ipairs(CB[e] or {}) do f(...) end end
 FIRE = fire
 Spoken = {
     Supports = function(_, f) return READY and f == "story:quest" end,
     HasStory = function(_, k, id) ASKED = ASKED + 1; return k == "quest" and VOICED[id] == true end,
     GetNowPlaying = function() return SQ[1] end,
-    IsPlayingStory = function(_, k, id) return SQ[1] ~= nil and SQ[1].id == id end,
-    PlayStory = function(_, k, id) if not VOICED[id] or not SOUND then return false end SQ[#SQ + 1] = { id = id }; fire("AUDIO_CHANGED"); return true end,
+    IsPlayingStory = function(_, k, id) PLAYASKED = PLAYASKED + 1; return SQ[1] ~= nil and SQ[1].id == id end,
+    PlayStory = function(_, k, id) if not VOICED[id] or not SOUND then return false end SQ[#SQ + 1] = { id = id, questID = QID and id or nil, story = { kind = k, id = id } }; fire("AUDIO_CHANGED"); return true end,
     StopStory = function(_, k, id) local hit = false; for i = #SQ, 1, -1 do if SQ[i].id == id then table.remove(SQ, i); hit = true end end
         fire("AUDIO_CHANGED"); return hit end,
     StopAll = function() SQ = {}; fire("AUDIO_CHANGED") end,
@@ -121,8 +122,18 @@ Q.execute('SQ = {}; FIRE("AUDIO_CHANGED"); advance(1)')
 d = docs(Q, n0, 'quests')
 check(len(d) == 1 and all(x.get('spk') != 2 for x in d[-1]['q']['list']), 'its end sends one document', len(d))
 n0 = nsent(Q)
+p0 = Q.eval('PLAYASKED')
 Q.execute('SQ = { { id = 5555 } }; FIRE("AUDIO_CHANGED"); advance(1); SQ = {}; FIRE("AUDIO_CHANGED"); advance(1)')
 check(len(docs(Q, n0, 'quests')) == 0, "another line of Spoken's: no document")
+Q.execute('SQ = { { id = 5555, questID = 5555 } }; FIRE("AUDIO_CHANGED"); advance(1)')
+check(Q.eval('PLAYASKED') == p0, "a greeting, a quest not in the log: no quest is looked up", Q.eval('PLAYASKED') - p0)
+Q.execute('SQ = { { id = 7, questID = 7 } }; FIRE("AUDIO_CHANGED"); advance(1)')
+check(spk(Q) == {33: 1, 7: 2, 99: None} and Q.eval('PLAYASKED') == p0 + 1, "a log quest's line Spoken started itself: that one asked, Stop shows",
+      (spk(Q), Q.eval('PLAYASKED') - p0))
+Q.execute('SQ = {}; FIRE("AUDIO_CHANGED"); advance(1); QID = false')
+check(press(Q, 33) == (True, None, 33) and spk(Q)[33] == 2 and press(Q, 33)[0] is True and spk(Q)[33] == 1,
+      "a clip without a questID: known by PlayStory's own tag", spk(Q))
+Q.execute('QID = true')
 
 # a fight
 Q.execute('COMBAT = true; VIOL = {}')

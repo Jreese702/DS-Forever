@@ -5993,9 +5993,13 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     npcRefusedAt = now
                 }
                 if (msg.optString("cmd") == SpokenRead.BOOK) {
-                    // Spoken's compendium is up on the top screen: the room lets go of the controller for it (Home holds nothing)
+                    // Spoken's compendium is up on the top screen: the room lets go of the controller for it (Home holds nothing). One
+                    // screen: straight to the game, as a tap on the dim - the DS menu's row would take the controller over the window
                     if (current && SpokenRead.bookAck(msg.optBoolean("ok"), msg.optString("why"), SystemClock.elapsedRealtime()) &&
-                        room == Room.SETTINGS) show(Room.HOME)
+                        room == Room.SETTINGS) {
+                        menuNoFold = true
+                        try { show(Room.HOME) } finally { menuNoFold = false }
+                    }
                 } else interactView.ack(msg)
             }
             "dialogs" -> dialogView.update(msg, current)

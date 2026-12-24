@@ -298,16 +298,17 @@ function WC.spk.of(qid)
     if not has then return nil end
     return WC.spk.now == qid and 2 or 1
 end
--- which of the known quests speaks now (nothing is asked while Spoken is silent); true = it changed
+-- which of the known quests speaks now; true = it changed. Only the quest the speaking line names is asked: IsPlayingStory looks the quest
+-- up in the voice packs before it compares, and this runs at every line of Spoken's (greetings, zones, bosses; in a fight too)
 function WC.spk.look()
     local sp, now = WC.spk.api(), nil
     local ok, clip = pcall(function() return sp and sp.GetNowPlaying and sp:GetNowPlaying() end)
-    if sp and not (ok and clip == nil) then
-        for qid, has in pairs(WC.spk.has) do
-            if has then
-                local okP, on = pcall(sp.IsPlayingStory, sp, "quest", qid)
-                if okP and on == true then now = qid break end
-            end
+    if sp and ok and type(clip) == "table" then
+        local story = type(clip.story) == "table" and clip.story.kind == "quest" and clip.story.id      -- PlayStory's own tag
+        local qid = type(clip.questID) == "number" and clip.questID or story
+        if qid and WC.spk.has[qid] == true then
+            local okP, on = pcall(sp.IsPlayingStory, sp, "quest", qid)
+            if okP and on == true then now = qid end
         end
     end
     local was = WC.spk.now
