@@ -96,9 +96,14 @@ class SocialModel {
         /** what the room keys a line by (chosen, the cursor): the label, the request's row number (anonymous rows share a label),
          *  or the name a recent ally was first shown under (`was`: "Name" becomes the game's "Name-Realm") */
         val id: String = if (reqKey != null) "req:$reqKey" else label,
+        val groupName: String? = null, // a recent ally: the name this session's group had for them, when the game's list spells it another way
     ) {
-        /** who Whisper writes to: a Battle.net friend by their key (their whisper stays on Battle.net), else the character */
-        val tell: String? get() = actName?.let { if (bnKey == null) it else ChatNames.person(it.substringBefore('-'), bnKey) }
+        /** who Whisper writes to: a Battle.net friend by their key (their whisper stays on Battle.net), else the character. "First
+         *  Last-Realm" is a name chat does not take ([ChatNames]): then the group's own spelling of the same person ([groupName]) */
+        val tell: String? get() = actName?.let {
+            if (bnKey != null) ChatNames.person(it.substringBefore('-'), bnKey)
+            else if (groupName != null && !ChatNames.canWhisper(it)) groupName else it
+        }
     }
 
     /** One tap: the pad row's NAME and the column. */
@@ -281,7 +286,7 @@ class SocialModel {
                 Row(Tab.ALLIES, a.optString("n"), a.optString("n"), slotOf(a), a.optBoolean("on", false), level = int(a, "lvl"),
                     cls = str(a, "cls"), zone = str(a, "zone"), afk = a.optBoolean("afk", false), dnd = a.optBoolean("dnd", false),
                     note = str(a, "note"), hoursAgo = int(a, "ago"), pinned = a.optBoolean("pin", false), what = str(a, "what"),
-                    unsure = a.optBoolean("unk", false), id = str(a, "was") ?: a.optString("n"))
+                    unsure = a.optBoolean("unk", false), id = str(a, "was") ?: a.optString("n"), groupName = str(a, "gn"))
             }
             "guild" -> objs(s.optJSONArray("list")).map { g ->
                 // the player's own line: shown, never acted on (the guild's roster does not mark it; the name does)

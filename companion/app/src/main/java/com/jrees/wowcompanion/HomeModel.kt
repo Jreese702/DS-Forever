@@ -217,6 +217,9 @@ class HomeGrow(staleMs: Long = 20_000L) {
     /** a document said the auto-attack is [on] at [now] */
     fun noteAttack(on: Boolean, current: Boolean, now: Long) {
         if (!current) return
+        // Only in combat, and IN a fight: the attack starting again after B shrank the controller is the add-on's re-arm (A / X / Y cast
+        // the In combat spells again), so it grows back as with When you attack. Out of a fight the word stays no start
+        if (combatOnly && on && !attackSaid && fight.shown(now)) minimized = false
         attackSaid = on; attackAt = now
         attackWord(on && !combatOnly, now)
     }

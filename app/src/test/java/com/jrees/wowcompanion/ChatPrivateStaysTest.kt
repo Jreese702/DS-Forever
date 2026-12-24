@@ -146,6 +146,46 @@ class ChatPrivateStaysTest {
         stillToFriend(v, "the guild came")
     }
 
+    /** the remembered tab is the friend's, who has not written yet this login; the player writes to the guild on All; the friend writes */
+    @Test fun wordsForTheGuildDoNotMoveToAPersonWhoseTabComesBack() {
+        val v = view()
+        ChatTabKeep.character("Main-Realm"); ChatTabKeep.pick(friend); ChatTabKeep.character(null)
+        v.update(doc()); idle()
+        ChatTabKeep.character("Main-Realm"); idle()
+        assertEquals("ALL", v.tabFace().id)
+        call(v, "chooseType", "GUILD"); call(v, "setTyped", "for the guild"); idle()
+        v.update(doc(whisper("Friendly"))); idle()
+        assertEquals("GUILD", field<String>(v, "type")); assertEquals("ALL", v.tabFace().id)
+        assertEquals("for the guild", field<String>(v, "typed"))
+        call(v, "setTyped", ""); v.update(doc(whisper("Friendly"))); idle()
+        assertEquals("sent: it does not open late either", "ALL", v.tabFace().id)
+    }
+
+    /** the same with no target picked: words for Say when the kept Guild tab comes; with nothing written the tab opens as before */
+    @Test fun wordsForSayDoNotMoveToALateGuildTab() {
+        for (words in listOf("for everyone here", "")) {
+            clean()
+            val v = view()
+            ChatTabKeep.character("Main-Realm"); ChatTabKeep.pick("GUILD"); ChatTabKeep.character(null)
+            v.update(doc(guild = false)); idle()
+            ChatTabKeep.character("Main-Realm"); idle()
+            call(v, "setTyped", words); idle()
+            v.update(doc(guild = true)); idle()
+            assertEquals(words, if (words.isEmpty()) "GUILD" else "SAY", field<String>(v, "type"))
+        }
+    }
+
+    /** the chip picked and nothing typed yet: the pick stands */
+    @Test fun aTargetPickedWithTheChipStands() {
+        val v = view()
+        ChatTabKeep.character("Main-Realm"); ChatTabKeep.pick(friend); ChatTabKeep.character(null)
+        v.update(doc()); idle()
+        ChatTabKeep.character("Main-Realm"); idle()
+        call(v, "chooseType", "GUILD"); idle()
+        v.update(doc(whisper("Friendly"))); idle()
+        assertEquals("GUILD", field<String>(v, "type")); assertEquals("ALL", v.tabFace().id)
+    }
+
     @Test fun aRoomMadeAgainKeepsThePerson() {
         val v = writing()
         for (who in listOf("Aaa", "Bbb", "Ccc")) v.update(doc(whisper(who)))

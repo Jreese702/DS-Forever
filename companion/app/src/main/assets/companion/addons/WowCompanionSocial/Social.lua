@@ -95,7 +95,7 @@
 --     so19 (issue 755, a player's words: "not showing my most recent ally"): the game's own copy is only as fresh as its last answer
 --     from the server, and asking again is the protected call above. So the people of this session's groups, whom the `group` part
 --     reads anyway, are merged in (after the pinned ones, last seen first; one row a person, matched by GUID, else by name;
---     `was` = the name the row was first sent under, when the game's list now spells it another way).
+--     `was` = the name the row was first sent under, when the game's list now spells it another way; `gn` = the group's own spelling, for Whisper).
 --     A row only we know carries `met`; once the group is left its online state is not known (`unk`), Whisper / Invite stay on.
 --   The four codes reuse four of the six retired Who columns (whozone 24 -> vreq, wholevel 25 -> vallies, whoboth 26 -> accept,
 --   vwho 31 -> decline): the row stays 40 cells, and the app looks codes up BY NAME, so an app meets an older add-on with no
@@ -794,6 +794,8 @@ local function collectAllies()
         -- the party says "Name", the game's list "Name-Realm": `was` = the name the room first saw, so a chosen row stays chosen
         e.key = e.key or r.n
         if e.key ~= r.n then r.was = e.key end
+        -- `gn` = the group's own spelling: Whisper takes it when chat cannot take the game's ("First Last-Realm")
+        if e.n ~= r.n then r.gn = e.n end
         if not r.pin and #out.list < MAX_ALLIES then out.list[#out.list + 1] = r end
     end
     for _, r in ipairs(rest) do if #out.list < MAX_ALLIES then out.list[#out.list + 1] = r end end

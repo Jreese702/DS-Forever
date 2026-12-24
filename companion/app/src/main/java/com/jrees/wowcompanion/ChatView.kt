@@ -328,7 +328,11 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      * kept tab that is there at last, a logout or a /reload with the words still in the bar moved it to All or a kept Guild tab before, and
      * Send said in public what was written to a friend (2026-12-23)
      */
-    private fun writingToPerson(): Boolean = (typed.isNotBlank() || board != Board.NONE) && targetNow().type == "WHISPER"
+    private fun writingToPerson(): Boolean = writing() && targetNow().type == "WHISPER"
+
+    /** words in the bar, or the keyboard / the phrases open: whatever they are for, no tab opens by itself under them (a guild message half
+     *  typed on All went to the person whose remembered tab came back when they wrote; 2026-12-23) */
+    private fun writing(): Boolean = typed.isNotBlank() || board != Board.NONE
 
     /**
      * The composer's key from the open tab ([ChatTabs.sendTarget]): a tab that went falls back to All, All's target that went to Say.
@@ -372,7 +376,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     /**
      * the character's kept tab ([ChatTabKeep]) that is not there yet (its group, its channel not learnt): opened once it is, unless the
-     * player picks another first
+     * player picks another first, or a target with the chip ([chooseType])
      */
     private var wantedTab: String? = null
 
@@ -380,14 +384,14 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
     private fun keptTabChanged() {
         val id = ChatTabKeep.tab
         if (id == tabId) return
-        if (writingToPerson()) { wantedTab = null; return }
+        if (writing()) { wantedTab = null; return }
         if (ChatTabs.has(id, tabsNow())) openTab(id) else { wantedTab = id; if (tabId != ChatTabs.ALL_ID) openTab(ChatTabs.ALL_ID, save = false) }
     }
 
-    /** the tab waited for is there now: it opens, unless the player writes to a person meanwhile ([writingToPerson]) */
+    /** the tab waited for is there now: it opens, unless the player writes meanwhile ([writing]) */
     private fun openWanted() {
         val w = wantedTab ?: return
-        if (writingToPerson()) { wantedTab = null; return }
+        if (writing()) { wantedTab = null; return }
         if (ChatTabs.has(w, tabsNow())) openTab(w)
     }
 
@@ -1002,6 +1006,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
         val t = ChatTabs.Target.fromKey(key, whisperName, chans) ?: return
         if (!ChatTabs.available(t, can())) return
         allTarget = t
+        wantedTab = null                                    // they chose where to write: no remembered tab opens over it
         syncTarget(tell = true, always = true)
     }
 

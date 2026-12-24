@@ -114,6 +114,21 @@ class SocialAlliesTest {
         assertEquals(Tap("sact", 0), m.actionTap(after, Act.INVITE, 2_000L))
     }
 
+    /** chat takes no "First Last-Realm": Whisper keeps the group's own spelling, Invite and Ignore the full name */
+    @Test fun aNameOfTwoWordsKeepsWhisperWhenItGainsItsRealm() {
+        val m = model()
+        fun show(row: JSONObject): SocialModel.Row {
+            m.apply(doc("allies", JSONObject().put("on", true).put("ready", true).put("list", JSONArray().put(row.put("on", true).put("slot", 0)))), 0L)
+            return m.rows(Tab.ALLIES).single()
+        }
+        val r = show(JSONObject().put("n", "Tamsin Vale-Elsewhere").put("was", "Tamsin Vale").put("gn", "Tamsin Vale"))
+        assertEquals("Tamsin Vale", r.tell); assertTrue(ChatNames.canWhisper(r.tell!!))
+        assertEquals("Tamsin Vale-Elsewhere", r.actName)
+        assertEquals("a name chat takes as it is stays the full one", "Oswin-Elsewhere",
+            show(JSONObject().put("n", "Oswin-Elsewhere").put("gn", "Oswin")).tell)
+        assertFalse("nobody grouped with: as before", ChatNames.canWhisper(show(JSONObject().put("n", "Ada Moor-Elsewhere")).tell!!))
+    }
+
     @Test fun theViewTap() {
         val m = SocialModel()
         m.apply(doc("me", JSONObject().put("view", "friends").put("rows", true).put("codes", so16)

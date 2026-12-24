@@ -281,10 +281,24 @@ check(len(al9) == 4 and allies(G).get('n') == 4 and [r['n'].split('-')[0] for r 
 check([r.get('was') for r in al9] == [None, "Oswin", "Tamsin", None], "(9) a row whose name gained its realm says the name it had", al9)
 check(len(al9) == 4 and al9[1].get('on') is True and al9[2].get('on') is False and al9[2].get('ago') == 2,
       "(9) the group's own word on who is in it now, the game's on who left; the later meeting counts", al9)
+check([r.get('gn') for r in al9] == [None, "Oswin", "Tamsin", None], "(9) and the group's own spelling, for Whisper", al9)
 # someone else of the same name: GUIDs differ
 roster(G, 'UNITS.party1 = { name = "Brannoc-Stormrage", cls = "ROGUE", alive = true, guid = "Player-1-0D" }')
 check(names(G).count("Brannoc-Stormrage") == 2, "(9) two GUIDs = two people", names(G))
 check(G.eval('ASKED') == 0 and clean(G) == {}, "(9) never asks the game; clean", (G.eval('ASKED'), clean(G)))
+
+# a name of two words the game's list knew before the room was first opened: no `was`, but still the group's spelling (chat takes no
+# "First Last-Realm")
+T2 = world()
+T2.execute('''ALLIES_READY = true
+C_RecentAllies.GetRecentAllies = function() return { { characterData = { fullName = "Tamsin Vale-Elsewhere", name = "Tamsin Vale", level = 21,
+    classID = 8, guid = "Player-1-0A" }, stateData = { isOnline = true }, interactionData = { interactions = {} } } } end''')
+roster(T2, 'UNITS.party1 = { name = "Tamsin Vale", cls = "PRIEST", alive = true, guid = "Player-1-0A" }')
+tap(T2, "sact", code("vallies"))
+t2 = (allies(T2).get('list') or [{}])
+check(len(t2) == 1 and t2[0].get('n') == "Tamsin Vale-Elsewhere" and t2[0].get('gn') == "Tamsin Vale" and 'was' not in t2[0],
+      "(9) two words and a realm: the group's spelling comes along", t2)
+check(clean(T2) == {}, "(9) clean", clean(T2))
 
 N = world()
 tap(N, "sact", code("vallies"))

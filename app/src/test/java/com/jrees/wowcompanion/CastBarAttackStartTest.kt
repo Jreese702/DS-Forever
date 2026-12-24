@@ -152,6 +152,31 @@ class CastBarAttackStartTest {
         assertFalse("the fight over, still swinging: its own set again", strip(home).fightNow); assertEquals(0, cellOf(home, 0))
     }
 
+    /** Only in combat, IN a fight: B shrinks the big controller; the attack started again brings it back (the add-on casts the In combat
+     *  spells again by then). A fight's own word sent again does not, nor does an attack before the pull */
+    @Test fun onlyInCombatAnAttackStartedAgainInTheFightGrowsItBack() {
+        val now = 1_000L
+        for (only in listOf(false, true)) {
+            val g = HomeGrow()
+            g.noteStart(only, switched = false, now = now)
+            g.noteFight(true, true, now); g.noteAttack(true, true, now)
+            assertTrue(g.shown(now))
+            assertTrue(g.minimize(now))                                     // B: small, the red reminder
+            g.noteAttack(true, true, now + 1); g.noteFight(true, true, now + 1)
+            assertFalse("the same attack going on is no start (only=$only)", g.shown(now + 1))
+            g.noteAttack(false, true, now + 2)                              // B's /stopattack
+            assertFalse(g.shown(now + 2)); assertTrue(g.red(now + 2))
+            g.noteAttack(true, true, now + 3)
+            assertTrue("attacking again in the same fight (only=$only)", g.shown(now + 3)); assertFalse(g.red(now + 3))
+            g.noteFight(false, true, now + 4)
+            assertEquals("the fight over, still swinging (only=$only)", !only, g.shown(now + 4))
+        }
+        val g = HomeGrow()
+        g.noteStart(true, switched = false, now = now)
+        g.noteAttack(true, true, now)
+        assertFalse("before the pull: no start", g.shown(now))
+    }
+
     /** a change while the attack runs counts at once, both ways, with no further word on the attack */
     @Test fun aChangeDuringAnAttackCountsAtOnce() {
         val home = page()
