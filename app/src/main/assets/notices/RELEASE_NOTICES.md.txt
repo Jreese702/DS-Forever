@@ -130,7 +130,7 @@ Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesit
 | Manners (was v1.15.28) | v1.16.3 | Manners-v1.16.3.zip | 21,414,226 | 51dc20d7f2935973bb06010c6711f43cb0e865e52b1209cbce550302305a0a5b | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (optional, off; was v2.1.0) | v2.2.0 | ForeverLootSparkles-v2.2.0-forever.zip | 28,288 | b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
 | Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0) | v1.1.1 | ForeverSmartGraphics-v1.1.1.zip | 223,284 | bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505 | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
-| LevelSmith (optional, off; was 1.17.0) | 1.17.2 | LevelSmith-DSForever-1.17.2.zip | 167,978 | 053ae092924b554ce082c7d282959e1c3f83ef5c7dea1f722c3d5ae9a32d6e27 | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
+| LevelSmith (optional, off; was 1.17.2) | 1.21.2 | LevelSmith-DSForever-1.21.2.zip | 152,984 | b1300cf41da8b59f9c8e63c47d5cab5a73d448c2f69912db38f059db0b175775 | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
 | QuestTrail (unchanged) | 3.2.1 | QuestTrail-3.2.1.zip | 7,656,314 | 3e1c72b7a159d2d895d8bee46c059d49c02fe0d54e3098b4abe5342fd98ad8b2 | CurseForge file CDN, file 9234965 | MIT (Krom) |
 
 Forever Loot Sparkles (added 2026-11-30; CurseForge project 1729017, its .toc's X-Curse-Project-ID; the repo's README
@@ -153,6 +153,13 @@ C:/dsf-work/thirdparty-review/fsg-1.1.0/REVIEW.md, on the build PC).
 
 Manners' GitHub v1.11.0 asset digest equals the old CurseForge pin's (20dc080b...), so the source move keeps the
 same publisher.
+
+LevelSmith 1.21.2 (2026-12-23, the next test build; was 1.17.2; the owner's pick, with the Guide tab's buttons of DS Forever
+PR 749 by its author, tsnider92): GitHub's size and digest from the GitHub API, recomputed from one download of the pinned zip,
+and its files compared with the source at its tag (only the version its build writes in differs). The same two folders and
+LevelSmithDB, every name DS Forever calls still there, and no CVar, binding or macro write and no secure frame. New in the game:
+a start card, a trainer arrow and a profession picker of LevelSmith's own on the top screen. DS Forever does not hide them; the
+card comes by itself only from level 5 with no profession learned, or once a profession is chosen in the picker.
 
 Polestar v0.5.0.3, Manners v1.16.3 and LevelSmith 1.17.2 (2026-12-21, test 1690; were v0.5.0.2, v1.15.28 and 1.17.0; the owner's
 pick at the 1.0.62 publish: into a test build first): GitHub's sizes and digests from tools/check_addon_pins.py, each recomputed

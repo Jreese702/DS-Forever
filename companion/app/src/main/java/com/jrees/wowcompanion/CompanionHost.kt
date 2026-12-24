@@ -1145,6 +1145,12 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // me back to the home by default for everything")
         professionsView = ProfessionsView(this).apply { onLeave = { roomLeft(Room.PROFESSIONS) }; lastHandOverAt = { capHolderAt }
             onPickItem = { enchantPick() }; onDisenchant = { disenchantForSpace() } }
+        // the Guide tab's "Pin on the map": LevelSmith's trainer as our custom pin, focused, and the Map room on it (as a journal quest's)
+        professionsView.onGuidePin = { sp, words ->
+            CustomPin.set(CustomPin.Pin(sp.cont, sp.wx, sp.wy, sp.map, sp.x, sp.y, words, System.currentTimeMillis()))
+            Log.i("WCMAP", "guide: trainer pinned on map ${sp.map}")
+            show(Room.MAP)
+        }
         // the Calendar room (calendar session). B that leaves it goes HOME (user ruling)
         calendarView = CalendarView(this).apply {
             onLeave = { roomLeft(Room.CALENDAR) }
@@ -6145,6 +6151,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             "profmade" -> { ProfessionsStore.onMade(msg); professionsView.refresh() }
             // LevelSmith's guide (add-on LevelSmith_DSForever): the card at the top of that profession's recipe list
             "lsguide" -> if (ProfessionsStore.onGuide(msg)) professionsView.refresh()
+            // its shopping list, while it is open on the Guide tab (current only: the bridge repeats it)
+            "lsshop" -> if (current) { ProfessionsStore.onShop(msg, SystemClock.uptimeMillis()); professionsView.refresh() }
             // a recipe the player picked in LevelSmith on the top screen: chosen in the room too (a press: live ones only)
             "lspick" -> if (current) professionsView.pickFromLevelSmith(msg.optInt("rid"),
                 msg.optString("name").takeIf { it.isNotEmpty() && it[0].code > 3 }, msg.optInt("need", 0).takeIf { it > 0 })

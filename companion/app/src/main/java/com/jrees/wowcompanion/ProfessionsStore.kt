@@ -65,6 +65,15 @@ object ProfessionsStore {
     /** the last `lsguide` document as it came (the tracked guide keeps it: TrackedTasks) */
     fun guideDoc(): String? = guideJson
 
+    private var shop: ProfessionsModel.Shop? = null
+    private var shopAt = 0L
+    /** LevelSmith's shopping list while it is open here (`lsshop`; its bridge repeats it every 30 s): one not heard for [SHOP_MS] is gone
+     *  (a /reload closes it on that side) */
+    fun guideShop(now: Long): ProfessionsModel.Shop? = shop?.takeIf { now - shopAt < SHOP_MS }
+    const val SHOP_MS = 95_000L
+    /** an `lsshop` message ([now] = the clock [guideShop] is asked with): the list, or null when it closed */
+    fun onShop(msg: JSONObject, now: Long) { shop = ProfessionsModel.parseShop(msg); shopAt = now }
+
     /** an `lsguide` message. Returns true when the room must redraw. */
     fun onGuide(msg: JSONObject): Boolean {
         val g = ProfessionsModel.parseGuide(msg) ?: return false
