@@ -7423,28 +7423,11 @@ class MapView(context: Context) : View(context) {
         if (pinned) CustomPinArt.draw(c, box.right - 26f, box.bottom - 12f, 40f, glow = pinHolds())
     }
 
-    /** an untracked tab: the quest book's header bar, the zone, its count and the game's + / - */
+    /** an untracked tab: the kit's plain heading (its fold arrow, the zone, how many quests) on the dark well the list's other rows have */
     private fun drawGroup(c: Canvas, g: MapList.Item.Group, r: RectF) {
-        val bar = UiKit.tex("list_heading")
-        if (bar != null) {
-            val cap = 30f / 56f
-            val capS = (bar.height * cap).toInt().coerceIn(1, bar.width / 2); val capD = r.height() * cap
-            srcList.set(0, 0, capS, bar.height); dstList.set(r.left, r.top, r.left + capD, r.bottom); c.drawBitmap(bar, srcList, dstList, pBmpList)
-            srcList.set(capS, 0, bar.width - capS, bar.height); dstList.set(r.left + capD, r.top, r.right - capD, r.bottom); c.drawBitmap(bar, srcList, dstList, pBmpList)
-            srcList.set(bar.width - capS, 0, bar.width, bar.height); dstList.set(r.right - capD, r.top, r.right, r.bottom); c.drawBitmap(bar, srcList, dstList, pBmpList)
-        } else { pFill.color = Color.argb(200, 40, 30, 20); c.drawRect(r, pFill) }
-        val tp = UiKit.bodyPaint(22f, Color.rgb(230, 222, 200)).apply { setShadowLayer(2f, 1f, 1f, Color.BLACK) }
-        val label = "${g.zone} (${g.count})"
-        c.drawText(Tr.t(ellipsize(tp, label, r.width() - 80f)), r.left + 18f, r.centerY() - (tp.ascent() + tp.descent()) / 2f, tp)
-        UiKit.tex(if (g.open) "list_minus" else "list_plus")?.let { b ->
-            val sc = 26f / 26f
-            val bw = b.width * sc; val bh = b.height * sc
-            val cx = r.right - 30f; val cy = r.centerY()
-            dstList.set(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f); c.drawBitmap(b, null, dstList, pBmpList)
-        }
+        pFill.color = Color.argb(200, 18, 12, 8); c.drawRoundRect(r, 10f, 10f, pFill)
+        UiKit.listHeading(c, r, g.zone, g.open, g.count, 23f)
     }
-    private val srcList = Rect()
-    private val dstList = RectF()
     private val pBmpList = Paint(Paint.FILTER_BITMAP_FLAG)
 
     // ---- THE POLESTAR RIBBON (the user, 2026-11-16: "I need some kind of header in the quests menu of the homeroom map indicating that

@@ -2696,33 +2696,12 @@ class WorldMapRoomView(context: Context) : View(context) {
         rowHits.add(row to i)
     }
 
-    /** the game's ListHeaderVisualTemplate: list_heading as a 3-slice bar, the zone name in light text with a shadow on the left,
-     *  list_minus (open) / list_plus (closed) at the right; the looked-at zone's header on qlog_header_glow */
+    /** a zone's header: the kit's plain heading (its fold arrow at the left, the zone); the looked-at zone's on qlog_header_glow */
     private fun drawHeader(c: Canvas, h: MapQuestBook.Row.Header, r: RectF, i: Int) {
         if (h.zone in book.topZones) UiKit.tex("qlog_header_glow")?.let { c.drawBitmap(it, null, r, pBmp) }
-        val bar = UiKit.tex("list_heading")
-        if (bar != null) threeSlice(c, bar, r, HEAD_CAP) else { pFill.color = Color.argb(200, 40, 30, 20); c.drawRect(r, pFill) }
-        val tp = UiKit.bodyPaint(24f, Color.rgb(230, 222, 200)).apply { setShadowLayer(2f, 1f, 1f, Color.BLACK) }
-        c.drawText(Tr.t(ellipsize(tp, h.zone, r.width() - 90f)), r.left + 20f, r.centerY() - (tp.ascent() + tp.descent()) / 2f, tp)
-        // the game's +/- at their own aspect (UI Art: list_minus is 26x8, not a square), centred where the plus's centre sits, at the
-        // plus's scale
-        UiKit.tex(if (h.open) "list_minus" else "list_plus")?.let { b ->
-            val sc = 28f / 26f
-            val bw = b.width * sc; val bh = b.height * sc
-            val cx = r.right - 18f - 14f; val cy = r.centerY()
-            dst.set(cx - bw / 2f, cy - bh / 2f, cx + bw / 2f, cy + bh / 2f); c.drawBitmap(b, null, dst, pBmp)
-        }
+        UiKit.listHeading(c, r, h.zone, h.open, size = 25f)
         if (region == MapRoomKeys.Region.LIST && i == listIndex) UiKit.focus(c, r)
         rowHits.add(r to i)
-    }
-
-    /** a 3-slice bar: the bitmap's two ends (each [cap] of its height wide) kept, the middle stretched */
-    private fun threeSlice(c: Canvas, b: Bitmap, r: RectF, cap: Float) {
-        val capS = (b.height * cap).toInt().coerceIn(1, b.width / 2)
-        val capD = r.height() * cap
-        srcR.set(0, 0, capS, b.height); dst.set(r.left, r.top, r.left + capD, r.bottom); c.drawBitmap(b, srcR, dst, pBmp)
-        srcR.set(capS, 0, b.width - capS, b.height); dst.set(r.left + capD, r.top, r.right - capD, r.bottom); c.drawBitmap(b, srcR, dst, pBmp)
-        srcR.set(b.width - capS, 0, b.width, b.height); dst.set(r.right - capD, r.top, r.right, r.bottom); c.drawBitmap(b, srcR, dst, pBmp)
     }
 
     private fun drawQuestRow(c: Canvas, id: Int, row: RectF, i: Int, numbers: List<Int>) {
@@ -3651,8 +3630,7 @@ class WorldMapRoomView(context: Context) : View(context) {
         /** the custom pin's height on the map (CustomPinArt) */
         const val PIN_PX = 56f
         const val GOSSIP_PX = GuardFlag.GAME_PX * 1.8f   // the guard's flag: the game's 16 px pin at our scale (UI Art: x1.8)
-        const val HEAD_H = 56f            // a zone header (the game's ListHeaderVisualTemplate)
-        const val HEAD_CAP = 30f / 56f    // its 3-slice ends
+        const val HEAD_H = 56f            // a zone header
         const val ROW_GAP = 4f
         const val CHECK_PX = 38f          // the track tick (UI Art: smaller is lost on the drawer)
         const val OPTIMISTIC_MS = 4000L    // a track / focus shown at once waits this long for the game's document, then falls back
