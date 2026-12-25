@@ -735,6 +735,7 @@ object UiKit {
     class TextFit internal constructor(internal val raw: String, internal val size: Float, internal val min: Float, internal val room: Float,
                                        internal val two: Boolean, internal val lang: String, internal val face: Typeface,
                                        val lines: List<String>, internal val p: TextPaint) {
+        internal var used = 0                   // when it was last asked for (the kit's own count)
         /** the longest line's width */
         val width: Float = lines.maxOf { p.measureText(it) }
         /** the size they came out at */
@@ -748,6 +749,7 @@ object UiKit {
     }
 
     private val fits = arrayOfNulls<TextFit>(256)
+    private var fitClock = 0
 
     /**
      * [text] TRANSLATED AND FITTED to [room] px in the body type: [size] px, smaller down to [min], then ([two]) on two lines, then cut with
@@ -759,14 +761,24 @@ object UiKit {
         var k = text.hashCode() * 31 + size.toRawBits()
         k = (k * 31 + room.toRawBits()) * 31 + min.toRawBits()
         val slot = (k xor (k ushr 8) xor (k ushr 16) xor (k ushr 24)) and 255
-        fits[slot]?.let {
-            if (it.size == size && it.room == room && it.min == min && it.two == two && it.face === face && it.lang == lang && it.raw == text) return it
+        // four places for each, the one not asked for the longest gives way: words that share a place would else throw each other out on every draw
+        var free = slot; var oldest = Int.MAX_VALUE
+        fitClock++
+        for (i in 0..3) {
+            val at = (slot + i) and 255
+            val f = fits[at]
+            if (f != null && f.size == size && f.room == room && f.min == min && f.two == two && f.face === face && f.lang == lang && f.raw == text) {
+                f.used = fitClock
+                return f
+            }
+            val used = f?.used ?: -1
+            if (used < oldest) { oldest = used; free = at }
         }
         val p = bodyPaint(size)
         val said = Tr.t(text)
         while (p.textSize > min && p.measureText(said) > room) p.textSize = maxOf(min, p.textSize - 1f)
         val lines = if (two) fitTwo(said, p, room) else listOf(fitEnd(said, p, room))
-        return TextFit(text, size, min, room, two, lang, face, lines, p).also { fits[slot] = it }
+        return TextFit(text, size, min, room, two, lang, face, lines, p).also { it.used = fitClock; fits[free] = it }
     }
 
     /**
@@ -7100,16 +7112,17 @@ object UiKit {
     }
 
     private class EmptyWords(val raw: String, val room: Int, val colour: Int, val lang: String, val face: Typeface, val l: StaticLayout)
-    private val emptyWords = arrayOfNulls<EmptyWords>(4)           // a list and a detail pane may both be empty
+    private val emptyWords = arrayOfNulls<EmptyWords>(4)           // a list and a detail pane may both be empty; the oldest gives way
+    private var emptyTurn = 0
 
     private fun emptyLayout(text: String, room: Int): StaticLayout {
         val lang = Tr.lang(); val face = body; val colour = Theme.textDim
-        val slot = (text.hashCode() * 31 + room) and 3
-        emptyWords[slot]?.let { if (it.room == room && it.colour == colour && it.face === face && it.lang == lang && it.raw == text) return it.l }
+        for (it in emptyWords)
+            if (it != null && it.room == room && it.colour == colour && it.face === face && it.lang == lang && it.raw == text) return it.l
         val s = Tr.span(text)
         val l = StaticLayout.Builder.obtain(s, 0, s.length, bodyPaint(25f, colour), room)
             .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setLineSpacing(4f, 1f).build()
-        emptyWords[slot] = EmptyWords(text, room, colour, lang, face, l)
+        emptyWords[emptyTurn++ and 3] = EmptyWords(text, room, colour, lang, face, l)
         return l
     }
 

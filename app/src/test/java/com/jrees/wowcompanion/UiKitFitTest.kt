@@ -32,6 +32,24 @@ class UiKitFitTest {
         assertNotSame("another width is measured anew", a, UiKit.fitted(long, 32f, 28f, 400f, two = true))
     }
 
+    /** a page's words stay kept together: over many sets of 24, next to none is measured again (one place each gave a clash in every second set) */
+    @Test fun aPagesWordsDoNotThrowEachOtherOut() {
+        var again = 0
+        for (set in 0 until 200) {
+            val words = List(24) { "Dungeon $set wing $it" to 200f + it * 7 + set }
+            val first = words.map { (w, room) -> UiKit.fitted(w, 24f, 20f, room) }
+            if (words.indices.any { UiKit.fitted(words[it].first, 24f, 20f, words[it].second) !== first[it] }) again++
+        }
+        assertTrue("$again of 200", again <= 4)
+    }
+
+    @Test fun twoEmptyPanesKeepTheirWords() {
+        val m = UiKit::class.java.getDeclaredMethod("emptyLayout", String::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }
+        val words = List(4) { "Nothing here $it" }
+        val first = words.map { m.invoke(UiKit, it, 500) }
+        words.forEachIndexed { i, w -> assertSame(first[i], m.invoke(UiKit, w, 500)) }
+    }
+
     @Test fun anotherLanguageIsMeasuredAnew() {
         val en = UiKit.fitted("Requirements", 24f, 22f, 300f)
         Tr.setChoice(app, "fr")
