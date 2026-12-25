@@ -74,12 +74,12 @@ class AddonsRowProgressTest {
     }
 
     @Test fun beforePlayCanStartItSaysDownloadingAndTheBarMoves() {
-        polestarDownloading(80_000_000)
+        polestarDownloading(60_000_000)
         val i = ready.copy(art = SetupFlow.Art.RUNNING, artPercent = 40, addonsGet = ThirdPartyAddons.getting())
         assertFalse(SetupFlow.canPlay(i))
-        assertTrue(row(i).label.startsWith("Add-ons: downloading Polestar 0.5.1: 80 of "))
+        assertTrue(row(i).label.startsWith("Add-ons: downloading Polestar 0.5.1: 60 of "))
         val a = SetupFlow.bar(row(i), i)!!
-        polestarDownloading(90_000_000)
+        polestarDownloading(70_000_000)
         val j = i.copy(addonsGet = ThirdPartyAddons.getting())
         assertTrue("the bar follows the worker ($a -> ${SetupFlow.bar(row(j), j)})", SetupFlow.bar(row(j), j)!! > a)
     }

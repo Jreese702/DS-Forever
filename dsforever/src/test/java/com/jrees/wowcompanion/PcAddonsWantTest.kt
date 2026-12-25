@@ -44,7 +44,7 @@ class PcAddonsWantTest {
         // Forever Loot Sparkles (2026-11-30): its pin goes to the PC as Manners' does, from its GitHub release, off until its Install
         val sparkles = rows.first { it.getString("id") == "foreverlootsparkles" }
         assertEquals("", sparkles.getString("url"))
-        assertEquals("v2.2.0", sparkles.getString("tag"))
+        assertEquals("v2.3.0", sparkles.getString("tag"))
         assertEquals("ForeverLootSparkles-v2.3.0-forever.zip", sparkles.getString("asset"))
         assertEquals(ThirdPartyAddons.SPARKLES.core.sha256, sparkles.getString("sha256"))
         assertEquals("GPL-3.0-or-later", sparkles.getString("license"))

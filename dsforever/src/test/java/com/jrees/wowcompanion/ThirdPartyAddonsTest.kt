@@ -81,6 +81,8 @@ class ThirdPartyAddonsTest {
         ThirdPartyAddons.renameDir = realRename; ThirdPartyAddons.fileRename = realFileRename
         // the real registry's base add-on (Polestar) is never fetched ahead by these tests' start (its worker would call this server)
         ThirdPartyAddons.baseChoice = { false }
+        // the test is the worker (fetchNow): the background one took the same package first now and then, and fetchNow then returns at once
+        ThirdPartyAddons.noFetch = true
         ThirdPartyAddons.start(object : ThirdPartyAddons.Store {
             override fun get(k: String, d: Boolean) = choices[k] ?: d
             override fun put(k: String, v: Boolean) { choices[k] = v }
@@ -538,6 +540,7 @@ class ThirdPartyAddonsTest {
 
     /** a download that stopped is tried again from the card (Try again), not only by a new start of the app */
     @Test fun aStoppedDownloadIsTriedAgainFromTheCard() {
+        ThirdPartyAddons.noFetch = false                                    // the background worker itself is what this looks at
         val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
         choices["t.core"] = true
         routes["/repos/o/r/releases/tags/"] = { "{}".toByteArray() }                     // no such file there now
@@ -554,6 +557,7 @@ class ThirdPartyAddonsTest {
 
     /** what opening Settings > Add-ons does ([ThirdPartyAddons.resume]): a download that waited (here for room) carries on */
     @Test fun aWaitingDownloadCarriesOnWhenResumed() {
+        ThirdPartyAddons.noFetch = false                                    // the background worker itself is what this looks at
         val a = addon(zipBytes); ThirdPartyAddons.ALL = listOf(a)
         choices["t.core"] = true
         ThirdPartyAddons.freeSpace = { 0L }
@@ -1249,8 +1253,8 @@ class ThirdPartyAddonsTest {
         val a = ThirdPartyAddons.SPARKLES
         assertTrue("in the registry", ThirdPartyAddons.ALL.any { it.id == "foreverlootsparkles" })
         assertEquals("svengabr/ForeverLootSparkles", a.repo)
-        assertEquals("2.2.0", a.version)
-        assertEquals("v2.2.0", a.core.tag)
+        assertEquals("2.3.0", a.version)
+        assertEquals("v2.3.0", a.core.tag)
         assertEquals("ForeverLootSparkles-v2.3.0-forever.zip", a.core.asset)
         assertEquals(28_689L, a.core.bytes)
         assertEquals("456214d0ae4a70d8a898c3140ba49c321795c09ca0ddc0f53aaf5260587340f9", a.core.sha256)
@@ -1287,13 +1291,13 @@ class ThirdPartyAddonsTest {
         assertFalse("the suffix is part of the name", fo.asset.matches("ForeverLootSparkles-v2.1.0.zip"))
         assertFalse(fo.asset.matches("ForeverLootSparkles_Coloring-v2.1.0-forever.zip"))
         val rels = JSONArray()
-            .put(rel("v2.4.0-beta.1", "ForeverLootSparkles-v2.4.0-beta.1-forever.zip", null, pre = true))
-            .put(rel("v2.3.0", "ForeverLootSparkles-v2.3.0-forever.zip", null, size = 29_000L))
-            .put(rel("v2.2.0", p.asset, null, size = p.bytes, digest = "sha256:" + p.sha256))
+            .put(rel("v2.5.0-beta.1", "ForeverLootSparkles-v2.5.0-beta.1-forever.zip", null, pre = true))
+            .put(rel("v2.4.0", "ForeverLootSparkles-v2.4.0-forever.zip", null, size = 29_000L))
+            .put(rel("v2.3.0", p.asset, null, size = p.bytes, digest = "sha256:" + p.sha256))
             .put(rel("v2.1.0", "ForeverLootSparkles-v2.1.0-forever.zip", null))
         val best = ThirdPartyAddons.newest(rels, p)!!
-        assertEquals("v2.3.0", best.getString("tag"))
-        assertEquals("ForeverLootSparkles-v2.3.0-forever.zip", best.getString("asset"))
+        assertEquals("v2.4.0", best.getString("tag"))
+        assertEquals("ForeverLootSparkles-v2.4.0-forever.zip", best.getString("asset"))
     }
 
     /** the checks before it goes in: its one folder (a WoW Forever .toc) passes; another add-on's folder (N3zr0k's Coloring companion,
