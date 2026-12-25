@@ -110,7 +110,8 @@ class ProfessionsTipCardTest {
 
     private fun room(): ProfessionsView {
         val v = ProfessionsView(app)
-        v.tapSink = { sent.add(it); true }
+        // the add-on answers nokbd: B is the game's again from there on
+        v.tapSink = { t -> sent.add(t); if (t.row == "prof" && t.col == NOKBD) v.onAck(JSONObject().put("type", "profack").put("op", "nokbd").put("ok", true)); true }
         v.onLeave = { left++ }
         lay(v); ShadowLooper.idleMainLooper()
         ProfessionsView::class.java.getDeclaredMethod("goTo", Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(v, 165)

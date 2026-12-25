@@ -115,7 +115,7 @@ class RoomsLookShotsTest {
         for (i in 1..26) ctl.put("make:$i", i - 1)
         ctl.put("all", 26).put("track", 27).put("untrack", 28).put("book", 29).put("page", 30).put("free", 31).put("forget:1", 32).put("forget:2", 33)
             .put("space", 38).put("fav", 39).put("kbd", 36).put("nokbd", 37).put("ench", 35)
-        return obj("type" to "prof", "v" to "p33", "who" to WHO, "list" to list, "open" to open.takeIf { it != 0 }, "openListed" to true,
+        return obj("type" to "prof", "v" to "p34", "who" to WHO, "list" to list, "open" to open.takeIf { it != 0 }, "openListed" to true,
             "held" to true, "mode" to mode, "tabs" to true, "sel" to sel, "ctl" to ctl, "str" to words, "win" to true,
             "pad" to obj("rows" to obj("prof" to 0, "profsel" to 1, "profopen" to 2)))
     }

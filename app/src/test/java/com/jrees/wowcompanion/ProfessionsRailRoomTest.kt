@@ -187,6 +187,7 @@ class ProfessionsRailRoomTest {
         assertEquals("it opens the recipe", 3, level(v))
         finger(v, 100f, 400f, 0)
         assertEquals("a tap on the slim column: one level back", 2, level(v))
+        ShadowLooper.idleMainLooper(400, java.util.concurrent.TimeUnit.MILLISECONDS)     // (sooner, there again: a double tap's second half)
         finger(v, 100f, 400f, 0)
         assertEquals(1, level(v)); assertEquals("Cat(id=3)", focus(v))
     }

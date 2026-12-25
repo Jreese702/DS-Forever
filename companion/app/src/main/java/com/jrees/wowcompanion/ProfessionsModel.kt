@@ -111,8 +111,9 @@ object ProfessionsModel {
                    val kbd: Boolean = false,
                    /** the add-on's own version ("p33" = 33); 0 = it did not say */
                    val addon: Int = 0) {
-        /** add-on p33: while a craft runs B is the game's cancel although the room was given B (an open category or recipe) */
-        val stopsInLevels: Boolean get() = addon >= 33
+        /** add-on p34: B can be given to the room for an open category or recipe apart from the keyboard ([levelTap]): while a craft runs B is
+         *  its cancel all the same, and the room's again when it ends */
+        val stopsInLevels: Boolean get() = addon >= 34
         /** the game's word for [key], or [fallback] (English) when the addon did not send it */
         fun word(key: String, fallback: String): String = str[key] ?: fallback
         /** the tabs, in the game's order: every listed line with a crafting page (class-only lines only for their class) */
@@ -416,11 +417,11 @@ object ProfessionsModel {
     fun shortBook(book: Book, guide: Guide?): Boolean = guide == null && book.recipes.size <= SHORT_BOOK
 
     /** the first page by skill: LevelSmith's Guide, the four groups (always all four, one order), and "Other" only for recipes whose
-     *  difficulty the game has not said, so none is lost */
-    fun skillRail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter, guide: Guide? = null): List<RailEntry> {
+     *  difficulty the game has not said, so none is lost. [keep] = the open entry: it stays at 0 ([rail]) */
+    fun skillRail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter, guide: Guide? = null, keep: Int? = null): List<RailEntry> {
         val n = kept(book, counts, live, filter).groupingBy { skillGroup(it.diff) }.eachCount()
         return listOfNotNull(guide?.let { RailEntry(GUIDE, "Guide", 0) }) + SKILL_WORDS.mapIndexed { d, w -> RailEntry(SKILL - d, w, n[SKILL - d] ?: 0) } +
-            listOfNotNull(n[SKILL - 4]?.let { RailEntry(SKILL - 4, "Other", it) })
+            listOfNotNull((n[SKILL - 4] ?: 0.takeIf { keep == SKILL - 4 && book.recipes.any { r -> skillGroup(r.diff) == keep } })?.let { RailEntry(SKILL - 4, "Other", it) })
     }
 
     /** the highest skill the game's trainers teach to: at it no trainer raises the limit any more */
@@ -438,18 +439,20 @@ object ProfessionsModel {
 
     /**
      * The rail: Favorites (always; its count the marked recipes the filter keeps), then every category with a recipe the filter keeps,
-     * in the game's order (`ord`, then the name; the game's own list drops categories with no recipe of their own the same way)
+     * in the game's order (`ord`, then the name; the game's own list drops categories with no recipe of their own the same way).
+     * [keep] = the entry that is open now: it stays, at 0, when the filter leaves nothing in it, or another one would open by itself
      */
-    fun rail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter, guide: Guide? = null): List<RailEntry> {
+    fun rail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter, guide: Guide? = null, keep: Int? = null): List<RailEntry> {
         val kept = kept(book, counts, live, filter)
         val byCat = kept.groupBy { it.cat }
         val out = ArrayList<RailEntry>()
         if (guide != null) out.add(RailEntry(GUIDE, "Guide", 0))                    // LevelSmith's step, first (feat/levelsmith-hide)
         out.add(RailEntry(FAVORITES, "Favorites", kept.count { it.id in book.fav }))
         val known = book.cats.associateBy { it.id }
-        for (c in book.cats.filter { byCat.containsKey(it.id) }.sortedWith(catOrder)) out.add(RailEntry(c.id, c.name, byCat[c.id]!!.size))
+        for (c in book.cats.filter { byCat.containsKey(it.id) || (it.id == keep && book.recipes.any { r -> r.cat == keep }) }.sortedWith(catOrder))
+            out.add(RailEntry(c.id, c.name, byCat[c.id]?.size ?: 0))
         val other = kept.count { !known.containsKey(it.cat) }
-        if (other > 0) out.add(RailEntry(OTHER, "Other", other))
+        if (other > 0 || (keep == OTHER && book.recipes.any { !known.containsKey(it.cat) })) out.add(RailEntry(OTHER, "Other", other))
         return out
     }
 
@@ -577,6 +580,8 @@ object ProfessionsModel {
 
     /** p24 (voice): the app's search keyboard up ([on]) / down: B the room's while it is up (no game action); null = an older add-on */
     fun kbdTap(ov: Overview?, on: Boolean): Tap? = ov?.let { ctlTap(it, if (on) "kbd" else "nokbd") }
+    /** B the room's because something is open on its page, not its keyboard: add-on p34's `page` while it holds; an older one has only `kbd` */
+    fun levelTap(ov: Overview?): Tap? = ov?.let { if (it.stopsInLevels) ctlTap(it, "page") else null } ?: kbdTap(ov, true)
 
     /** is [book] the profession open in the game right now, and the player's own */
     fun isLive(ov: Overview?, book: Book?): Boolean =

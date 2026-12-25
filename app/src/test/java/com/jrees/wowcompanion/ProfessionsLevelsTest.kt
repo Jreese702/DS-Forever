@@ -43,15 +43,17 @@ class ProfessionsLevelsTest {
     private val out = System.getenv("PROF_SHOTS_DIR")?.let { File(it) }
     private val W = 1240
     private val H = 1080 - Strip.HEIGHT
-    private val KBD = 36; private val NOKBD = 37; private val MAKE = 5
+    private val KBD = 36; private val NOKBD = 37; private val PAGE = 31; private val MAKE = 5
     private val sent = ArrayList<M.Tap>()
     private var left = 0
     private var padN = 0
     // ---- what the game says
-    private var addon = "p33"; private var sel = 0; private var kbd = false; private var fight = false
+    private var addon = "p34"; private var sel = 0; private var kbd = false; private var fight = false
     private var busy: JSONObject? = null; private var open = 165; private var rank = 92; private var max = 150
     /** the game answers the select taps (false: they are on their way) */
     private var answers = true
+    /** what the taps did to B is said at once (false: on its way) */
+    private var atOnce = true
 
     private fun skill(pos: Int, id: Int, name: String, main: Boolean) = JSONObject().put("pos", pos).put("id", id).put("name", name)
         .put("rank", rank).put("max", max).put("main", main).put("craft", true)
@@ -77,7 +79,7 @@ class ProfessionsLevelsTest {
             .put("rank", rank).put("max", max).put("cats", cats).put("r", rs), System.currentTimeMillis())
     }
     private fun bags(leather: Int = 40) {
-        ProfessionsStore.onBags(JSONObject().put("items", JSONArray().put(JSONObject().put("id", 2318).put("count", leather))
+        ProfessionsStore.onBags(JSONObject().put("items", JSONArray().apply { if (leather > 0) put(JSONObject().put("id", 2318).put("count", leather)) }
             .put(JSONObject().put("id", 2320).put("count", 40))))
     }
     private fun guide() = ProfessionsStore.onGuide(JSONObject().put("type", "lsguide").put("v", "lsds1").put("who", "").put("p",
@@ -89,7 +91,7 @@ class ProfessionsLevelsTest {
         for (f in listOf("guide", "guideJson")) ProfessionsStore::class.java.getDeclaredField(f).apply { isAccessible = true }.set(ProfessionsStore, null)
         app.getSharedPreferences("professions_room", 0).edit().clear().commit()
         TrackedRecipes.reset(); TrackedTasks.reset()
-        answers = true
+        answers = true; atOnce = true
         game(); book(30); bags()
     }
     @After fun done() { Tr.setChoice(app, "auto"); TrackedRecipes.reset(); TrackedTasks.reset() }
@@ -101,8 +103,8 @@ class ProfessionsLevelsTest {
             sent.add(t)
             when {
                 t.row == M.ROW_SEL && answers -> { sel = 999 + t.col; game() }
-                t.row == M.ROW_CTL && t.col == KBD -> { kbd = true; game() }
-                t.row == M.ROW_CTL && t.col == NOKBD -> { kbd = false; game() }
+                t.row == M.ROW_CTL && (t.col == KBD || t.col == PAGE) -> { kbd = true; if (atOnce) game() }
+                t.row == M.ROW_CTL && t.col == NOKBD -> { kbd = false; if (atOnce) game() }
             }
             true
         }
@@ -137,7 +139,26 @@ class ProfessionsLevelsTest {
     private fun press(v: ProfessionsView, vararg ks: String) { for (k in ks) { raw(v, k); settle(v) } }
     /** what the game says changed */
     private fun says(v: ProfessionsView, set: () -> Unit) { set(); game(); v.refresh(); settle(v) }
-    private fun kbds() = sent.count { it.row == M.ROW_CTL && it.col == KBD }
+    /** B asked for: `page` for a level (add-on p34), `kbd` for the keyboard and for an older add-on */
+    private fun kbds() = sent.count { it.row == M.ROW_CTL && (it.col == KBD || it.col == PAGE) }
+    private fun ctls() = sent.filter { it.row == M.ROW_CTL && it.col in listOf(KBD, NOKBD, PAGE) }.map { when (it.col) { KBD -> "kbd"; PAGE -> "page"; else -> "nokbd" } }
+    private fun openKb(v: ProfessionsView) { ProfessionsView::class.java.getDeclaredMethod("openKb", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(v, false); draw(v) }
+    /** the page's own entry and its rail, as the room works them out */
+    private fun shown(v: ProfessionsView): Pair<Int, List<M.RailEntry>> {
+        val b = ProfessionsStore.book(165)!!
+        @Suppress("UNCHECKED_CAST") val rail = ProfessionsView::class.java.getDeclaredMethod("rail", M.Book::class.java).apply { isAccessible = true }.invoke(v, b) as List<M.RailEntry>
+        return (ProfessionsView::class.java.declaredMethods.first { it.name == "railOf" && it.parameterCount == 2 }.apply { isAccessible = true }.invoke(v, b, rail) as Int) to rail
+    }
+    private fun box(v: ProfessionsView, key: String): android.graphics.RectF? {
+        val b = f("board").get(v); val nav = b.javaClass.getMethod("getNav").invoke(b) as List<*>
+        val n = nav.firstOrNull { n -> n!!.javaClass.getMethod("getKey").invoke(n).toString().replace(Regex(".*\\$|@.*"), "") == key } ?: return null
+        return n.javaClass.getMethod("getR").invoke(n) as android.graphics.RectF
+    }
+    private fun tap(v: ProfessionsView, x: Float, y: Float) {
+        val b = f("board").get(v) as View; val t = android.os.SystemClock.uptimeMillis()
+        for (a in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP))
+            b.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, a, x, y + RoomTabRow.DY, 0))
+    }
     private fun nokbds() = sent.count { it.row == M.ROW_CTL && it.col == NOKBD }
     private fun makes() = sent.count { it.row == M.ROW_CTL && it.col == MAKE }
 
@@ -235,6 +256,77 @@ class ProfessionsLevelsTest {
         ProfessionsView::class.java.getDeclaredMethod("openKb", Boolean::class.javaPrimitiveType).apply { isAccessible = true }.invoke(v, false)
         draw(v); call(v, "closeKb"); settle(v)
         assertEquals(1, kbds()); assertEquals(1, nokbds())
+    }
+
+    /** the keyboard has its keys from the app's own reader; the add-on relays each of them again a round trip later */
+    @Test fun thePressThatClosesTheKeyboardIsNoPressOfTheRoom() {
+        val v = room()
+        search(v).setText("Recipe 1"); settle(v)
+        assertEquals(2, level(v))
+        openKb(v)
+        v.onPadKey("PAD2", true); v.onPadKey("PAD2", false)
+        assertFalse(f("kbOpen").getBoolean(v)); assertFalse("not Home either", v.bLeadsHome())
+        later(150); press(v, "PAD2")                                       // its copy
+        assertEquals("the results stay", 2, level(v)); assertEquals("Recipe 1", search(v).text.toString())
+        press(v, "PAD2")
+        assertEquals("the next B ends the search", 1, level(v)); assertEquals("", search(v).text.toString())
+        // on the first page, nothing typed: the host sees the same B right after the keyboard
+        later(1000); openKb(v)
+        v.onPadKey("PAD2", true)
+        assertFalse("the B that closed it does not lead Home", v.bLeadsHome())
+        v.onPadKey("PAD2", false); press(v, "PAD2")
+        assertEquals(0, left); later(500)
+        assertTrue(v.bLeadsHome()); press(v, "PAD2"); assertEquals(1, left)
+        // typed with A, closed with Start (the Search key): every copy dropped, and Start is no wheel
+        openKb(v)
+        v.onPadKey("PAD1", true); v.onPadKey("PAD1", false); v.onPadKey("PADFORWARD", true)
+        assertFalse(f("kbOpen").getBoolean(v)); assertTrue("Start was the keyboard's", v.ownsStart())
+        f("focus").set(v, f("focus").get(v)); press(v, "PAD1", "PADFORWARD")
+        assertFalse("A's copy does not open it again", f("kbOpen").getBoolean(v))
+    }
+
+    /** B given back to the game: until the add-on has done it, a second B is relayed still, and leads nowhere */
+    @Test fun aSecondBBeforeTheAddonAnsweredDoesNotLeave() {
+        val v = room()
+        press(v, "PAD1")
+        atOnce = false
+        raw(v, "PAD2"); draw(v)
+        assertEquals(1, level(v)); assertEquals("given back", 1, nokbds())
+        assertFalse("on its way: not Home on the press", v.bLeadsHome())
+        raw(v, "PAD2"); draw(v)
+        assertEquals("pressed before the answer: not left by a click", 0, left)
+        v.onAck(JSONObject().put("type", "profack").put("op", "nokbd").put("ok", true))
+        assertTrue("answered: B is the game's close", v.bLeadsHome())
+        // an answer that never comes holds it only a moment
+        atOnce = true; press(v, "PAD1"); atOnce = false; raw(v, "PAD2"); draw(v)
+        assertFalse(v.bLeadsHome()); later(1600); assertTrue(v.bLeadsHome())
+    }
+
+    @Test fun aLevelOpenedOrTheKeyboardClosedWhileACraftRunsKeepsBAfterIt() {
+        val v = room()
+        says(v) { busy = craft }
+        press(v, "PAD1")
+        assertEquals("a category opened during the craft: told, and not as typing", listOf("page"), ctls())
+        openKb(v)
+        assertEquals("the keyboard over the craft", listOf("page", "kbd"), ctls())
+        call(v, "closeKb"); settle(v)
+        assertEquals("closed: the level's B, never nokbd", listOf("page", "kbd", "page"), ctls())
+        says(v) { busy = null }
+        assertFalse("the craft over: B goes back a level", v.bLeadsHome())
+        press(v, "PAD2"); assertEquals(1, level(v)); assertEquals(0, left)
+        // from the first page the game's again
+        says(v) { busy = craft }; sent.clear()
+        openKb(v); call(v, "closeKb"); settle(v)
+        assertEquals(listOf("kbd", "nokbd"), ctls())
+    }
+
+    @Test fun anOlderAddonHasOnlyKbdAndGetsItAfterTheCraft() {
+        addon = "p32"; busy = craft; game()
+        val v = room()
+        press(v, "PAD1")
+        assertEquals("during the craft nothing", emptyList<String>(), ctls())
+        says(v) { busy = null }
+        assertEquals(listOf("kbd"), ctls())
     }
 
     @Test fun leavingGivesBBackOnce() {
@@ -346,6 +438,8 @@ class ProfessionsLevelsTest {
         assertEquals("Rec(id=1024)", at)
         bags(leather = 0); v.refresh(); settle(v)
         assertEquals("its materials used up: still under the cursor", at, focus(v)); assertEquals(1024, chosen(v))
+        assertEquals("nothing in the category can be made now, and it stays the open one", 1, shown(v).first)
+        assertEquals(0, shown(v).second.first { it.id == 1 }.count)
         press(v, "PAD1")
         assertEquals(3, level(v)); assertEquals(1024, chosen(v))
         // the game forgets the recipe (unlearned): no crash, a place that exists
@@ -353,6 +447,76 @@ class ProfessionsLevelsTest {
         assertTrue(focus(v), focus(v) != "Rec(id=1024)")
         assertEquals("its list, not an empty page", 2, level(v)); assertEquals(View.VISIBLE, search(v).visibility)
         press(v, "PAD2"); assertEquals(1, level(v))
+    }
+
+    /** by type a category without a hit leaves the first page; the OPEN one never does, or LevelSmith's Guide (another recipe) came under X */
+    @Test fun theOpenCategoryStaysWhenTheFilterEmptiesIt() {
+        guide()
+        val v = room()
+        press(v, "PADDDOWN"); while (focus(v) != "Cat(id=1)") press(v, if (focus(v) == "Cat(id=${M.FAVORITES})") "PADDDOWN" else "PADDRIGHT")
+        press(v, "PAD1")
+        assertEquals("Rec(id=1027)", focus(v))
+        f("onlyMakeable").setBoolean(v, true); v.refresh(); settle(v)
+        bags(leather = 0); v.refresh(); settle(v); later(500); settle(v)
+        assertEquals(1, shown(v).first); assertEquals("Rec(id=1027)", focus(v)); assertEquals(1027, chosen(v))
+        draw(v, "2_emptied")
+        press(v, "PAD3"); assertEquals("nothing else is made", 0, makes())
+        // the filter turned on with no hit in the open category: said so, no other page
+        f("onlyMakeable").setBoolean(v, false); bags(); v.refresh(); settle(v)
+        bags(leather = 0); v.refresh(); settle(v)
+        ProfessionsView::class.java.getDeclaredMethod("turnFilter", M.Book::class.java, Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(v, ProfessionsStore.book(165), 1)
+        settle(v)
+        assertEquals(1, shown(v).first); assertEquals("Search", focus(v)); draw(v, "2_nothing_matches")
+        press(v, "PAD2")
+        assertEquals(1, level(v)); assertTrue("on the first page it is gone as before", shown(v).second.none { it.id == 1 })
+    }
+
+    /** a double tap on a card: the second tap would lie on the new page's Create */
+    @Test fun aDoubleTapOpensALevelAndNothingMore() {
+        val v = room()
+        press(v, "PAD4", "PAD1")
+        val create = box(v, "Create")!!; val x = create.centerX(); val y = create.centerY()
+        press(v, "PAD2"); later(500)
+        val card = shown(v).second.first { e -> box(v, "Cat(id=${e.id})")?.contains(x, y) == true && e.count > 0 }.id
+        tap(v, x, y); settle(v); later(500)
+        assertEquals("the card there opens", 2, level(v)); assertEquals(card, shown(v).first)
+        press(v, "PAD2"); later(500); sent.clear()                        // its recipe is still the chosen one
+        tap(v, x, y); draw(v); later(80)
+        tap(v, x, y); draw(v)
+        assertEquals(2, level(v)); assertEquals("the double tap's second half makes nothing", 0, makes())
+        later(500); settle(v)
+        tap(v, x, y)
+        assertEquals("a tap of its own does", 1, makes())
+    }
+
+    /** the Guide page's recipe is the chosen one again after another was open, so Create is not grey there without a word */
+    @Test fun backOnTheGuideItsStepIsChosen() {
+        ProfessionsStore.onGuide(JSONObject().put("type", "lsguide").put("v", "lsds1").put("who", "").put("p",
+            JSONObject().put("prof", "Leatherworking").put("skill", 92).put("total", 300).put("done", false).put("n", 1).put("of", 9)
+                .put("step", JSONObject().put("n", 8).put("from", 90).put("to", 100).put("learned", true).put("rid", 1004).put("name", "Recipe 04"))
+                .put("opts", JSONArray().put(JSONObject().put("k", 1).put("id", 1004).put("name", "Recipe 04").put("cur", true))
+                    .put(JSONObject().put("k", 2).put("id", 1007).put("name", "Recipe 07").put("cur", false)))))
+        val v = room()
+        v.showGuide(165, entering = false); settle(v)
+        assertEquals("Guide", focus(v)); assertEquals(1004, chosen(v))
+        press(v, "PAD1", "PADDDOWN")
+        assertEquals(3, level(v)); assertEquals("another recipe for the step", 1007, chosen(v))
+        press(v, "PAD2")
+        assertEquals("Guide", focus(v)); assertEquals("the step's own again", 1004, chosen(v)); assertEquals(1004, sel)
+    }
+
+    @Test fun anEnchantIsAlwaysOne() {
+        val r = M.Recipe::class.java
+        val b = JSONObject().put("type", "profrec").put("who", "Hero-Realm").put("id", 165).put("name", "Leatherworking").put("rank", 92).put("max", 150)
+            .put("cats", JSONArray().put(JSONObject().put("id", 1).put("name", "Bracer").put("ord", 0)))
+            .put("r", JSONArray().put(JSONObject().put("id", 1000).put("name", "Enchant Bracer").put("cat", 1).put("diff", 1).put("slot", 1).put("ench", true)
+                .put("reag", JSONArray().put(JSONObject().put("item", 2318).put("need", 1).put("name", "Light Leather")))))
+        ProfessionsStore.onBook(b, System.currentTimeMillis())
+        val v = room()
+        @Suppress("UNCHECKED_CAST") (f("count").get(v) as HashMap<Int, Int>)[1000] = 5
+        val book = ProfessionsStore.book(165)!!
+        assertEquals(1, ProfessionsView::class.java.getDeclaredMethod("countOf", r, M.Book::class.java).apply { isAccessible = true }.invoke(v, book.recipe(1000), book))
+        draw(v, "2_enchant")
     }
 
     @Test fun theSearchFindsInEveryCategoryAndGoesBackWhereItBegan() {
@@ -478,6 +642,10 @@ class ProfessionsLevelsTest {
         val b = f("board").get(v); fun n(name: String) = b.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(b)
         assertEquals("to the very end", (n("detailHeight") as Float) - (n("textBox") as android.graphics.RectF).height(), f("detailScroll").getFloat(v), 1f)
         assertEquals("then on to the next stop", "Reag(i=0)", focus(v))
+        // the same book again (every 15 seconds, and after every item made): the words stay where they were
+        val at = f("detailScroll").getFloat(v)
+        ProfessionsStore.onBook(o, System.currentTimeMillis()); v.refresh(); settle(v)
+        assertTrue(at > 0f); assertEquals(at, f("detailScroll").getFloat(v), 0f)
     }
 
     @Test fun theRoomEnteredAgainStartsOnTheFirstPage() {

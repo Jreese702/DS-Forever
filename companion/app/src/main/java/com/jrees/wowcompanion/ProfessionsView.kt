@@ -127,23 +127,25 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     /** the lists of a book, worked out once per change of what they are made of, never per redraw (a craft redraws 20 times a second) */
     private inner class Lists(val book: M.Book, val counts: Map<Int, Int>, val live: Boolean, val query: String, val makeable: Boolean,
-                              val skillUp: Boolean, val guide: M.Guide?, val skill: Boolean) {
+                              val skillUp: Boolean, val guide: M.Guide?, val skill: Boolean, val open: Int?) {
         private val f = M.Filter(query, makeable, skillUp)
         /** too few recipes for a first page: one list */
         val short = M.shortBook(book, guide)
         private val of = HashMap<Int, List<M.Row.Item>>()
         fun items(entry: Int): List<M.Row.Item> = of.getOrPut(entry) { M.railItems(book, entry, counts, live, f) }
         val rail: List<M.RailEntry> = if (short) listOf(M.RailEntry(M.ALL, "Recipes", items(M.ALL).size))
-            else if (skill) M.skillRail(book, counts, live, f, guide) else M.rail(book, counts, live, f, guide)
+            else if (skill) M.skillRail(book, counts, live, f, guide, open) else M.rail(book, counts, live, f, guide, open)
     }
     private var kept: Lists? = null
     private fun lists(book: M.Book): Lists {
         val q = search.text?.toString() ?: ""; val lv = live(book.id); val g = guideOf(book); val n = ProfessionsStore.counts
+        // the open entry stays although the filter, or the last materials used, leave nothing in it: no other page comes under the cursor
+        val open = if (level >= 2) railAt[book.id] else null
         kept?.let {
             if (it.book === book && it.counts === n && it.live == lv && it.query == q && it.makeable == onlyMakeable && it.skillUp == onlySkillUp &&
-                it.guide === g && it.skill == bySkill) return it
+                it.guide === g && it.skill == bySkill && it.open == open) return it
         }
-        return Lists(book, n, lv, q, onlyMakeable, onlySkillUp, g, bySkill).also { kept = it }
+        return Lists(book, n, lv, q, onlyMakeable, onlySkillUp, g, bySkill, open).also { kept = it }
     }
     private fun searching() = search.text?.isNotBlank() == true
     /** the first level of the page shown: 2 in a book too short for a first page */
@@ -162,9 +164,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         lastRow = at?.takeIf { isRow(it) }
         board.fresh()
         layoutSearch()
+        syncTipB()                                               // first of the taps: until it lands B still closes the game's window
         syncSelection()
         shopSync()
-        syncTipB()
         board.invalidate(); invalidate()
     }
 
@@ -203,6 +205,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         if (level >= 3) {
             val at = if (railOf(book) == M.GUIDE) Fk.Guide else chosen[book.id]?.let { Fk.Rec(it) }
             toLevel(2, at)
+            rest()                                               // (the Guide's step may be another recipe than the one that was open)
         } else {
             if (searching()) { quietly(""); searchFrom = 0; holdId = 0 }
             toLevel(1, Fk.Cat(railOf(book)))
@@ -422,7 +425,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
 
     /** RC3: B leaves for Home on the press, except while a craft runs (then B is the game's /stopcasting and the room stays: bstop) */
     override fun bLeadsHome(): Boolean = ProfessionsStore.overview?.bstop != true && !kbOpen    // voice: B closes the search keyboard first
-        && !bOurs                                                      // p31: B closes the tooltip card first; issue 752: it goes back a level
+        && SystemClock.uptimeMillis() - kbClosedAt > B_AFTER_KB_MS     // the very B that just closed the keyboard comes here too
+        && !bOurs && !bComing()                                        // p31: B closes the tooltip card first; issue 752: it goes back a level
         // (review: what the add-on was TOLD, not whether a card shows: a card in a fight, or while the room does not hold the controller,
         // leaves B the game's, so B still leads Home on the press as before; a card gone without its nokbd yet (a redraw dropped the stop)
         // still has B the room's, so the press is the room's PAD2, which leaves since no card is up)
@@ -441,6 +445,25 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     /** the add-on was told `kbd`: B is the room's (the tooltip card, the filter's menu, an open category or recipe, the keyboard) */
     private var bOurs = false
     private var bToldAt = 0L
+    /** B was given back to the game (`nokbd`) and the add-on has not said so yet: until then B is still relayed here ([bComing]); 0 = no */
+    private var bGivenAt = 0L
+    /** B is on its way back to the game: it leads nowhere that moment. Home on the press would leave with the game's window still open, and the
+     *  room's own leave closes it by a click, which can break the game's next open (the add-on's p20 / p21 notes) */
+    private fun bComing(): Boolean {
+        if (bGivenAt == 0L) return false
+        val ov = ProfessionsStore.overview
+        if (ov?.held != true || SystemClock.uptimeMillis() - bGivenAt > B_TRUTH_MS || (ov.addon >= 24 && !ov.kbd && ProfessionsStore.overviewAt >= bToldAt)) bGivenAt = 0L
+        return bGivenAt != 0L
+    }
+    /** ONE tap: B the room's ([on]; [typing] = for its keyboard, over a running craft too) or the game's again */
+    private fun tellB(on: Boolean, typing: Boolean = false) {
+        val ov = ProfessionsStore.overview
+        val t = if (on && !typing) M.levelTap(ov) else M.kbdTap(ov, on)
+        val was = bToldAt; bToldAt = System.currentTimeMillis()
+        bGivenAt = if (on) 0L else SystemClock.uptimeMillis()
+        if (t != null && send(t)) bOurs = on
+        else { bToldAt = was; bGivenAt = 0L; if (!on) bOurs = false }
+    }
     /** the main thread's queue (a View's post waits for a window; this one runs either way) */
     private val tipSync = android.os.Handler(android.os.Looper.getMainLooper())
     /** the WCPROF line last logged per book (p31: one per book document that changes what the tooltips are) */
@@ -457,8 +480,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      * B the room's while it leads somewhere inside it (the add-on's kbd take), the game's again when it does not: ONE tap per change. Only
      * while the room holds the controller, never in a fight (the take cannot change then: what B does stays as it was until the fight ends),
      * never while the search keyboard has it. WHILE A CRAFT RUNS B is its cancel (the owner, 2026-12-24, asked about B while crafting in an
-     * open category or recipe: "Cancel the craft"): add-on p33 does that by itself and gives B back at the craft's end, so nothing is asked
-     * for a craft's time (a `kbd` then means the keyboard); an older one is told `nokbd` for as long as the craft runs.
+     * open category or recipe: "Cancel the craft"): add-on p34 does that by itself and gives B back at the craft's end, told or not that a
+     * level is open ([M.levelTap]); an older one is told `nokbd` for as long as the craft runs.
      */
     private fun syncTipB() {
         if (kbOpen) return
@@ -467,10 +490,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // what the add-on itself says, once its answer to the last tap must be here (a lost tap, a /reload)
         if (ov?.held == true && ov.addon >= 24 && ProfessionsStore.overviewAt - bToldAt > B_TRUTH_MS) bOurs = ov.kbd
         var want = bWanted(ov)
-        if (want && ov?.busy != null) { if (!ov.stopsInLevels) want = false else if (!bOurs) return }
-        if (want == bOurs) return
-        val t = M.kbdTap(ov, want)
-        if (t != null && send(t)) { bOurs = want; bToldAt = System.currentTimeMillis() } else if (!want) bOurs = false
+        if (want && ov?.busy != null && !ov.stopsInLevels) want = false
+        if (want != bOurs) tellB(want)
     }
 
     private val board = Board(c)
@@ -483,6 +504,14 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
      */
     private val kb = ChatKeyboard(c, swap = false, voice = true).apply { visibility = View.GONE; sendWord = "Search"; voiceAppend = false; voiceMax = 64 }
     private var kbOpen = false
+    /** it opened over a craft (or right after a Create): the add-on was told it is the keyboard, and is told again when it closes */
+    private var kbOver = false
+    private var kbClosedAt = -1_000_000L
+    /** when the last Create / Create All went out: the craft's document may still be on its way */
+    private var madeAt = -1_000_000L
+    /** the keys the keyboard took from the app's own reader, whose copies the add-on relays a round trip later: each copy is dropped, also
+     *  when the keyboard is gone by then (the press that closed it is not the room's) */
+    private val owed = ArrayList<Pair<String, Long>>()
     private var micHit: RectF? = null
 
     init {
@@ -537,7 +566,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             pickNow()
             if (level == 3 || filterOpen) toLevel(minOf(level, 2), Fk.Search)    // the box is on the list's page
             // B the room's: told already by an open category, except over a running craft (B is its cancel until the add-on hears this)
-            if (!bOurs || ov?.busy != null) { send(M.kbdTap(ov, true)); bToldAt = System.currentTimeMillis() }
+            kbOver = ov?.busy != null || SystemClock.uptimeMillis() - madeAt < MADE_MS
+            if (!bOurs || kbOver) tellB(true, typing = true)
             if (lists(book).short) focus = Fk.Search
             kbOpen = true; bOurs = true
             search.clearFocus()
@@ -552,23 +582,28 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     private fun closeKb() {
         if (!kbOpen) return
         kbOpen = false; kbRepeat = null; removeCallbacks(kbTick)
+        kbClosedAt = SystemClock.uptimeMillis()
         kb.stopVoice(restore = false)
         kb.visibility = GONE
         val ov = ProfessionsStore.overview
-        // over a running craft: B its cancel again; anywhere else B stays the room's if a category is open, else it is the game's again
-        if (ov?.busy != null && ov.combat != true) { send(M.kbdTap(ov, false)); bOurs = false; bToldAt = System.currentTimeMillis() } else syncTipB()
+        val over = kbOver || ov?.busy != null; kbOver = false
+        // over a running craft: B its cancel again (with a category open add-on p34 is told so, or B were the game's close at the craft's
+        // end); anywhere else B stays the room's if a category is open, else it is the game's again
+        if (over && ov != null && !ov.combat && (!bWanted(ov) || ov.stopsInLevels || ov.busy != null)) tellB(bWanted(ov) && ov.stopsInLevels)
+        else syncTipB()
         board.invalidate(); invalidate()
     }
 
     /** p31: the room left or hidden: the card shut, B the game's again (a `free` resets it in the add-on as well) */
     private fun tipGone() {
         if (tipKey() != null) tipShut = focus
-        if (bOurs && !kbOpen) { send(M.kbdTap(ProfessionsStore.overview, false)); bToldAt = System.currentTimeMillis() }
+        if (bOurs && !kbOpen) tellB(false)
         bOurs = false
     }
 
-    /** Start is the keyboard's Search while it is up (Home asks before the pause wheel takes Start) */
-    fun ownsStart(): Boolean = kbOpen && isShown
+    /** Start is the keyboard's Search while it is up (Home asks before the pause wheel takes Start, and after [onPadKey] had the press: the
+     *  Start that just closed the keyboard is still its own) */
+    fun ownsStart(): Boolean = isShown && (kbOpen || owed.lastOrNull()?.let { it.first == "PADFORWARD" && SystemClock.uptimeMillis() - it.second < B_AFTER_KB_MS } == true)
 
     private var kbRepeat: String? = null
     private val kbTick = object : Runnable {
@@ -580,6 +615,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         if (!kbOpen || !isShown) return
         val dpad = k == "PADDUP" || k == "PADDDOWN" || k == "PADDLEFT" || k == "PADDRIGHT"
         if (!down) { if (kbRepeat == k) { kbRepeat = null; removeCallbacks(kbTick) }; return }
+        val now = SystemClock.uptimeMillis()
+        owed.removeAll { now - it.second > OWED_MS }; owed.add(k to now)
         kb.press(k)
         if (dpad && kbOpen) { kbRepeat = k; removeCallbacks(kbTick); postDelayed(kbTick, KB_REPEAT_FIRST_MS) }
     }
@@ -629,6 +666,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         val op = msg.optString("op")
         if (op in listOf("make", "all", "track", "untrack", "ench")) pendingTap = 0L
         if (op == "select" && msg.optInt("id") == selWait) selWait = 0
+        if (op == "nokbd") bGivenAt = 0L                                  // B is the game's from here on
         // #541: the enchant was cast and the game asks for its item: its pick in the Bags room
         if (live && op == "ench" && msg.optBoolean("ok") && msg.optBoolean("pick")) { leaveForPick = true; if (!onPickItem()) leaveForPick = false }
         // p29 FULL BAGS BEFORE A CRAFT: Make Space ended (`space`): "room" / "back" / "fight" = the recipe with Create under the cursor
@@ -1675,6 +1713,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         private var words: Words? = null
         private fun wordsOf(ov: M.Overview?, r: M.Recipe, name: String, w: Float, nameW: Float): Words {
             words?.let { if (it.r === r && it.lang == Tr.lang() && it.ink == Theme.text) return it }
+            // the book comes again every few seconds and after every item: the words stay where they were scrolled to
+            if (words?.r?.id != r.id) detailScroll = 0f
             val pn = UiKit.bodyPaint(31f); val said = Tr.t(name)
             var ls = wrap(said, pn, nameW, 9)
             while ((ls.size > 3 || ls.any { pn.measureText(it) > nameW }) && pn.textSize > 22f) { pn.textSize -= 1f; ls = wrap(said, pn, nameW, 9) }
@@ -1701,7 +1741,6 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 out.add(Said(line))
             }
             if (r.cooldown > 0) add(Tr.t((ov?.word("cooldown", "Cooldown remaining:") ?: "Cooldown remaining:") + " " + M.duration(r.cooldown)), Theme.unusable)
-            detailScroll = 0f
             return Words(r, Tr.lang(), Theme.text, ls.take(3), pn, p, out).also { words = it }
         }
 
@@ -2066,10 +2105,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 // a press stays DOWN its PRESS_MIN_MS although the tap it sent greys the button at once (inFlight)
                 UiKit.button(c, allBox, allLabel, when { all.enabled && isDown(Fk.All) -> UiKit.Button.DOWN; allGo -> UiKit.Button.UP
                                                          else -> UiKit.Button.DISABLED }, 25f)
-                val doAll = { if (mayMake(r.id) && send(all.tap)) { pendingTap = SystemClock.uptimeMillis(); postInvalidateDelayed(TAP_WAIT + 50) } }
+                val doAll = { if (mayMake(r.id) && send(all.tap)) { pendingTap = SystemClock.uptimeMillis(); madeAt = pendingTap; postInvalidateDelayed(TAP_WAIT + 50) } }
                 if (allGo) hits.add(Hit(RectF(allBox), Fk.All) { doAll() })
                 nav(Fk.All, allBox, if (allGo) doAll else null)
-                val range = M.countRange(can)
+                val range = if (r.ench) 1..1 else M.countRange(can)
                 val canLess = can > 0 && n > range.first; val canMore = can > 0 && n < range.last
                 val cx = (allBox.right + createBox.left) / 2f; val cy = by + bh / 2f
                 UiKit.countBox(c, cx, cy, n, canLess, canMore)
@@ -2083,7 +2122,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             UiKit.button(c, createBox, createWord, "rev_x",
                 when { act.enabled && isDown(Fk.Create) -> UiKit.Button.DOWN; go -> UiKit.Button.UP; else -> UiKit.Button.DISABLED })
             // asked again at the press: the cursor may have moved since this was drawn
-            val doCreate = { if (mayMake(r.id) && send(act.tap)) { pendingTap = SystemClock.uptimeMillis(); postInvalidateDelayed(TAP_WAIT + 50) } }
+            val doCreate = { if (mayMake(r.id) && send(act.tap)) { pendingTap = SystemClock.uptimeMillis(); madeAt = pendingTap; postInvalidateDelayed(TAP_WAIT + 50) } }
             if (go) hits.add(Hit(RectF(createBox), Fk.Create) { doCreate() })
             nav(Fk.Create, createBox, if (go) doCreate else null)
             // why Create is grey, in plain words; the game's red text in its place for 3 s. No "not in combat" of the room's own (SPEC_COMBAT 4,
@@ -2154,6 +2193,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             flash(k)
             favorite(k.id)
         }
+        /** a tap changed the level just now: the second tap of a double tap is not the new page's (it may lie on Create, a star, Track) */
+        private var levelTapAt = -1_000_000L
+        private var spent = false
+        private val twice = ViewConfiguration.get(c).scaledDoubleTapSlop
         private val slop = ViewConfiguration.get(c).scaledTouchSlop
 
         /** a finger, in the page's coordinates (the page is drawn [RoomTabRow.DY] lower; the tab row's boxes are kept in the same ones) */
@@ -2167,9 +2210,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (tipDrawn != null && tips.scroll.touch(e)) { invalidate(); return true }
             when (e.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    endSlide()
+                    spent = SystemClock.uptimeMillis() - levelTapAt < DOUBLE_TAP_MS && Math.hypot((e.x - downX).toDouble(), (e.y - downY).toDouble()) < twice
+                    if (!spent) endSlide()
                     downX = e.x; downY = e.y; lastY = e.y; dragging = false
-                    fingerKey = hits.lastOrNull { it.r.contains(e.x, e.y) }?.key
+                    fingerKey = if (spent) null else hits.lastOrNull { it.r.contains(e.x, e.y) }?.key
                     if (fingerKey != null) invalidate()
                     dragPane = when { filterOpen -> 0; listBox.contains(e.x, e.y) -> 1; textBox.contains(e.x, e.y) -> 2
                         railBox.contains(e.x, e.y) -> 3; else -> 0 }
@@ -2195,11 +2239,13 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 MotionEvent.ACTION_UP -> {
                     fingerKey = null
                     removeCallbacks(longPress)
-                    if (!dragging && !longDone) {
+                    if (!dragging && !longDone && !spent) {
                         val h = hits.lastOrNull { it.r.contains(e.x, e.y) }
                         // p31: a tap anywhere else closes the card, and then does what it always did (a recipe is picked by one tap)
                         if (tipKey() != null && h?.key != tipKey()) closeTip()
+                        val was = level
                         h?.let { flash(it.key); it.act(); syncTipB() }
+                        if (level != was) levelTapAt = SystemClock.uptimeMillis()
                     }
                     longDone = false
                     invalidate()
@@ -2381,7 +2427,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     fun leave() {
         shopSync(leaving = true)                                    // the Guide tab's shopping list ends with the room (B too)
         if (tipKey() != null) tipShut = focus
-        bOurs = false; bToldAt = System.currentTimeMillis()         // p31: the leave's `free` gives B back in the add-on too
+        bOurs = false; bGivenAt = 0L; bToldAt = System.currentTimeMillis()    // p31: the leave's `free` gives B back in the add-on too
         hidden = true; early.clear(); pickNow()
         modeSent = null
         bookPendingAt = 0L
@@ -2442,7 +2488,12 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // B was the game's own close button: the game has closed its window and the controller went back with "B"
         if (k == "BACK") { leftByB = true; closeKb(); onLeave(); return }
         // the keyboard (its voice page) is up: its presses are the app's own reader's ([onPadKey]); the relayed copy is dropped
-        if (kbOpen) return
+        // each of them once, the one that closed it too, although the keyboard is gone when it comes ([owed])
+        val now = SystemClock.uptimeMillis()
+        owed.removeAll { now - it.second > OWED_MS }
+        val mine = owed.indexOfFirst { it.first == k }
+        if (mine >= 0) owed.removeAt(mine)
+        if (kbOpen || mine >= 0) return
         // LB / RB: the next tab, as the game's own tab indicators (capture version 4); the host drops this relayed copy while the app's
         // own reader delivers them ([shoulder])
         if (k == "PADLSHOULDER" || k == "PADRSHOULDER") { shoulder(k == "PADRSHOULDER"); return }
@@ -2479,7 +2530,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             // A / X / Y: the button they perform shows DOWN at once (board.flash, the drawing only; the user 2026-10-07)
             "PAD1" -> { val f = focus; board.nav.firstOrNull { it.key == f }?.act?.let { board.flash(f); it() } }   // A
             // B: the tooltip card first (p31), then one level back (issue 752), from the page's first level Home
-            "PAD2" -> if (tipKey() != null) closeTip() else if (viewed != 0 && level > minLevel()) goBack() else onLeave()
+            "PAD2" -> if (tipKey() != null) closeTip() else if (viewed != 0 && level > minLevel()) goBack()
+                else if (!bComing()) onLeave()          // (a B pressed before the add-on gave B back: the next one is the game's own close)
             // X on the search box: its voice page (Voice typing off: X is Create there too, as before)
             "PAD3" -> if (focus == Fk.Search && VoiceUi.micShown(context)) openKb(voice = true)
                 else if (viewed != 0) board.nav.firstOrNull { it.key == Fk.Create }?.act?.let { board.flash(Fk.Create); it() }   // X = Create
@@ -2755,6 +2807,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     }
 
     private fun countOf(r: M.Recipe, book: M.Book): Int {
+        if (r.ench) return 1                                   // one press casts it once, on one item (M.action)
         val range = M.countRange(M.canMake(r, ProfessionsStore.counts, live(book.id)))
         return (count[r.id] ?: 1).coerceIn(range.first, range.last)
     }
@@ -2795,6 +2848,14 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         const val SEL_WAIT = 2000L
         /** after this long what the add-on says about B counts, not what it was told */
         const val B_TRUTH_MS = 1500L
+        /** the B that closed the keyboard, seen by the host a moment after the keyboard took it */
+        const val B_AFTER_KB_MS = 400L
+        /** a relayed copy of the keyboard's key comes at most this long after the press */
+        const val OWED_MS = 1500L
+        /** a Create's document is here by then */
+        const val MADE_MS = 1500L
+        /** the slide and as long again: a second tap that soon belongs to the first */
+        const val DOUBLE_TAP_MS = 300L
         private const val SLIDE_MS = 150f
         private val SORTS = listOf("By type", "By skill")
         private val QUIET = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
