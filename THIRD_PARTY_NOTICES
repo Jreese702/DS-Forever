@@ -596,7 +596,7 @@ Ported from DS Forever PR 628 ("Add-ons kept up to date from GitHub") by divines
 our own changes where noted:
 - `ThirdPartyAddons.kt`: the newer pins (Polestar 0.4.3.1, Spoken 3.13.2 and its Quests / Places / Readables /
   Bosses packs, Manners 1.12.6 from its own GitHub releases; Manners since 1.15.6, ours, 2026-11-30; Polestar 0.4.4.2 and
-  Manners 1.15.14, ours, 2026-12-03; Manners 1.15.21, ours, 2026-12-06; Manners 1.15.23, ours, 2026-12-07; Manners 1.15.25, ours, 2026-12-08; Polestar 0.4.5.2 and Manners 1.15.26, ours, 2026-12-13; Polestar 0.5.0.2 and Manners 1.15.27, ours, 2026-12-15; Manners 1.15.28, ours, 2026-12-18; Polestar 0.5.0.3 and Manners 1.16.3, ours, 2026-12-21); from PR by divinesitcom.
+  Manners 1.15.14, ours, 2026-12-03; Manners 1.15.21, ours, 2026-12-06; Manners 1.15.23, ours, 2026-12-07; Manners 1.15.25, ours, 2026-12-08; Polestar 0.4.5.2 and Manners 1.15.26, ours, 2026-12-13; Polestar 0.5.0.2 and Manners 1.15.27, ours, 2026-12-15; Manners 1.15.28, ours, 2026-12-18; Polestar 0.5.0.3 and Manners 1.16.3, ours, 2026-12-21; Polestar 0.5.1 and Manners 1.17.0, ours, 2026-12-25); from PR by divinesitcom.
 - `ThirdPartyAddons.kt`: the checks before an add-on goes in (only the add-on's own folders, made for WoW Forever,
   every name DS Forever's add-ons call in it still there), an older version's leftover folders to the backup,
   Spoken's renamed packs carrying the player's choice over, the larger unpack limit, the post-move check; from PR
@@ -608,10 +608,10 @@ The PR's automatic following of newer releases and its What's Training card are 
 
 ## Forever Loot Sparkles (optional add-on, 2026-11-30)
 
-Forever Loot Sparkles v2.2.0 (github.com/svengabr/ForeverLootSparkles; by Sven, "conoar" on CurseForge, project
-1729017; GPL-3.0-or-later; v2.1.0 until 2026-12-06) is offered in Settings > Add-ons, off until the player presses
-Install. It is not part of DS Forever and is not in the APK: the app downloads ForeverLootSparkles-v2.2.0-forever.zip
-(28,288 bytes, SHA-256 b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec) from the project's own release,
+Forever Loot Sparkles v2.3.0 (github.com/svengabr/ForeverLootSparkles; by Sven, "conoar" on CurseForge, project
+1729017; GPL-3.0-or-later; v2.1.0 until 2026-12-06, v2.2.0 until 2026-12-25) is offered in Settings > Add-ons, off until the player presses
+Install. It is not part of DS Forever and is not in the APK: the app downloads ForeverLootSparkles-v2.3.0-forever.zip
+(28,689 bytes, SHA-256 456214d0ae4a70d8a898c3140ba49c321795c09ca0ddc0f53aaf5260587340f9) from the project's own release,
 and its LICENSE goes into the game's AddOns with it. DS Forever Desktop takes the same pin on the PC.
 
 ## Forever Smart Graphics (test-build add-on, 2026-12-01)

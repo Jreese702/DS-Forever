@@ -188,6 +188,8 @@ object ThirdPartyAddons {
      * live at Polestar-Guides/polestar (GitHub forwards fitzforge/polestar there).
      * v0.5.0.3 since test 1690 (2026-12-21): the same 25 folders and saved variables, every name above still defined (the pin guard run on
      * the 0.5.0.3 source), no new CVar, binding or macro writes (both packages compared); routes through doorways, lifts and passages.
+     * v0.5.1 since test 1701 (2026-12-25): the same 25 folders, saved variables and licences, every name above still defined (the pin
+     * guard run on the 0.5.1 source), no new CVar, binding or macro writes (both packages compared); 3D walking maps, a third smaller.
      * BASE INSTALL since 2026-11-12 (the user: "Lets start including this addon to the base install like questie and give a prompt"):
      * [Addon.base], switched by [PolestarGuide] (the launcher's prompt, Settings > Add-ons, Quest tracking). Still downloaded from the
      * project's own release (pinned tag, size and sha256), NEVER inside our APK (GPL-3.0: we do not redistribute it); its licence and
@@ -209,8 +211,8 @@ object ThirdPartyAddons {
         words("autoAccept", "autoTurnin", "sellJunk", "buyGoals", "autoRepair", "arrowPos")
     val POLESTAR = Addon(
         id = "polestar", title = "Polestar", what = "Walking routes to your quest goals (Shortest Path Forever's router)", by = "fitzforge",
-        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.5.0.3",
-        core = Pkg("v0.5.0.3", "Polestar-0.5.0.3.zip", 117_752_571L, "3e93d21e389079b2a20cc92dd6e8c62ab5bc8fcd8a8b5f1aa7d8c4d549b52ba9",
+        license = "GPL-3.0-only", repo = "fitzforge/polestar", version = "0.5.1",
+        core = Pkg("v0.5.1", "Polestar-0.5.1.zip", 78_527_894L, "b0e25a8f6e8e354f6c16d5fda062148c34aa00df2f7819ff516dd3918150762b",
             listOf("Polestar", "Polestar_Nav", "Polestar_Codex", "Polestar_FreeMode", "Polestar_Guides",
                 "Polestar_Guides_Alliance", "Polestar_Guides_Horde", "Polestar_ItemDB", "Polestar_Nav_EK", "Polestar_Nav_Kalimdor",
                 "Polestar_Options", "Polestar_QuestDB", "Polestar_Skins", "Polestar_GroundTrail", "Polestar_Language",
@@ -285,11 +287,14 @@ object ThirdPartyAddons {
      * too: no new window at login), no new CVar, binding or macro writes (both packages compared). Its Achievements module now starts
      * switched off for a player who never chose (DefaultState). Its macro text can name a buff's lowest rank for passers-by (its own
      * option, off): "/cast <spell>(Rank 1)", read as before. It unpacks to 107 MB.
+     * v1.17.0 since test 1701 (2026-12-25; the owner's pick): the same six folders and saved variables, every name above still there
+     * (moduleWelcome1125 too), no new CVar or macro writes. The key a player gave Manners is now lent per action bar page by a secure
+     * frame of its own (SetBindingClick): only keys assigned to Manners, as before. It unpacks to 119 MB.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.16.3",
-        core = Pkg("v1.16.3", "Manners-v1.16.3.zip", 21_414_226L, "51dc20d7f2935973bb06010c6711f43cb0e865e52b1209cbce550302305a0a5b",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.17.0",
+        core = Pkg("v1.17.0", "Manners-v1.17.0.zip", 18_183_933L, "7db00ba6902b752d96d14730ef22b106d8f8c43cb8253f292cbafc81877fb4b7",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
@@ -309,12 +314,13 @@ object ThirdPartyAddons {
      * v2.2.0 since test 1604 (2026-12-06; newer third-party versions go into a test build first): a French translation only (a new
      * Locales.lua, loaded first, and the .toc's Notes-frFR); the same one folder, the same one CVar and the same 2.x SoftTarget
      * put-back, no new CVar write, nothing about targeting or the interact key.
+     * v2.3.0 since test 1701 (2026-12-25): a Russian translation only.
      */
     val SPARKLES = Addon(
         id = "foreverlootsparkles", title = "Loot Sparkles",
         what = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off",
-        by = "Sven (conoar)", license = "GPL-3.0-or-later", repo = "svengabr/ForeverLootSparkles", version = "2.2.0",
-        core = Pkg("v2.2.0", "ForeverLootSparkles-v2.2.0-forever.zip", 28_288L, "b546e46b0bc1c70c6bfd506678f1ac7e82fe1be8814e0aeba9d06d7fac437aec",
+        by = "Sven (conoar)", license = "GPL-3.0-or-later", repo = "svengabr/ForeverLootSparkles", version = "2.3.0",
+        core = Pkg("v2.3.0", "ForeverLootSparkles-v2.3.0-forever.zip", 28_689L, "456214d0ae4a70d8a898c3140ba49c321795c09ca0ddc0f53aaf5260587340f9",
             listOf("ForeverLootSparkles"), follow = follow("v", "ForeverLootSparkles-v", "-forever.zip")),
         space = Regex("""ForeverLootSparkles"""), scan = listOf("ForeverLootSparkles"),
         note = "Keeps the loot sparkle on quest items, even after a graphics preset turns it off. It turns on a game setting (loot " +

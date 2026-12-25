@@ -45,7 +45,7 @@ class PcAddonsWantTest {
         val sparkles = rows.first { it.getString("id") == "foreverlootsparkles" }
         assertEquals("", sparkles.getString("url"))
         assertEquals("v2.2.0", sparkles.getString("tag"))
-        assertEquals("ForeverLootSparkles-v2.2.0-forever.zip", sparkles.getString("asset"))
+        assertEquals("ForeverLootSparkles-v2.3.0-forever.zip", sparkles.getString("asset"))
         assertEquals(ThirdPartyAddons.SPARKLES.core.sha256, sparkles.getString("sha256"))
         assertEquals("GPL-3.0-or-later", sparkles.getString("license"))
         assertFalse(sparkles.getBoolean("want"))
