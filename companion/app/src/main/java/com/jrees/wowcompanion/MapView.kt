@@ -7361,7 +7361,7 @@ class MapView(context: Context) : View(context) {
     private val ME_H = 92f                   // the portrait's row
     private val MEMBER_H = 70f               // a party member's row (under the portrait)
     private val GROUP_H = 52f                // an untracked tab (the quest book's header, smaller)
-    private val SECTION_H = 62f              // the "Untracked" line (UiKit.trackerHeader)
+    private val SECTION_H = 62f              // the "Untracked" line (UiKit.sectionTitle)
 
     /** one item's height in the list */
     private fun itemH(it: MapList.Item): Float = when (it) {
@@ -7642,7 +7642,11 @@ class MapView(context: Context) : View(context) {
                 is MapList.Item.Recipe -> recipeCard(it.id)?.let { if (listKNow > 0f) compactCard(c, row, it) else UiKit.questCard(c, row, it) }
                 is MapList.Item.Guide -> guideCard()?.let { if (listKNow > 0f) compactCard(c, row, it) else UiKit.questCard(c, row, it) }
                 is MapList.Item.Tracked -> tracked.firstOrNull { e -> e.optInt("id", 0) == it.id }?.let { e -> drawRow(c, e, row) }
-                is MapList.Item.Section -> UiKit.trackerHeader(c, row.left, row.top, row.right, "Untracked", "${it.count}")
+                is MapList.Item.Section -> {                         // the plain heading, on the dark well its zones' headings have
+                    val well = RectF(row.left, row.top + 6f, row.right, row.bottom - 6f)
+                    pFill.color = Color.argb(200, 18, 12, 8); c.drawRoundRect(well, 10f, 10f, pFill)
+                    UiKit.sectionTitle(c, RectF(well.left + 18f, well.top, well.right - 18f, well.bottom), "Untracked", "${it.count}")
+                }
                 is MapList.Item.PsHead -> drawPsRibbon(c, row)                     // pg1: "Polestar · No guide" (never a stop)
                 is MapList.Item.Group -> drawGroup(c, it, row)
                 is MapList.Item.Untracked -> questById[it.id]?.let { e -> drawRow(c, e, row) }

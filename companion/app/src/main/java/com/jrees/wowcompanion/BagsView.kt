@@ -1662,8 +1662,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
          * bags-act1: THE COMPARE SHEET (the user's pick 2026-11-13: "SIDE BY SIDE: bag item left, worn item(s) right (both rings /
          * trinkets / one-handers), the game's GetItemComparisonDelta lines under each, scrolls, B back one step"). The game's own
          * shopping-tooltip layout at full size: the bag item's tooltip left, every piece it would replace right (BagsCompare.cards:
-         * the game's changes under each, the app's count where the game gave none, an empty slot's gains). It scrolls as one: the
-         * D-pad up / down ([comparePad]), the right stick, a finger. B = Back (the add-on's). Nothing happens in the game.
+         * the game's changes under each, the app's count where the game gave none, an empty slot's gains). The taller side
+         * scrolls, one that fits stands still (issue 759): the D-pad up / down ([comparePad]), the right stick, a finger. B = Back (the add-on's). Nothing happens in the game.
          */
         private fun compare(c: Canvas, screen: RectF) {
             UiKit.cover(c, screen)
@@ -1700,8 +1700,8 @@ class BagsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             }
             scrolled = scrolled.coerceIn(0f, max)
             c.save(); c.clipRect(view)
-            UiKit.tooltip(c, leftX, view.top - scrolled, colW, shown.name, colour, body)
-            var y = view.top - scrolled
+            UiKit.tooltip(c, leftX, view.top - TipCap.lift(scrolled, leftH - view.height()), colW, shown.name, colour, body)
+            var y = view.top - TipCap.lift(scrolled, rightH - view.height())
             for (e in eq) y = UiKit.tooltip(c, rightX, y, colW, e.name, e.colour, e.lines, header = e.head).bottom + 10f
             if (eq.isEmpty()) c.drawText(Tr.t("Nothing to compare"), rightX + 16f, view.top + 40f, UiKit.bodyPaint(26f, Theme.dim))
             c.restore()

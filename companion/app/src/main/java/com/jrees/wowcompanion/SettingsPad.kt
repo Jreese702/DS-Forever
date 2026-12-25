@@ -367,7 +367,7 @@ class SettingsRoom(context: Context, private val view: SettingsView, padSource: 
 
 /**
  * A GROUP'S FOLDING HEADING (the six tabs, 2026-11-12): the page's heading as every Settings heading is drawn (Morpheus, gold), with
- * the game's own fold sign before it (the kit's list plus / minus, as the game's folding lists have it); a folded group's words dim.
+ * the small gold arrow of every folding heading before it ([UiKit.foldArrow]: down = open, right = shut); a folded group's words dim.
  * A tap, or the cursor's A (a touch at its centre), opens / folds the group ([onToggle]). Touches act on RELEASE, only when the
  * finger has not moved (the page scrolls).
  */
@@ -375,7 +375,6 @@ class SettingsFoldHeading(context: Context, val group: SettingsTabs.Group, priva
     var open = false
         set(v) { if (field != v) { field = v; invalidate() } }
     private val pHead by themed { Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 32f; color = Theme.gold } }
-    private val pSign = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var downX = 0f
     private var downY = 0f
 
@@ -393,17 +392,7 @@ class SettingsFoldHeading(context: Context, val group: SettingsTabs.Group, priva
         // feat/beautify (themes 8.4): no page ink - the room's RoomGround.settings (the dimmed rock) shows through
         val cy = H / 2f
         val folds = SettingsTabs.folds(group)              // General's Reset folds on a tab that does not
-        val sign = if (folds) UiKit.tex(if (open) "list_minus" else "list_plus") else null
-        if (!folds) {
-            // General: a plain heading, no fold sign
-        } else if (sign != null) {
-            val h = SIGN_W * sign.height / sign.width
-            c.drawBitmap(sign, null, RectF(SIGN_X, cy - h / 2f, SIGN_X + SIGN_W, cy + h / 2f), pSign)
-        } else {
-            // no kit yet: the sign in the heading's own gold
-            val p = UiKit.titlePaint(36f, Theme.gold).apply { textAlign = Paint.Align.CENTER }
-            c.drawText(if (open) "-" else "+", SIGN_X + SIGN_W / 2f, cy - (p.ascent() + p.descent()) / 2f, p)
-        }
+        if (folds) UiKit.foldArrow(c, SIGN_X + SIGN_W / 2f, cy, open)
         pHead.color = Theme.gold
         pHead.alpha = if (open) 255 else 190
         c.drawText(Tr.t(BottomTiles.heading(group)), if (folds) SIGN_X + SIGN_W + 18f else SIGN_X, cy - (pHead.ascent() + pHead.descent()) / 2f, pHead)

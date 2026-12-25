@@ -316,7 +316,13 @@ class InteractView(context: Context) : View(context) {
             System.currentTimeMillis() - (padEdgeAt[lk] ?: 0L) > PAD_ECHO_MS) padFlash(lk, startWait = false)
         fun str(key: String) = if (nav.has(key) && !nav.isNull(key)) nav.optString(key) else null
         tipTs = nav.optInt("ts", 0)             // the right stick's steps over a tall tooltip (addon i31)
+        val hadX = tipCompare
         tipCompare = nav.optBoolean("xh")       // X held on a comparable item (addon i34)
+        // issue 759: while X is held the D-pad and the left stick scroll the comparison too (that hand's thumb is on X)
+        val td = nav.optInt("td", 0)
+        if (tipCompare && hadX && td != tipTd) tipStack.scroll.nudge((td - tipTd) * TipStack.STEP)
+        tipTd = td
+        tipStack.scroll.leftToo = tipCompare && kind != Kind.TRADE
         when (k) {
             Kind.MERCHANT -> {
                 selected = str("sel"); navSel = selected
@@ -746,6 +752,7 @@ class InteractView(context: Context) : View(context) {
 
     // the right stick's steps and X held, from the addon's nav (the shared TipStack draws with them)
     private var tipTs = 0                       // nav.ts: the right stick's steps
+    private var tipTd = 0                       // nav.td: the D-pad's steps while X is held (addon i208)
     private var tipCompare = false              // nav.xh: X held, "Currently Equipped" shown
 
     /**

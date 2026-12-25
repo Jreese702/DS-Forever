@@ -101,6 +101,44 @@ class TipScrollTest {
         assertEquals(0f, s.frame("a", 0f, 0f, 100f, 500f, 700f), 0f)
     }
 
+    // ---- issue 759: "comparing multiple items, like rings, should require the left joystick to scroll ... scrolling should not move quest
+    // item out of view of comparison"
+
+    @Test fun theItemStaysWhileTheWornPiecesScroll() {
+        assertEquals("it fits: it stands still", 0f, TipCap.lift(300f, -120f), 0f)
+        assertEquals("the taller column follows the scroll", 300f, TipCap.lift(300f, 420f), 0f)
+        assertEquals("a column stops at its own end", 80f, TipCap.lift(300f, 80f), 0f)
+    }
+
+    @Test fun theLeftStickScrollsOnlyWhileXIsHeld() {
+        var now = 0L
+        val s = TipScroll(null) { now }
+        fun step(): Float { now += 40; return s.frame("a", 400f, 0f, 100f, 500f, 700f) }
+        step()
+        s.leftInput(1f)
+        assertEquals("not held: the left stick is the game's", 0f, step(), 0f)
+        s.leftToo = true
+        s.leftInput(1f)
+        assertEquals(TipCap.SPEED * 0.04f, step(), 0.01f)
+        val at = s.px
+        s.leftToo = false                                                      // X let go with the stick still pushed
+        assertEquals("nothing left over", at, step(), 0f)
+        s.leftToo = true
+        assertEquals("... nor when X goes down again", at, step(), 0f)
+        s.stickInput(-1f)
+        assertTrue("the right stick as before", step() < at)
+    }
+
+    @Test fun theDpadStepsStayInside() {
+        val s = TipScroll(null) { 0L }
+        s.nudge(60f)
+        assertEquals("nothing to scroll", 0f, s.px, 0f)
+        s.frame("a", 100f, 0f, 100f, 500f, 700f)
+        s.nudge(60f); assertEquals(60f, s.px, 0f)
+        s.nudge(60f); assertEquals(100f, s.px, 0f)
+        s.nudge(-500f); assertEquals(0f, s.px, 0f)
+    }
+
     // ---- a finger
 
     @Test fun aDragScrollsTheWindowNeverPastItsEnds() {

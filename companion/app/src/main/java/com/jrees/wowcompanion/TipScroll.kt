@@ -38,6 +38,13 @@ object TipCap {
     /** the window an item tooltip [contentH] tall gets in a room [room] tall: itself when it fits, else the cap (or the room, if less) */
     fun window(contentH: Float, room: Float): Float = min(contentH, min(MAX_H, max(0f, room)))
 
+    /**
+     * Two columns side by side (an item and the worn pieces) share one scroll [px]: a column that scrolls [own] px by itself is lifted
+     * only that far, so one that fits stands still beside the other (issue 759: "scrolling should not move quest item out of view of
+     * comparison").
+     */
+    fun lift(px: Float, own: Float): Float = min(max(0f, px), max(0f, own))
+
     /** how far a tooltip [contentH] tall scrolls in a room [room] tall (0 = it fits whole) */
     fun over(contentH: Float, room: Float): Float = max(0f, contentH - window(contentH, room))
 
@@ -101,7 +108,7 @@ object TipCap {
      * the right stick's up / down glyph by the window's right edge [right], on the faded edge that has more (the foot; the top once
      * the end is reached), and a thin gold thumb down that edge (where in the whole tooltip the window is)
      */
-    fun indicator(c: Canvas, right: Float, top: Float, bottom: Float, px: Float, max: Float, alpha: Int) {
+    fun indicator(c: Canvas, right: Float, top: Float, bottom: Float, px: Float, max: Float, alpha: Int, glyph: String = GLYPH) {
         if (alpha <= 0 || max <= 0f) return
         val r = right                                   // the thumb inside the border, clear of a two-sided line's right words
         val atFoot = px < max - 0.5f
@@ -113,11 +120,13 @@ object TipCap {
         c.drawRoundRect(r - 8.5f, t0, r - 5.5f, t1, 1.5f, 1.5f, pThumb)
         pThumb.color = Color.argb(alpha * 220 / 255, 255, 209, 0)
         c.drawRoundRect(r - 9.5f, h0, r - 4.5f, h1, 2.5f, 2.5f, pThumb)
-        UiKit.pad(c, GLYPH, r - 32f, if (atFoot) bottom - 28f else top + 28f, 44f, alpha)
+        UiKit.pad(c, glyph, r - 32f, if (atFoot) bottom - 28f else top + 28f, 44f, alpha)
     }
 
     /** the right stick pushed up or down (the game's two glyphs drawn as one, as the Map room's zoom) */
     const val GLYPH = "gen_rstickupdown"
+    /** the left one: X is held to compare, by the thumb the right stick needs (issue 759) */
+    const val GLYPH_LEFT = "gen_lstickupdown"
 }
 
 /**
@@ -153,6 +162,18 @@ class TipScroll(private val view: View?, private val hold: Boolean = true, priva
     private var seenAt = 0L
     private val idle = Runnable { checkIdle() }
 
+    /** the left stick scrolls too: X is held to compare (the add-on keeps the character standing meanwhile, Interact i208) */
+    var leftToo = false
+        set(on) { if (field && !on) leftY = 0f; field = on }
+    private var leftY = 0f
+    private fun pushed(): Float = if (leftToo && abs(leftY) > abs(stickY)) leftY else stickY
+
+    /** the left stick's deflection (kept only while [leftToo]) */
+    fun leftInput(y: Float) { if (leftToo) { leftY = y; stickAt = clock() } }
+
+    /** the D-pad's steps while X is held: [by] px at once, never past an end */
+    fun nudge(by: Float) { px = (px + by).coerceIn(0f, max) }
+
     /** the stick's deflection, for a host that reads the stick itself (tests; Bags keeps its own reader) */
     fun stickInput(y: Float) { stickY = y; stickAt = clock() }
 
@@ -175,9 +196,10 @@ class TipScroll(private val view: View?, private val hold: Boolean = true, priva
         if (max > 0f) {
             seenAt = clock()
             stickOn(true)
-            if (abs(stickY) > TipCap.DEADZONE) {
+            val y = pushed()
+            if (abs(y) > TipCap.DEADZONE) {
                 val now = clock()
-                px = TipCap.stick(px, max, stickY, (now - stickAt).coerceIn(0L, 50L))
+                px = TipCap.stick(px, max, y, (now - stickAt).coerceIn(0L, 50L))
                 stickAt = now
                 view?.postInvalidateOnAnimation()           // a stick held still sends nothing: each frame steps on
             }
@@ -220,11 +242,12 @@ class TipScroll(private val view: View?, private val hold: Boolean = true, priva
         val v = view ?: return
         if (on && reader == null) {
             reader = PadInput(onPad = { _, _, _, _ -> }, onStatus = { _, _ -> },
-                onStickVector = { st, _, y -> if (st == 1) { stickY = y; stickAt = clock(); v.invalidate() } }).also { it.start() }
+                onStickVector = { st, _, y ->
+                    if (st == 1) { stickY = y; stickAt = clock(); v.invalidate() } else if (st == 0 && leftToo) { leftInput(y); v.invalidate() } }).also { it.start() }
             v.removeCallbacks(idle); v.postDelayed(idle, IDLE_MS)
             if (hold) TipHold.want(this, true)
         } else if (!on && reader != null) {
-            val r = reader; reader = null; r?.stop(); stickY = 0f
+            val r = reader; reader = null; r?.stop(); stickY = 0f; leftY = 0f
             v.removeCallbacks(idle)
             if (hold) TipHold.want(this, false)
         }

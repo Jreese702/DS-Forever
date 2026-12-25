@@ -224,10 +224,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
                 ours(c, words, box.left + 36f, box.centerY() + 9f, body(26f, Theme.gold), box.width() - 52f)
             }
             is PolestarTab.Row.DoneFold -> {
-                UiKit.tex(if (r.open) "list_minus" else "list_plus")?.let { b ->
-                    val bw = 26f; val bh = bw * b.height / b.width
-                    c.drawBitmap(b, null, RectF(box.left + 22f, box.centerY() - bh / 2f, box.left + 22f + bw, box.centerY() + bh / 2f), pBmp)
-                } ?: ours(c, if (r.open) "-" else "+", box.left + 26f, box.centerY() + 9f, body(26f, Theme.gold))
+                UiKit.foldArrow(c, box.left + 35f, box.centerY(), r.open)
                 ours(c, PolestarTab.fill(PolestarTab.DONE_N, r.count), box.left + 66f, box.centerY() + 9f, body(25f, Theme.textDim))
             }
             is PolestarTab.Row.Step -> {
@@ -501,10 +498,7 @@ class PolestarPane(private val invalidate: () -> Unit) {
                         ours(c, r.word, box.left + 14f, box.bottom - 12f, body(21f, Theme.dim))
                     }
                     is PolestarTab.PickRow.Folder -> {
-                        UiKit.tex(if (r.open) "list_minus" else "list_plus")?.let { b ->
-                            val bw = 26f; val bh = bw * b.height / b.width
-                            c.drawBitmap(b, null, RectF(box.left + 22f, box.centerY() - bh / 2f, box.left + 22f + bw, box.centerY() + bh / 2f), pBmp)
-                        }
+                        UiKit.foldArrow(c, box.left + 35f, box.centerY(), r.open)
                         theirs(c, r.word, box.left + 66f, box.centerY() + 9f, body(25f, Theme.gold), box.width() - 140f)
                         val np = UiKit.numberPaint(20f, Theme.dim); val s = "${r.count}"
                         c.drawText(s, box.right - 18f - np.measureText(s), box.centerY() + 8f, np)

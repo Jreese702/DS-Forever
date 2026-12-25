@@ -83,7 +83,9 @@ class TipStack(private val view: View, hold: Boolean = true) {
         val over: Float
         val winTop: Float
         val winBottom: Float
+        // the main tooltip's top and the worn pieces' (issue 759: each column is lifted only as far as it scrolls itself)
         val y: Float
+        val yCmp: Float
         if (capped) {
             // THE CAP: at most TipCap.MAX_H of it at once, level with the row; the rest scrolls (stick, finger), from its top
             val winH = TipCap.window(tallest + 4f, room)
@@ -92,20 +94,22 @@ class TipStack(private val view: View, hold: Boolean = true) {
             winBottom = if (over > 0f) winTop + winH else bottom
             val fitY = max(top, min(yRow, bottom - tallest - 4f))
             val shownAt = if (over > 0f) RectF(left, winTop, right, winBottom) else RectF(left, fitY, right, min(bottom, fitY + tallest))
-            val lift = scroll.frame(key, over, if (a > 0) shownAt else null, touch)
-            y = if (over > 0f) winTop - lift else fitY
+            val px = scroll.frame(key, over, if (a > 0) shownAt else null, touch)
+            y = if (over > 0f) winTop - TipCap.lift(px, mainH + 4f - winH) else fitY
+            yCmp = if (over > 0f) winTop - TipCap.lift(px, hc + 4f - winH) else fitY
         } else {
             // the old stack: too tall for the room, it scrolls by the add-on's steps, from its top, never past its end
             over = max(0f, tallest - room + 4f)
             val lift = min(over, max(0, steps) * STEP)
             y = if (over > 0f) top - lift else max(top, min(yRow, bottom - tallest - 4f))
+            yCmp = y
             winTop = top; winBottom = bottom
             scroll.none()
         }
         c.save(); c.clipRect(left, winTop, right, winBottom)
         val box = UiKit.tooltip(c, x, y, w, name, Theme.quality(quality), body, alpha = a)
         val foot = if (withHint) UiKit.tooltipHint(c, box, "rev_x", "Compare", alpha = a).bottom else box.bottom
-        var by = y
+        var by = yCmp
         for (e in eq) {
             val b = UiKit.tooltip(c, cmpX, by, w, e.name, e.colour, e.lines, header = "Currently Equipped", alpha = a)
             by = b.bottom + 2f
@@ -119,7 +123,7 @@ class TipStack(private val view: View, hold: Boolean = true) {
                 val cmpOver = max(0f, hc + 4f - (winBottom - winTop))
                 TipCap.fades(c, cmpX, winTop, cmpX + w, winBottom, min(px, cmpOver), cmpOver, a)
             }
-            TipCap.indicator(c, x + w, winTop, winBottom, px, over, a)
+            TipCap.indicator(c, x + w, winTop, winBottom, px, over, a, if (scroll.leftToo) TipCap.GLYPH_LEFT else TipCap.GLYPH)
         }
         c.restore()
         return Drawn(RectF(box), foot, a, kotlin.math.ceil(over / STEP).toInt(), over,

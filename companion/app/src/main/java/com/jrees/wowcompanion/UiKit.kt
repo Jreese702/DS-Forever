@@ -4814,7 +4814,7 @@ object UiKit {
     }
 
     /** the small gold arrow of a heading that folds, centred on [cx], [cy]: down = [open], right = shut */
-    private fun foldArrow(c: Canvas, cx: Float, cy: Float, open: Boolean) {
+    fun foldArrow(c: Canvas, cx: Float, cy: Float, open: Boolean) {
         val arrow = if (open) headOpen else headShut
         pFlat.style = Paint.Style.FILL
         c.save(); c.translate(cx + 1.5f, cy + 1.5f)
