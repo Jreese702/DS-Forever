@@ -86,6 +86,8 @@ class LegacyShotsTest {
         rig().v.apply { room(LegacyFixture.room(1, staged = true)); sel(LegacyFixture.STAGED_ID); ctl(LegacyFixture.ctl("foot", foot = 1, box = "undo")); save("4_undo_box", this) }
         // the second tree
         rig().v.apply { room(LegacyFixture.room(1, tree = 2, sel = null)); ctl(LegacyFixture.ctl("trees")); save("5_tree_adventure", this) }
+        // the app updated, the game not reloaded: the old add-on's cursor on Reset
+        rig().v.apply { room(LegacyFixture.room(1, staged = true)); sel(LegacyFixture.STAGED_ID); ctl(LegacyFixture.ctl("foot", foot = 2)); save("11_old_addon_reload", this) }
         // Challenges: categories (one open parent) and the chosen one's list
         rig().v.apply { room(LegacyFixture.room(2)); ctl(LegacyFixture.ctl("list", sec = 2, item = 2)); save("6_challenges", this) }
         // Rewards: the track and its cards

@@ -210,8 +210,8 @@ class TalentsView(
     /** Add / Remove wait for the echo of the talent a finger chose (the pad owner's guard) */
     private fun echoedHere(): Boolean = touched == null && detail?.id != null && detail?.school == school
     private fun canAdd(): Boolean = !blocked() && !low() && echoedHere() && cursorNode()?.canAdd == true
-    /** a point not applied yet, nothing else (the user, 2026-12-24: applied points only come out at a class trainer) */
-    private fun canRemove(): Boolean = !blocked() && !low() && echoedHere() && cursorNode()?.pending == '+'
+    /** a point not applied yet, nothing else (the user, 2026-12-24: applied points only come out at a class trainer), when the game lets it go */
+    private fun canRemove(): Boolean = !blocked() && !low() && echoedHere() && cursorNode()?.let { it.pending == '+' && it.canRemove } == true
     private fun staged() = tree?.staged == true
     private fun canUndo() = !blocked() && staged()
     private fun canApply() = !blocked() && staged()
@@ -436,6 +436,8 @@ class TalentsView(
 
     /** the one line under Add Point / Remove and its colour: what is under way, why nothing can be done, or what still waits for Apply */
     private fun status(t: TalentsModel.Tree, n: TalentsModel.Node?): Pair<String, Int>? = when {
+        // the old add-on still runs: its cursor is on Reset, which this page no longer has, and A there takes every point out
+        ctl?.focus == "foot" && ctl?.foot == 2 -> "Reload the game to finish the update" to Theme.gold
         busy() -> "Applying your talents" to Theme.textDim
         t.combat -> "Not in combat" to Theme.textDim
         t.editable == false -> t.whyNot?.let { it to Theme.textDim }

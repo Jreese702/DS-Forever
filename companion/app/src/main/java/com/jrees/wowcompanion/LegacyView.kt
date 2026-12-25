@@ -182,8 +182,8 @@ class LegacyView(
     private fun cursorNode(): LegacyModel.Node? = room?.let { r -> cursorId()?.let { LegacyModel.find(r, it) } }
     private fun echoed(): Boolean = touched == null && detail?.id != null
     private fun canAdd() = held && !blocked() && !low() && echoed() && cursorNode()?.canAdd == true
-    /** a point not applied yet, nothing else (the user, 2026-12-24: an applied one comes out "only at a trainer") */
-    private fun canRemove() = held && !blocked() && !low() && echoed() && cursorNode()?.let { unapplied(it) } == true
+    /** a point not applied yet, nothing else (the user, 2026-12-24: an applied one comes out "only at a trainer"), when the game lets it go */
+    private fun canRemove() = held && !blocked() && !low() && echoed() && cursorNode()?.let { unapplied(it) && it.canRemove } == true
     /** (a choice talent's first pick may carry no mark, only a rank over the one in force) */
     private fun unapplied(n: LegacyModel.Node) = n.pending == '+' || (n.pending == null && n.rank > (n.active ?: n.rank))
     private fun staged() = room?.staged == true
@@ -286,6 +286,9 @@ class LegacyView(
 
     private fun detailPane(c: Canvas) {
         val x0 = x0(); val x1 = x1()
+        // the old add-on still runs: its cursor is on Reset, which this page no longer has, and A there takes every point out
+        val old = ctl?.focus == "foot" && ctl?.foot == 2
+        if (old) UiKit.reason(c, "Reload the game to finish the update", (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER, colour = Theme.gold)
         val n = cursorNode() ?: return
         Icons.get(n.icon)?.let { c.drawBitmap(it, null, RectF(x0, 178f, x0 + 80f, 258f), bmp) }
         UiKit.fitted(n.name ?: "", 30f, 20f, x1 - x0 - 100f).draw(c, x0 + 100f, 200f, Color.WHITE)
@@ -306,6 +309,7 @@ class LegacyView(
         UiKit.button(c, removeRect(), "Remove", glyph(6), press.state("remove", canRemove()))
         val said = refused?.takeIf { android.os.SystemClock.uptimeMillis() - refusedAt < NOTE_MS }
         when {
+            old -> {}
             fight() -> UiKit.reason(c, "In combat: Apply waits", (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER)
             said != null -> UiKit.reason(c, said, (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER, colour = Theme.gold)
             // both buttons grey on a full talent: where its points can come out (never on a talent that still takes a point)

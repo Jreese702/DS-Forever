@@ -50,9 +50,9 @@ class TalentUndoTest {
     }
 
     /** school 1: talent 11 (3 of 5 [on] of them not applied yet) and 12 (nothing in it); school 2: talent 21 */
-    private fun tree(on: Int = 0, staged: Boolean = on > 0, edit: Boolean = true, low: Int = 0, have: Int = 5): TalentsModel.Tree {
+    private fun tree(on: Int = 0, back: Boolean = true, staged: Boolean = on > 0, edit: Boolean = true, low: Int = 0, have: Int = 5): TalentsModel.Tree {
         fun node(id: Int, g: Int, c: Int, r: Int, rk: Int, a: Int) = JSONObject().put("id", id).put("g", g).put("c", c).put("r", r).put("rk", rk).put("a", a)
-            .put("p", rk).put("max", 5).put("st", if (rk > 0) "part" else "open").put("cp", true).put("cr", rk > 0).put("n", "Talent $id")
+            .put("p", rk).put("max", 5).put("st", if (rk > 0) "part" else "open").put("cp", true).put("cr", back && rk > 0).put("n", "Talent $id")
             .apply { if (rk > a) put("pend", "+") }
         val groups = JSONArray()
         for ((i, s) in listOf("Arms", "Fury", "Protection").withIndex()) groups.put(JSONObject().put("id", 500 + i).put("n", s).put("i", 0).put("spent", 0))
@@ -103,6 +103,31 @@ class TalentUndoTest {
         assertTrue("three applied points stay", tapped().isEmpty())
         finger(room(tree(on = 1)), REMOVE)
         assertEquals(listOf(TalentsModel.PAD_REMOVE), tapped())
+        finger(room(tree(on = 1, back = false)), REMOVE)
+        assertTrue("another talent leans on it: the game keeps it", tapped().isEmpty())
+        val v = LegacyView(app, { row, col -> taps += row to col }, {}).apply { held = true; lay(this); onDetail(LegacyModel.parseSel(JSONObject(LegacyFixture.detail(LegacyFixture.STAGED_ID)))!!) }
+        val doc = LegacyFixture.room(1, staged = true, sel = LegacyFixture.STAGED_ID)
+        v.update(LegacyModel.parse(JSONObject(doc))!!); v.tap(REMOVE.first, REMOVE.second)
+        assertEquals(listOf(LegacyModel.OP_REMOVE), tapped())
+        v.update(LegacyModel.parse(JSONObject(doc.replace("\"cr\":true", "\"cr\":false")))!!); v.tap(REMOVE.first, REMOVE.second)
+        assertTrue(tapped().isEmpty())
+    }
+
+    /** the app is new, the game still runs the old add-on: its cursor on Reset is said, not hidden */
+    @Test fun theOldResetAsksForAReload() {
+        val said = ArrayList<String>()
+        val c = object : Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)) {
+            override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) { said += text; super.drawText(text, x, y, paint) }
+        }
+        val line = "Reload the game to finish the update"
+        val v = room(tree(on = 1))
+        val l = LegacyView(app, { _, _ -> }, {}).apply { held = true; lay(this); update(LegacyModel.parse(JSONObject(LegacyFixture.room(1, sel = null)))!!) }
+        for (foot in 1..3) {
+            v.ctl("""{"focus":"foot","foot":$foot}"""); said.clear(); v.draw(c)
+            assertEquals("Talents, foot $foot", foot == 2, line in said)
+            l.onCtl(LegacyModel.parseCtl(JSONObject(LegacyFixture.ctl("foot", foot = foot)))!!); said.clear(); l.draw(c)
+            assertEquals("Legacy, foot $foot", foot == 2, line in said)
+        }
     }
 
     @Test fun undoIsLiveOnlyWhileSomethingWaits() {
