@@ -118,6 +118,7 @@ class ProfessionsTipCardTest {
         (pfield("chosen").get(v) as HashMap<Int, Int>)[165] = 2160
         @Suppress("UNCHECKED_CAST")
         (pfield("railAt").get(v) as HashMap<Int, Int>)[165] = 3
+        v.showRecipe(165, 2160, entering = false)                        // issue 752: the recipe open (level 3)
         lay(v)
         page(v)
         return v
@@ -204,7 +205,7 @@ class ProfessionsTipCardTest {
         tapKey(v, "Reag", 1)                                             // Coarse Thread
         assertEquals("the tapped reagent's card", "Reag(i=1)", shown(v).toString())
         assertNotNull("the card is drawn (the shared TipStack)", cardDrawn(v))
-        assertEquals("B the room's while it is up: kbd told once", 1, kbdSent())
+        assertEquals("B the room's already for the open recipe: kbd told once in all", 1, kbdSent())
         assertFalse("B now closes the card, not Home", v.bLeadsHome())
         save(page(v), "tip_1_reagent_card")
         // B (the relayed PAD2, B the room's): the card goes, the room stays, B the game's again
@@ -212,6 +213,9 @@ class ProfessionsTipCardTest {
         assertNull("B closed the card", shown(v))
         assertNull("no card drawn", cardDrawn(v))
         assertEquals("the room was not left", 0, left)
+        assertEquals("B is still the room's: the recipe is open", 0, nokbdSent())
+        press(v, "PAD2")
+        assertEquals("B again: the list (two recipes: the room's first page)", 2, pfield("level").getInt(v)); assertEquals(0, left)
         assertEquals("nokbd: B back to the game's", 1, nokbdSent())
         assertTrue("B leads Home again", v.bLeadsHome())
         press(v, "PAD2")
@@ -226,15 +230,15 @@ class ProfessionsTipCardTest {
         // the card itself takes a finger without closing
         cardDrawn(v)!!.let { r -> tap(v, r.centerX(), r.top + 20f) }
         assertEquals("a tap on the card keeps it", "Reag(i=0)", shown(v).toString())
-        // the other recipe in the list (Armor Kits: Light Armor Kit), one tap
-        @Suppress("UNCHECKED_CAST")
-        (pfield("railAt").get(v) as HashMap<Int, Int>)[165] = 2
-        page(v)
-        tapKey(v, "Rec", 0)
+        // a tap elsewhere closes it and does what it always does: on the slim list, one level back
+        tap(v, 100f, 400f)
         assertNull("a tap elsewhere closed the card", shown(v))
-        @Suppress("UNCHECKED_CAST")
-        assertEquals("and the same tap picked the recipe (as before)", 2152, (pfield("chosen").get(v) as HashMap<Int, Int>)[165])
+        assertEquals("and the same tap went back to the list", 2, pfield("level").getInt(v))
         assertEquals("nokbd after the kbd", 1, nokbdSent())
+        tapKey(v, "Rec", 2)                                              // (a row and its star each) the other recipe: Light Armor Kit
+        @Suppress("UNCHECKED_CAST")
+        assertEquals("one tap opens the recipe", 2152, (pfield("chosen").get(v) as HashMap<Int, Int>)[165])
+        assertEquals(3, pfield("level").getInt(v))
         // the made item's header: its card (the made item's own lines)
         tapKey(v, "Made")
         assertEquals("Made", shown(v).toString().substringAfterLast('$').substringBefore('@'))
@@ -264,7 +268,7 @@ class ProfessionsTipCardTest {
         press(v, "PADDDOWN"); press(v, "PADDDOWN"); press(v, "PADDDOWN")
         assertNull("Down past the reagents: Track, no card", shown(v))
         assertEquals("Track", pfield("focus").get(v)!!.javaClass.simpleName)
-        assertTrue(v.bLeadsHome())
+        assertFalse("B goes back to the list, not Home", v.bLeadsHome())
     }
 
     @Test fun inAFightNothingIsAskedOfTheAddOn() {
@@ -286,7 +290,10 @@ class ProfessionsTipCardTest {
         (pfield("chosen").get(v) as HashMap<Int, Int>)[165] = 2152
         page(v); ShadowLooper.idleMainLooper(); page(v)
         assertNull("no card", shown(v))
-        assertEquals("nokbd once the stop is gone", 1, nokbdSent())
+        assertEquals("the recipe is still open: B stays the room's, nothing told", 0, nokbdSent())
+        assertFalse(v.bLeadsHome())
+        press(v, "PAD2")
+        assertEquals("back on the list: nokbd, once", 1, nokbdSent())
         assertTrue(v.bLeadsHome())
     }
 }

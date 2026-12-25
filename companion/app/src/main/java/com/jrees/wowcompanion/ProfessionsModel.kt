@@ -106,7 +106,13 @@ object ProfessionsModel {
                    /** B cancels the craft now (addon p12: while a craft runs, B is the game's own /stopcasting and the room stays) */
                    val bstop: Boolean = false,
                    /** add-on p32: a companion add-on's buttons (LevelSmith's Guide tab): key -> its cell's column on the secure row */
-                   val gkeys: Map<String, Int> = emptyMap()) {
+                   val gkeys: Map<String, Int> = emptyMap(),
+                   /** the add-on keeps B the room's (ctl `kbd`): what it was last told, as it says it back */
+                   val kbd: Boolean = false,
+                   /** the add-on's own version ("p33" = 33); 0 = it did not say */
+                   val addon: Int = 0) {
+        /** add-on p33: while a craft runs B is the game's cancel although the room was given B (an open category or recipe) */
+        val stopsInLevels: Boolean get() = addon >= 33
         /** the game's word for [key], or [fallback] (English) when the addon did not send it */
         fun word(key: String, fallback: String): String = str[key] ?: fallback
         /** the tabs, in the game's order: every listed line with a crafting page (class-only lines only for their class) */
@@ -194,7 +200,8 @@ object ProfessionsModel {
         return Overview(list, p.int("open"), p.optBoolean("foreign"), p.int("sel"), p.str("selName"), busy,
             p.optBoolean("cb"), ctl, rows, full, p.str("openName"), if (p.has("openListed")) p.optBoolean("openListed") else true, words,
             p.optBoolean("held"), p.str("heldWhy"), p.str("mode"), p.optBoolean("back"), p.int("cslot"), p.optBoolean("tabs"),
-            p.optBoolean("win"), p.int("bslot"), p.optBoolean("bstop"), gkeys)
+            p.optBoolean("win"), p.int("bslot"), p.optBoolean("bstop"), gkeys, p.optBoolean("kbd"),
+            p.str("v")?.removePrefix("p")?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0)
     }
 
     fun parseBook(p: JSONObject): Book {
@@ -386,6 +393,41 @@ object ProfessionsModel {
 
     class RailEntry(val id: Int, val name: String, val count: Int)
 
+    // ---------------------------------------------------------------- THE PAGE IN THREE LEVELS
+    // issue 752 (a player: the professions window needs some love; the owner: "a menu that like, starts larger and shifts smaller to the
+    // left as each level is open"): the entries own the page, then their recipes, then one recipe. The first page by type (the rail above)
+    // or by skill ("the first page of categories might need to also be able to sort by crafting level"), his pick of 2026-12-24
+
+    /** the one entry of a book too short for a first page ([shortBook]): every recipe */
+    const val ALL = -4
+    /** while something is searched: the hits from every category */
+    const val SEARCH = -5
+    /** the groups by skill: SKILL - diff, so -10 orange .. -13 grey, -14 = the game has not said it */
+    const val SKILL = -10
+    fun isSkill(id: Int) = id in SKILL - 4..SKILL
+    fun skillGroup(diff: Int): Int = SKILL - (if (diff in 0..3) diff else 4)
+    /** what a recipe of each colour does for the skill; the short words are the slim column's */
+    val SKILL_WORDS = listOf("Gives a point", "Likely gives a point", "Sometimes gives a point", "No more points")
+    val SKILL_SHORT = listOf("Gives a point", "Likely", "Sometimes", "No more points")
+
+    /** a book of up to this many recipes opens on them, all in one list (the owner's pick: "Yes, up to 20 recipes") */
+    const val SHORT_BOOK = 20
+    /** ... never with LevelSmith's Guide: it is an entry of the first page */
+    fun shortBook(book: Book, guide: Guide?): Boolean = guide == null && book.recipes.size <= SHORT_BOOK
+
+    /** the first page by skill: LevelSmith's Guide, the four groups (always all four, one order), and "Other" only for recipes whose
+     *  difficulty the game has not said, so none is lost */
+    fun skillRail(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter, guide: Guide? = null): List<RailEntry> {
+        val n = kept(book, counts, live, filter).groupingBy { skillGroup(it.diff) }.eachCount()
+        return listOfNotNull(guide?.let { RailEntry(GUIDE, "Guide", 0) }) + SKILL_WORDS.mapIndexed { d, w -> RailEntry(SKILL - d, w, n[SKILL - d] ?: 0) } +
+            listOfNotNull(n[SKILL - 4]?.let { RailEntry(SKILL - 4, "Other", it) })
+    }
+
+    /** the highest skill the game's trainers teach to: at it no trainer raises the limit any more */
+    const val TOP_SKILL = 300
+    /** the skill stands at its limit and a trainer raises it: nothing gives a point before. False whenever rank or limit is not known */
+    fun needsTrainer(s: Skill): Boolean = s.max in 1 until TOP_SKILL && s.rank >= s.max
+
     private fun kept(book: Book, counts: Map<Int, Int>, live: Boolean, filter: Filter): List<Recipe> {
         val q = filter.query.trim().lowercase()
         return book.recipes.filter { r ->
@@ -415,7 +457,8 @@ object ProfessionsModel {
     fun railItems(book: Book, cat: Int, counts: Map<Int, Int>, live: Boolean, filter: Filter): List<Row.Item> {
         val known = book.cats.associateBy { it.id }
         return kept(book, counts, live, filter).filter { r ->
-            when (cat) { FAVORITES -> r.id in book.fav; OTHER -> !known.containsKey(r.cat); else -> r.cat == cat }
+            if (isSkill(cat)) skillGroup(r.diff) == cat
+            else when (cat) { ALL, SEARCH -> true; FAVORITES -> r.id in book.fav; OTHER -> !known.containsKey(r.cat); else -> r.cat == cat }
         }.sortedWith(recipeOrder).map { Row.Item(it, canMake(it, counts, live), 0) }
     }
 
@@ -543,9 +586,10 @@ object ProfessionsModel {
      * The tap that makes the ADDON select [recipe] (no game action), or null when it already has.
      * The room sends it when the player picks a row of the live book; Create stays disabled until the
      * addon's `sel` comes back as that recipe, so the confirm the player reads is the addon's own.
+     * [again] = also when `sel` already says it: another recipe's tap is still on its way, so that `sel` is about to be old.
      */
-    fun selectTap(ov: Overview?, book: Book?, recipe: Recipe?): Tap? {
-        if (ov == null || recipe == null || !isLive(ov, book) || ov.sel == recipe.id) return null
+    fun selectTap(ov: Overview?, book: Book?, recipe: Recipe?, again: Boolean = false): Tap? {
+        if (ov == null || recipe == null || !isLive(ov, book) || (ov.sel == recipe.id && !again)) return null
         val col = recipe.slot ?: return null
         return if (ROW_SEL in ov.padRows) Tap(ROW_SEL, col) else null
     }

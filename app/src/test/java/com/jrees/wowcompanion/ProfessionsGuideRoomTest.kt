@@ -88,10 +88,11 @@ class ProfessionsGuideRoomTest {
         ProfessionsStore::class.java.getDeclaredField("shop").apply { isAccessible = true }.set(ProfessionsStore, null)
     }
 
-    /** Up until the card (it sits above the first recipe); the room's cursor starts on the chosen / remembered recipe */
+    /** Up until the Guide's card, the first of the first page (issue 752) */
     private fun toCard(v: ProfessionsView) {
         repeat(6) { if (!onCard(v)) press(v, "PADDUP") }
     }
+    private fun level(v: ProfessionsView) = field("level").getInt(v)
 
     /** the room on screen on Leatherworking, Materials shown (not the guided recipe's category); [landing] = nothing picked (the Guide) */
     private fun room(landing: Boolean = false): ProfessionsView {
@@ -105,13 +106,14 @@ class ProfessionsGuideRoomTest {
         act.setContentView(v)
         ShadowLooper.idleMainLooper()
         draw(v)
+        if (landing) { press(v, "PAD1"); assertEquals("the Guide open", 2, level(v)) }      // the cursor starts on its card; A opens it
         taps.clear()
         return v
     }
 
     private fun field(name: String) = ProfessionsView::class.java.getDeclaredField(name).apply { isAccessible = true }
     private fun focus(v: ProfessionsView) = field("focus").get(v)?.toString() ?: "null"
-    private fun onCard(v: ProfessionsView) = focus(v).contains("Guide")
+    private fun onCard(v: ProfessionsView) = if (level(v) == 1) focus(v) == "Cat(id=${M.GUIDE})" else focus(v).contains("Guide")
     @Suppress("UNCHECKED_CAST")
     private fun rail(v: ProfessionsView) = ProfessionsView::class.java.getDeclaredMethod("railOf", ProfessionsModel.Book::class.java, List::class.java)
         .apply { isAccessible = true }.invoke(v, ProfessionsStore.book(165), ProfessionsModel.rail(ProfessionsStore.book(165)!!, ProfessionsStore.counts, true, ProfessionsModel.Filter())) as Int
@@ -130,21 +132,28 @@ class ProfessionsGuideRoomTest {
         draw(v)
     }
 
-    @Test fun theCursorStartsOnTheCardAndAPicksTheGuidedRecipe() {
+    @Test fun theCardOpensTheGuideAndItsStepOpensTheRecipe() {
         val v = room()
-        assertEquals("Materials shown", 1, rail(v))
+        assertEquals("the first page, though only ${recipes.size} recipes: the Guide is there", 1, level(v))
+        assertEquals("Materials under the cursor", "Cat(id=1)", focus(v))
         toCard(v)
-        taps.clear()
         assertTrue("Up reaches the card (${focus(v)})", onCard(v))
         draw(v, "1-card-materials-shown")
         press(v, "PAD1")
-        assertEquals("A: the guided recipe's category (Armor Kits) shown", 2, rail(v))
-        assertEquals("... the cursor on the guided recipe", "Rec(id=2152)", focus(v))
+        assertEquals("A: the Guide", M.GUIDE, shown(v)); assertEquals(2, level(v))
+        assertEquals("the step's recipe is the one Create makes", 2152, chosen(v))
         assertTrue("... and the game's selection follows it ($taps)", taps.contains(M.ROW_SEL to slotOf(2152)))
+        press(v, "PAD1")
+        assertEquals("A on the step: its recipe open, still in the Guide", 3, level(v)); assertEquals(M.GUIDE, shown(v))
+        assertEquals("Rec(id=2152)", focus(v))
         draw(v, "2-after-A")
+        press(v, "PAD2")
+        assertTrue("B: the Guide again, on its step (${focus(v)})", level(v) == 2 && onCard(v))
+        press(v, "PAD2")
+        assertTrue("B: the first page, on the card (${focus(v)})", level(v) == 1 && onCard(v))
     }
 
-    @Test fun bOnTheCardGoesHomeLikeAnyRow() {
+    @Test fun bOnTheCardGoesHomeLikeAnyEntry() {
         val v = room()
         toCard(v)
         assertTrue(onCard(v))
@@ -152,16 +161,6 @@ class ProfessionsGuideRoomTest {
         press(v, "PAD2")
         assertEquals("B on the card: Home (the room's leave), once", 1, left)
         assertTrue("... and no tap to the game ($taps)", taps.isEmpty())
-    }
-
-    @Test fun downLeavesTheCardAndUpComesBack() {
-        val v = room()
-        toCard(v)
-        assertTrue(onCard(v))
-        press(v, "PADDDOWN")
-        assertTrue("Down: a recipe (${focus(v)})", focus(v).startsWith("Rec(id="))
-        press(v, "PADDUP")
-        assertTrue("Up from the first recipe: the card (${focus(v)})", onCard(v))
     }
 
     @Test fun theCardInSpanishAndFrench() {
@@ -195,7 +194,7 @@ class ProfessionsGuideRoomTest {
         assertTrue("the cursor on the step's recipe (${focus(v)})", focus(v).endsWith("Guide") || focus(v).contains("\$Guide@"))
         draw(v, "4-guide-tab-en")
         press(v, "PAD1")
-        assertEquals("A: the tab stays", M.GUIDE, shown(v))
+        assertEquals("A: its recipe open, the Guide stays", M.GUIDE, shown(v)); assertEquals(3, level(v))
         assertEquals("... the recipe chosen", 2152, chosen(v))
         assertEquals("... and the game's selection follows it (its select tap went out on landing; A sends no second one)", 2152,
             field("selSentFor").get(v))
@@ -213,11 +212,9 @@ class ProfessionsGuideRoomTest {
         assertTrue("Up three times: the recipe again (${focus(v)})", onCard(v) && !focus(v).contains("GuideMats") && !focus(v).contains("GuideTrain")
             && !focus(v).contains("GuideTrack"))
         press(v, "PADDLEFT")
-        assertEquals("Left: the rail's Guide entry", "Cat(id=${M.GUIDE})", focus(v))
-        press(v, "PADDDOWN")
-        assertEquals("Down the rail: Favorites shown at once", M.FAVORITES, shown(v))
-        press(v, "PADDUP")
-        assertEquals("Up again: the Guide", M.GUIDE, shown(v))
+        assertTrue("Left: nothing to go to (${focus(v)})", onCard(v))
+        press(v, "PAD2")
+        assertEquals("B: the first page, on the Guide's card", "Cat(id=${M.GUIDE})", focus(v))
     }
 
     @Test fun levelSmithsOwnPickOfTheStepStaysOnTheTab() {
@@ -433,9 +430,8 @@ class ProfessionsGuideRoomTest {
         val v = room(landing = true)
         shop(3); v.refresh(); draw(v)
         assertEquals("on the tab it stays open ($taps)", 0, shuts())
-        press(v, "PADDLEFT"); press(v, "PADDDOWN")
-        assertEquals(M.FAVORITES, shown(v))
-        assertEquals("another rail entry: closed, once ($taps)", 1, shuts())
+        press(v, "PAD2")
+        assertEquals("back on the first page: closed, once ($taps)", 1, shuts())
         v.refresh()
         assertEquals("its answer is waited for", 1, shuts())
         later(2_100); shop(3); v.refresh()

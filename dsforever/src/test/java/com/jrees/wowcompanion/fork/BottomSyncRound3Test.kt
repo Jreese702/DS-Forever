@@ -134,7 +134,7 @@ class BottomSyncRound3Test {
                     t.contains("override fun restoreUi(k: Map<String, String>)"))
             }
         // Professions' keyboard was up and its room is not laid back: the add-on told "nokbd" once
-        assertTrue(h.contains("if (got == null && want == Room.PROFESSIONS.name && restoreUi[\"kb\"] == \"1\") ProfessionsView.kbdOff(this)"))
+        assertTrue(h.contains("if (got == null && want == Room.PROFESSIONS.name && (restoreUi[\"kb\"] == \"1\" || restoreUi[\"bkept\"] == \"1\")) ProfessionsView.kbdOff(this)"))
         val prof = File(srcDir(), "ProfessionsView.kt").readText()
         assertTrue(prof.contains("if (k[\"kb\"] == \"1\") openKb(voice = false)"))
     }

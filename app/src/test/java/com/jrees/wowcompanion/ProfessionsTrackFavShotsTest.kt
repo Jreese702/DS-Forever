@@ -121,9 +121,17 @@ class ProfessionsTrackFavShotsTest {
         (pfield("chosen").get(v) as HashMap<Int, Int>)[165] = chosen
         @Suppress("UNCHECKED_CAST")
         if (rail != null) (pfield("railAt").get(v) as HashMap<Int, Int>)[165] = rail
+        v.showRecipe(165, chosen, entering = false)                       // issue 752: the recipe open (level 3)
+        when (rail) {                                                    // ... the Guide or Favorites: that entry's list (level 2)
+            ProfessionsModel.GUIDE -> v.showGuide(165, entering = false)
+            ProfessionsModel.FAVORITES -> { pfield("level").setInt(v, 1); page(v); pfield("focus").set(v, cat(rail)); press(v, "PAD1") }
+        }
         lay(v)
         return v
     }
+
+    private fun cat(id: Int): Any = Class.forName("com.jrees.wowcompanion.ProfessionsView\$Fk\$Cat").declaredConstructors
+        .first { it.parameterCount == 1 }.apply { isAccessible = true }.newInstance(id)
 
     private fun press(v: ProfessionsView, k: String) {
         page(v)
@@ -195,22 +203,23 @@ class ProfessionsTrackFavShotsTest {
         store(fav = listOf(2152, 2160))
         // the list: a star on every row (gold on the two marked), the cursor on a recipe shows Select's glyph on its star
         val v = room(chosen = 2160)
-        press(v, "PADDLEFT"); press(v, "PADDRIGHT")         // the cursor into the recipes (Chest: Embossed Leather Vest first)
+        press(v, "PAD2")                                    // B: the list, the cursor on the recipe
         save(page(v), "fav_1_rows_and_header_star")
         // the Favorites entry at the rail's top: the two marked recipes
         save(page(room(chosen = 2152, rail = ProfessionsModel.FAVORITES)), "fav_2_favorites_category")
         // nothing marked: grey stars (outlines), the rail's star grey
         store(fav = emptyList())
         save(page(room(chosen = 7126)), "fav_3_none_marked")
-        // the header star is a touch target that sends the fav tap for the chosen recipe (the room's add-on ctl `fav`)
+        // the item's star is a touch target that sends the fav tap for the chosen recipe (the room's add-on ctl `fav`)
         store(fav = emptyList())
         val w = room(chosen = 2152, rail = 2)
         page(w)
         val sent = ArrayList<ProfessionsModel.Tap>()
         w.tapSink = { sent.add(it); true }
         val favCol = ProfessionsStore.overview!!.ctl["fav"]!!
-        tap(w, W - 24f - 26f, 120f + RoomTabRow.DY)             // the header's star (x1 - 26, 120; the page is drawn RoomTabRow.DY lower)
-        assertTrue("a touch on the header's star sends ctl fav (${sent.map { "${it.row}:${it.col}" }})", sent.any { it.row == "prof" && it.col == favCol })
+        // its line under the item's words (the slim list 300 + 30, the foot's top 158 over the page's end; the page is drawn RoomTabRow.DY lower)
+        tap(w, 300f + 30f + 22f, 1080f - Strip.HEIGHT - RoomTabRow.DY - 158f - 122f + 28f + RoomTabRow.DY)
+        assertTrue("a touch on the item's star sends ctl fav (${sent.map { "${it.row}:${it.col}" }})", sent.any { it.row == "prof" && it.col == favCol })
         // Select with the cursor on the recipe's side (its Track box) turns the header's star too
         sent.clear()
         val track = Class.forName("com.jrees.wowcompanion.ProfessionsView\$Fk\$Track").getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)

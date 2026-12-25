@@ -5959,8 +5959,8 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                     // (round 2: and that room's own state - its tab, page, scroll - laid on it: the game's window is still on that tab)
                     got?.let { if (room == Room.HOME) { show(Room.valueOf(it), adopt = true); roomKeeper(Room.valueOf(it))?.restoreUi(restoreUi) } }
                     // (round 3: Professions' search keyboard was up in the old host and its room is not laid back - the add-on still
-                    // keeps B the room's for it: told "nokbd" once)
-                    if (got == null && want == Room.PROFESSIONS.name && restoreUi["kb"] == "1") ProfessionsView.kbdOff(this)
+                    // keeps B the room's for it: told "nokbd" once; issue 752: an open category or recipe there the same)
+                    if (got == null && want == Room.PROFESSIONS.name && (restoreUi["kb"] == "1" || restoreUi["bkept"] == "1")) ProfessionsView.kbdOff(this)
                     restoreUi = emptyMap()
                 }
                 if (current) hiddenSince.keys.retainAll { it == holderNow }

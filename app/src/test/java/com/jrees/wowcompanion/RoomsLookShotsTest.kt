@@ -210,7 +210,7 @@ class RoomsLookShotsTest {
     }
 
     /** the real room: [open] the profession shown (0 = the Overview), [chosen] its recipe */
-    private fun professions(open: Int, chosen: Int? = null): ProfessionsView {
+    private fun professions(open: Int, chosen: Int? = null, level: Int = 3): ProfessionsView {
         val now = System.currentTimeMillis()
         // every book seen while its profession was open (their counts on the Overview's cards), the last one is open now
         ProfessionsStore.onProf(profDoc(SMITH, null), now)
@@ -226,6 +226,9 @@ class RoomsLookShotsTest {
             ProfessionsView::class.java.getDeclaredMethod("goTo", Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(v, open)
             @Suppress("UNCHECKED_CAST")
             if (chosen != null) (f(v, "chosen").get(v) as HashMap<Int, Int>)[open] = chosen
+            // issue 752: the page's levels (3 = the recipe open, 2 = its category's list, 1 = the categories)
+            if (chosen != null && level > 1) v.showRecipe(open, chosen, entering = false)
+            if (level == 2) f(v, "level").setInt(v, 2)
         }
         v.refresh(); frame(v)
         return v
@@ -238,11 +241,11 @@ class RoomsLookShotsTest {
 
     @Test fun professionsShots() {
         shot("professions_1_recipe_selected", professions(SMITH, 3491).also { profCursor(it, "Create") })
-        shot("professions_2_cursor_on_recipe", professions(SMITH, 2742).also { profCursor(it, "Rec", 2742) })
+        shot("professions_2_cursor_on_recipe", professions(SMITH, 2742, 2).also { profCursor(it, "Rec", 2742) })
         shot("professions_3_overview", professions(0))
         shot("professions_4_mining", professions(MINING, 2659).also { profCursor(it, "Tab", MINING) })
-        shot("professions_5_cooking", professions(COOKING, 2795).also { profCursor(it, "Rec", 2795) })
-        shot("professions_6_cursor_on_category", professions(SMITH, 2665).also { profCursor(it, "Cat", 1) })
+        shot("professions_5_cooking", professions(COOKING, 2795, 2).also { profCursor(it, "Rec", 2795) })
+        shot("professions_6_cursor_on_category", professions(SMITH, 2665, 1).also { profCursor(it, "Cat", 1) })
         ProfessionsStore.onProf(profDoc(0, null, learned = false, mode = "book"), System.currentTimeMillis())
         shot("professions_7_empty_none_learned", ProfessionsView(app).also { it.tapSink = { true } })
         // First Aid was never opened in the game: its page has no recipes to show yet
