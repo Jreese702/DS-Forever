@@ -177,6 +177,14 @@ for key, call in (("PAD1", ["PurchaseRank 3"]), ("PAD4", []), ("PADDDOWN", [])):
     L2.execute('BK.press("%s")' % key)
     chk("4d. %s again acts" % key, calls(L2)[c0:] == call and (key != "PADDDOWN" or last(L2, 'talentsctl')['c'].get('focus') == "foot"), calls(L2)[c0:])
 
+# the bottom buttons remember the talent they were reached from; after a school change that one is not on show any more
+L3 = world()
+row(L3, "talentn", 0)
+L3.execute('local s = WowCompanion.talentsCtl.state(); s.focus, s.foot, s.from = "foot", 1, 1')
+row(L3, "talents", 7)
+L3.execute('BK.press("PADDUP")')
+chk("4e. Up from the bottom buttons stays on the school on show", last(L3, 'talentsel').get('sch') == 2, last(L3, 'talentsel'))
+
 # 5. the echo
 k0 = len(docs(L, 'talentsel'))
 row(L, "talentn", 0)

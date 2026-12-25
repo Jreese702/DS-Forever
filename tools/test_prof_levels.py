@@ -94,7 +94,8 @@ WowCompanion = {
             end,
             describe = function() return { rows = { prof = 37 } } end, onLayout = function() end, retain = function() end },
     capture = { version = 17,
-                take = function(g, spec) SPECS[#SPECS + 1] = spec; return true end,
+                -- as Interact.lua: in a fight a holder's own re-take is refused
+                take = function(g, spec) if COMBAT then return false, "combat" end SPECS[#SPECS + 1] = spec; return true end,
                 release = function() return true end,
                 state = function() return { holder = "professions" } end,
                 bnext = function(g, w) BNEXT = w end,
@@ -228,6 +229,15 @@ L.execute('ROWS.prof("kbd"); run(0.1); craft(); COMBAT = true; N = #SPECS; ST.bu
 check(L.eval('#SPECS') == L.eval('N') and L.eval('lastSpec().back') == STOP, "the craft ends in a fight: nothing is re-taken in it")
 L.execute('COMBAT = false; tick()')
 check(L.eval('lastSpec().back') is None, "after the fight B is the room's")
+L.execute('ROWS.prof("nokbd"); run(0.1)')
+
+# a category opened just as a fight starts: refused, and the room still knows that it holds
+L.execute('COMBAT = true; N = #SPECS; ROWS.prof("page"); run(0.1)')
+check(L.eval('lastAck("page").ok') is not True and L.eval('lastAck("page").why') == "combat", "page in a fight is refused")
+L.execute('tick()')
+check(L.eval('lastDoc().held') is True and L.eval('lastDoc().kbd') is None, "... the room still holds the controller, B not yet its own")
+L.execute('COMBAT = false; ROWS.prof("page"); run(0.1)')
+check(L.eval('lastSpec().back') is None and L.eval('#SPECS') == L.eval('N') + 1, "after the fight the same tap gives B to the room")
 L.execute('ROWS.prof("nokbd"); run(0.1)')
 
 # a capture that refuses the cancel

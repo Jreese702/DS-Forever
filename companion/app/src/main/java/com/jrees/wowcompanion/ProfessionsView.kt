@@ -292,6 +292,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         return selWait == 0 || SystemClock.uptimeMillis() - selWaitAt >= SEL_WAIT
     }
 
+    /** X makes the recipe under the cursor: on the list's page it does nothing from the tabs, the filter or the search box (a finger on
+     *  Create still works there: it names its recipe) */
+    private fun xMakes(): Boolean = level != 2 || !(focus is Fk.Tab || focus == Fk.Filter || focus == Fk.Search)
+
     // what the room is waiting for from the game
     private var opening = 0; private var openingAt = 0L
     /** p28: the tracking tap in flight (the button's profession and index) and when; the last tracking refusal (the book's header) */
@@ -625,13 +629,22 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
     override fun dispatchDraw(c: Canvas) {
         super.dispatchDraw(c)
         micHit = null
-        if (kbOpen || search.visibility != VISIBLE || ProfessionsStore.overview?.held != true || focus != Fk.Search) return
+        boxLit = boxLights()
+        if (!boxLit) return
         val r = RectF(search.left.toFloat(), search.top.toFloat(), search.right.toFloat(), search.bottom.toFloat())
         UiKit.focus(c, r)
         micHit = VoiceUi.boxGlyphs(c, r.right - 14f, r.centerY(), 40f, VoiceUi.micShown(context)).mic
     }
 
+    /** the gold box is this view's own drawing, and the cursor's moves redraw only the board under it (a child's invalidate does not run
+     *  this view's drawing again): the board compares after each drawing and asks for it ([Board.settled]) */
+    private fun boxLights() = !kbOpen && !board.sliding && search.visibility == VISIBLE && ProfessionsStore.overview?.held == true && focus == Fk.Search
+    private var boxLit = false
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        // the filter's menu closes on a touch anywhere else, also on the search box, which is no part of the board
+        if (e.actionMasked == MotionEvent.ACTION_DOWN && filterOpen && search.visibility == VISIBLE
+            && e.x >= search.left && e.x < search.right && e.y >= search.top && e.y < search.bottom) { shutFilter(); return true }
         if (e.actionMasked == MotionEvent.ACTION_DOWN && !kbOpen && micHit?.contains(e.x, e.y) == true) { openKb(voice = true); return true }
         return super.dispatchTouchEvent(e)
     }
@@ -927,7 +940,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 if (ProfessionsStore.overview?.held != true) null
                 else when (k) {
                     "PAD1" -> focus?.takeIf { f -> board.nav.any { it.key == f && it.act != null } }
-                    "PAD3" -> if (!(focus == Fk.Search && VoiceUi.micShown(context)) && viewed != 0 && board.nav.any { it.key == Fk.Create && it.act != null }) Fk.Create else null
+                    "PAD3" -> if (!(focus == Fk.Search && VoiceUi.micShown(context)) && viewed != 0 && xMakes() && board.nav.any { it.key == Fk.Create && it.act != null }) Fk.Create else null
                     "PAD4" -> if (viewed != 0 && board.nav.any { it.key == Fk.Track && it.act != null }) Fk.Track else null
                     else -> null
                 }
@@ -967,7 +980,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // ---- the slide between two levels ([LevelSlide]); only on a hardware canvas and only while the system's animations are on
         private var slide: Any? = null
         private var slideFrom = 0                                 // the level the kept picture shows; 0 = none kept
-        private var slideAt = 0L; private var slideUp = false; private var sliding = false
+        private var slideAt = 0L; private var slideUp = false; var sliding = false; private set
         /** the level changed and has not been drawn yet: the touch boxes and the cursor's stops are gone until it is */
         var stale = false; private set
         /** the next drawing brings the cursor into view */
@@ -1031,6 +1044,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 if (a != listScroll || b != railScroll) paint(c)
             }
             stale = false
+            if (boxLights() != boxLit) this@ProfessionsView.post { this@ProfessionsView.invalidate() }
             if (early.isNotEmpty()) post { if (!stale) { val l = early.toList(); early.clear(); for (k in l) pressed(k) } }
         }
 
@@ -2099,7 +2113,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (selWait != 0 && now - selWaitAt < SEL_WAIT) postInvalidateDelayed(SEL_WAIT - (now - selWaitAt) + 10L)
             if (lv == 3) {
                 val all = M.createAll(ov, prof, book, r, counts)
-                val allLabel = M.fill(ov?.word("createAllFmt", "%s (%d)") ?: "%s (%d)", ov?.word("createAll", "Create All") ?: "Create All", can)
+                val allLabel = M.fill(ov?.word("createAllFmt", "%s (%d)") ?: "%s (%d)", Tr.t(ov?.word("createAll", "Create All") ?: "Create All"), can)
                 val allBox = RectF(fx + 28f, by, fx + 248f, by + bh)
                 val allGo = all.enabled && !inFlight && may
                 // a press stays DOWN its PRESS_MIN_MS although the tap it sent greys the button at once (inFlight)
@@ -2486,7 +2500,12 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         }
         val k = msg.optString("k")
         // B was the game's own close button: the game has closed its window and the controller went back with "B"
-        if (k == "BACK") { leftByB = true; closeKb(); onLeave(); return }
+        // (a level opened just before: its `page` may still be on its way and would take the controller again for a room already left.
+        // Taps go out in order, so this `free` lands after it)
+        if (k == "BACK") {
+            if (bOurs) send(M.freeTap(ProfessionsStore.overview))
+            leftByB = true; closeKb(); onLeave(); return
+        }
         // the keyboard (its voice page) is up: its presses are the app's own reader's ([onPadKey]); the relayed copy is dropped
         // each of them once, the one that closed it too, although the keyboard is gone when it comes ([owed])
         val now = SystemClock.uptimeMillis()
@@ -2534,7 +2553,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 else if (!bComing()) onLeave()          // (a B pressed before the add-on gave B back: the next one is the game's own close)
             // X on the search box: its voice page (Voice typing off: X is Create there too, as before)
             "PAD3" -> if (focus == Fk.Search && VoiceUi.micShown(context)) openKb(voice = true)
-                else if (viewed != 0) board.nav.firstOrNull { it.key == Fk.Create }?.act?.let { board.flash(Fk.Create); it() }   // X = Create
+                else if (viewed != 0 && xMakes()) board.nav.firstOrNull { it.key == Fk.Create }?.act?.let { board.flash(Fk.Create); it() }   // X = Create
             // Y: By type / By skill on the first page, Track recipe on an open recipe
             "PAD4" -> if (viewed != 0 && level == 1 && ProfessionsStore.book(viewed) != null) turnSort() else if (viewed != 0) board.nav.firstOrNull { it.key == Fk.Track }?.act?.let { board.flash(Fk.Track); it() }     // Y = Track
             // Select (add-on p29 holds it for the room): the recipe under the cursor marked / unmarked as a favorite

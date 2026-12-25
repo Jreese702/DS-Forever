@@ -1697,8 +1697,11 @@ CTL.book = function() hold("book") end
 -- p34: `page` while the room already holds = something is open on the page that B leads back from: B the room's, as with `kbd`, but never
 -- "typing": a craft running (or begun later) has B as its cancel until it ends. Also what the app taps when its keyboard closes there. An
 -- app before p34 asks `page` only to take the hold; one that did while holding sees `kbd` in the doc and gives B back
+-- In a fight a room that already holds is refused, as `kbd` is: a re-take there is refused by the capture, and the room would think it
+-- lost a controller it still has. The app asks again after the fight
 CTL.page = function()
-    if ctlr.held and not InCombatLockdown() then ctlr.kbd, ctlr.typing = true, false end
+    if ctlr.held and InCombatLockdown() then return ack("page", nil, false, "combat") end
+    if ctlr.held then ctlr.kbd, ctlr.typing = true, false end
     hold("page")
 end
 CTL.free = function()

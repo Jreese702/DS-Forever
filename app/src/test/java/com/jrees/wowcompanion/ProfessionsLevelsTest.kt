@@ -195,6 +195,64 @@ class ProfessionsLevelsTest {
         assertEquals("two B: two levels", 1, level(v)); assertEquals(0, left)
     }
 
+    @Test fun theGamesOwnCloseRightAfterAnOpeningLetsTheControllerGo() {
+        val v = room()
+        atOnce = false                                                      // the `page` tap is still on its way
+        raw(v, "PAD1"); draw(v)
+        assertEquals("page", ctls().last())
+        raw(v, "BACK")
+        assertEquals("Home", 1, left)
+        assertEquals("a `free` behind the stray `page`", 32, sent.last { it.row == M.ROW_CTL }.col)
+    }
+
+    @Test fun xMakesNothingFromTheTabsTheFilterOrTheSearchBox() {
+        val v = room()
+        press(v, "PAD1")
+        assertEquals(2, level(v))
+        VoiceUi.micForTest(false)
+        try {
+            for (at in listOf("Filter", "Search", "Tab(id=165)")) {
+                val b = f("board").get(v)
+                val key = (b.javaClass.getMethod("getNav").invoke(b) as List<*>).map { it!!.javaClass.getMethod("getKey").invoke(it)!! }
+                    .first { it.toString().replace(Regex(".*\\$|@.*"), "") == at }
+                f("focus").set(v, key); press(v, "PAD3")
+                assertEquals("X on $at", 0, makes())
+            }
+        } finally { VoiceUi.micForTest(null) }
+        press(v, "PADDDOWN", "PADDDOWN", "PADDDOWN")
+        assertTrue(focus(v), focus(v).startsWith("Rec")); press(v, "PAD3")
+        assertEquals("X on a recipe", 1, makes())
+    }
+
+    /** on the device a move redraws only the board; the gold box over the search field is its parent's drawing */
+    @Test fun theSearchBoxLightsAndGoesDarkWithTheCursor() {
+        val v = room(); val b = f("board").get(v) as View
+        val c = Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888))
+        fun lit() = f("boxLit").getBoolean(v)
+        val card = f("focus").get(v)!!
+        assertFalse(lit())
+        val box = (b.javaClass.getMethod("getNav").invoke(b) as List<*>).map { it!!.javaClass.getMethod("getKey").invoke(it)!! }
+            .first { it.toString().replace(Regex(".*\\$|@.*"), "") == "Search" }
+        for ((key, on) in listOf(box to true, card to false)) {
+            f("focus").set(v, key)
+            org.robolectric.Shadows.shadowOf(v).clearWasInvalidated()
+            b.draw(c); ShadowLooper.idleMainLooper()
+            assertTrue("the room itself is drawn again", org.robolectric.Shadows.shadowOf(v).wasInvalidated())
+            draw(v); assertEquals(on, lit())
+        }
+    }
+
+    @Test fun aTouchOnTheSearchBoxOnlyClosesTheFilterMenu() {
+        val v = room()
+        press(v, "PAD1")
+        f("filterOpen").setBoolean(v, true); draw(v)
+        val s = search(v); val t = android.os.SystemClock.uptimeMillis()
+        for (a in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP))
+            v.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t, a, (s.left + s.right) / 2f, (s.top + s.bottom) / 2f, 0))
+        settle(v)
+        assertFalse(f("filterOpen").getBoolean(v)); assertFalse("no keyboard", f("kbOpen").getBoolean(v))
+    }
+
     @Test fun inAFightNothingIsToldAndBKeepsWhatItDid() {
         val v = room()
         says(v) { fight = true }

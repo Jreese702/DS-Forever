@@ -220,7 +220,7 @@ local function pressFoot(key)
     elseif key == "PADDUP" then
         tc.focus = "grid"
         local back = byId(tc.from)
-        if back then t.select(back.id) end
+        if back and back.g == t.school() then t.select(back.id) end   -- not a talent of a school no longer on show
         report("to-grid")
     elseif key == "PAD1" then
         local what = FOOT[tc.foot]
