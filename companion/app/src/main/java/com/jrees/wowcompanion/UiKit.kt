@@ -7423,7 +7423,7 @@ object UiKit {
     // ---------------------------------------------------------------- the talents (camelot's ClassTalentsFrame)
     //
     // The user's picks 2026-09-30: "A, one school at a time", "See and learn". The game's own pieces: the square node in its
-    // states, its arrows, the school pictures, the -c60 tabs, the check mark, Undo / Reset. Spec: wow-companion-design/talents/SPEC.md.
+    // states, its arrows, the school pictures, the -c60 tabs, the check mark, Undo. Spec: wow-companion-design/talents/SPEC.md.
 
     /** a talent's state as the game draws it: LOCKED (its row or arrow not met: the locked frame), OPEN (can take a point), PART (some
      *  points, none to spend now: the game's Normal), FULL (every point), STAGED (a point added but not applied yet: the green glow),
@@ -7557,7 +7557,7 @@ object UiKit {
         return x - pl.measureText(label)
     }
 
-    /** a red button over [r] with the kit picture [name] in its middle and no word (the talents' Undo `talent_undo`, Reset `talent_reset`) */
+    /** a red button over [r] with the kit picture [name] in its middle and no word (the talents' Undo `talent_undo`) */
     fun iconButton(c: Canvas, r: RectF, name: String, state: Button = Button.UP, waiting: Boolean = false) {
         iconButtonP(c, r, name, state, waiting)
         if (waiting) waitOverlay(c, r)
