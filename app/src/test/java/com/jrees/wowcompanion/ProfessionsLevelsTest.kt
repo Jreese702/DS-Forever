@@ -332,7 +332,7 @@ class ProfessionsLevelsTest {
         assertFalse(M.needsTrainer(s(149, 150)))
         assertFalse("nothing above 300", M.needsTrainer(s(300, 300)))
         assertFalse("not known", M.needsTrainer(s(0, 0)))
-        rank = 150; max = 150; game()
+        rank = 150; max = 150; game(); book(30)
         val v = room(); press(v, "PAD4"); draw(v, "1_skill_cap")
     }
 
@@ -351,7 +351,8 @@ class ProfessionsLevelsTest {
         // the game forgets the recipe (unlearned): no crash, a place that exists
         book(30, skip = setOf(24)); v.refresh(); settle(v)
         assertTrue(focus(v), focus(v) != "Rec(id=1024)")
-        press(v, "PAD2"); assertEquals(2, level(v))
+        assertEquals("its list, not an empty page", 2, level(v)); assertEquals(View.VISIBLE, search(v).visibility)
+        press(v, "PAD2"); assertEquals(1, level(v))
     }
 
     @Test fun theSearchFindsInEveryCategoryAndGoesBackWhereItBegan() {
@@ -423,7 +424,7 @@ class ProfessionsLevelsTest {
         v.pickFromLevelSmith(1003, "Recipe 03"); settle(v)                  // a grey one, which that filter hides
         assertEquals("LevelSmith's pick: open", 3, level(v)); assertEquals(1003, chosen(v)); assertFalse(f("onlySkillUp").getBoolean(v))
         // another profession: its own first level; one never seen: its page, no level to go back from
-        open = 197; game(); v.shoulder(1); settle(v)
+        open = 197; game(); v.shoulder(true); settle(v)
         assertEquals(197, f("viewed").getInt(v)); assertEquals(1, level(v))
         press(v, "PAD2"); assertEquals(1, left)
     }
@@ -433,6 +434,19 @@ class ProfessionsLevelsTest {
         press(v, "PAD1", "PAD1")
         v.leave(); v.enter(); settle(v)
         assertEquals(1, level(v)); assertNull(f("tipShut").get(v))
+    }
+
+    /** stutter is the owner's top priority: a page nothing happens on is not drawn again, on any level */
+    @Test fun anIdlePageIsNotRedrawn() {
+        val v = room()
+        var n = 0
+        v.viewTreeObserver.addOnDrawListener { n++ }
+        for (lv in 1..3) {
+            assertEquals(lv, level(v))
+            later(500); n = 0; later(3000)
+            assertEquals("level $lv, three quiet seconds", 0, n)
+            press(v, "PAD1")
+        }
     }
 
     @Test fun theScreensInSpanishAndFrench() {

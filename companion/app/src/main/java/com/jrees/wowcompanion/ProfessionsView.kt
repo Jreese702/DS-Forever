@@ -2678,6 +2678,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         val ov = ProfessionsStore.overview
         val t = M.favTap(ov)
         if (t == null || book.foreign) { message = "unavailable"; messageAt = SystemClock.uptimeMillis(); board.invalidate(); return }
+        // a finger on another row than the cursor's: the cursor comes to it (Create and the choice are the cursor's recipe)
+        if (level == 2 && focus != Fk.Rec(id) && board.nav.any { it.key == Fk.Rec(id) }) { focus = Fk.Rec(id); lastRow = focus }
         if (chosen[book.id] != id) choose(book, id)
         if (ov?.sel != id && selSentFor != id) return
         send(t)

@@ -234,7 +234,8 @@ class ProfessionsGuideRoomTest {
         assertEquals(M.GUIDE, shown(v))
         for (f in listOf("guide", "guideJson")) ProfessionsStore::class.java.getDeclaredField(f).apply { isAccessible = true }.set(ProfessionsStore, null)
         draw(v)
-        assertEquals("the chosen recipe's category", 2, shown(v))
+        assertEquals("eight recipes and no Guide: the one list", M.ALL, shown(v)); assertEquals(2, level(v))
+        assertEquals("... on the recipe it was at", 2152, chosen(v))
     }
 
     @Test fun theGuideTabInSpanishAndFrenchAndGrey() {
