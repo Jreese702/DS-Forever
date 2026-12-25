@@ -2907,7 +2907,27 @@
 "There is nothing to apply": "No hay nada que aplicar",
 "The game doesn't allow changes right now": "El juego no permite cambios ahora mismo",
 "In combat: Apply waits": "En combate: Aplicar espera",
-"Apply these Legacy changes?": "¿Aplicar estos cambios de Legado?"
+"Apply these Legacy changes?": "¿Aplicar estos cambios de Legado?",
+"By type": "Por tipo",
+"By skill": "Por habilidad",
+"Categories": "Categorías",
+"Search results": "Resultados",
+"Gives a point": "Da un punto",
+"Likely gives a point": "Probablemente da un punto",
+"Sometimes gives a point": "A veces da un punto",
+"No more points": "No da más puntos",
+"Likely": "Probable",
+"Sometimes": "A veces",
+"Missing reagents": "Faltan componentes",
+"A trainer has to raise your limit before anything gives points": "Un instructor debe subir tu límite para que algo dé puntos",
+"once it is open in the game": "cuando esté abierta en el juego",
+"1 recipe": "1 receta",
+"Not your own profession": "No es tu profesión",
+"Pick a recipe": "Elige una receta",
+"Needs the add-on update": "Hay que actualizar el add-on",
+"Too many": "Demasiados",
+"One item at a time": "Un objeto a la vez",
+"The tap pad is full": "El panel de toques está lleno"
 },
 "templates": {
 "%s acts on the game's selection": "%s actúa sobre la selección del juego",
@@ -3382,6 +3402,11 @@
 "%s added, %s taken out, %s left unspent": "%s añadidos, %s quitados, %s sin gastar",
 "%s point spent, %s left unspent": "%s punto gastado, %s sin gastar",
 "%s points spent, %s left unspent": "%s puntos gastados, %s sin gastar",
-"Rank %s/%s  (%s not applied yet)": "Rango %s/%s  (%s sin aplicar)"
+"Rank %s/%s  (%s not applied yet)": "Rango %s/%s  (%s sin aplicar)",
+"Grey at %s": "Gris a %s",
+"Materials for %s": "Materiales para %s",
+"%s recipes": "%s recetas",
+"%s's recipes show here": "Las recetas de %s aparecen aquí",
+"%s is not open in the game": "%s no está abierta en el juego"
 }
 }
