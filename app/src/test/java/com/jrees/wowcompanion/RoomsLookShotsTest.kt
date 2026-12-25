@@ -471,10 +471,10 @@ class RoomsLookShotsTest {
     @Test fun talentsShots() {
         shot("talents_1_arms_selected", talents(1, twoHanded))
         shot("talents_2_arms_locked_selected", talents(1, mortal))
-        shot("talents_3_arms_points_staged", talents(1, twoHanded, mapOf(110 to 2)))
+        shot("talents_3_arms_points_staged", talents(1, twoHandedFull, mapOf(110 to 2)))
         shot("talents_4_fury_arrows", talents(2, flurry))
         shot("talents_5_protection_cursor_on_tab", talents(3, shield, ctl = obj("focus" to "schools", "tab" to 3)))
-        shot("talents_6_apply_box", talents(1, twoHanded, mapOf(110 to 2), obj("focus" to "foot", "foot" to 3, "box" to "apply")))
+        shot("talents_6_apply_box", talents(1, twoHandedFull, mapOf(110 to 2), obj("focus" to "foot", "foot" to 3, "box" to "apply")))
         shot("talents_7_empty_low_level", TalentsView(app) { _, _ -> }.also { it.held = true; it.update(talentDoc(low = true)) })
         shot("talents_8_empty_waiting", TalentsView(app) { _, _ -> })
         Theme.use("oled_bronze")
