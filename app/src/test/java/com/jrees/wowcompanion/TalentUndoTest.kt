@@ -50,15 +50,16 @@ class TalentUndoTest {
     }
 
     /** school 1: talent 11 (3 of 5 [on] of them not applied yet) and 12 (nothing in it); school 2: talent 21 */
-    private fun tree(on: Int = 0, staged: Boolean = on > 0, edit: Boolean = true): TalentsModel.Tree {
+    private fun tree(on: Int = 0, staged: Boolean = on > 0, edit: Boolean = true, low: Int = 0, have: Int = 5): TalentsModel.Tree {
         fun node(id: Int, g: Int, c: Int, r: Int, rk: Int, a: Int) = JSONObject().put("id", id).put("g", g).put("c", c).put("r", r).put("rk", rk).put("a", a)
             .put("p", rk).put("max", 5).put("st", if (rk > 0) "part" else "open").put("cp", true).put("cr", rk > 0).put("n", "Talent $id")
             .apply { if (rk > a) put("pend", "+") }
         val groups = JSONArray()
         for ((i, s) in listOf("Arms", "Fury", "Protection").withIndex()) groups.put(JSONObject().put("id", 500 + i).put("n", s).put("i", 0).put("spent", 0))
         return TalentsModel.parse(JSONObject().put("type", "talents").put("v", "t11").put("t", JSONObject().put("lvl", 60).put("use", true).put("g", 1).put("ng", 1)
-            .put("staged", staged).put("edit", edit).put("pool", JSONObject().put("have", 5).put("max", 51).put("spent", 30)).put("groups", groups)
-            .put("nodes", JSONArray().put(node(11, 1, 0, 0, 3, 3 - on)).put(node(12, 1, 1, 0, 0, 0)).put(node(21, 2, 0, 0, 0, 0)))))!!
+            .put("staged", staged).put("edit", edit).put("pool", JSONObject().put("have", have).put("max", 51).put("spent", 30)).put("groups", groups)
+            .put("nodes", JSONArray().put(node(11, 1, 0, 0, 3, 3 - on)).put(node(12, 1, 1, 0, 0, 0)).put(node(21, 2, 0, 0, 0, 0))
+                .apply { if (low > 0) put(node(13, 1, 1, low, 5, 5)) })))!!
     }
 
     private fun room(t: TalentsModel.Tree = tree()): TalentsView {
@@ -145,6 +146,36 @@ class TalentUndoTest {
         finger(v, ADD); assertTrue(tapped().isEmpty())
         v.chosen(12, 1); finger(v, ADD); assertTrue(tapped().isEmpty())
         v.chosen(11, 1); finger(v, ADD); assertEquals(listOf(TalentsModel.PAD_ADD), tapped())
+    }
+
+    /** issue 752's look: a tree of seven rows (every class's) stands on the ground whole, its last talent answers a finger without a scroll */
+    @Test fun sevenRowsFitWithoutAScroll() {
+        val v = room(tree(low = 6))
+        pixels(v)                                                             // drawn once, every row
+        finger(v, 272f to 850f)
+        assertEquals(listOf(1 + 4 * 6), tapped())
+        finger(v, 272f to 915f)
+        assertTrue("under the last row", tapped().isEmpty())
+        val long = room(tree(low = 8))                                        // nine rows: the last one only after a drag
+        val t = SystemClock.uptimeMillis()
+        for ((a, y) in listOf(MotionEvent.ACTION_DOWN to 800f, MotionEvent.ACTION_MOVE to 700f, MotionEvent.ACTION_MOVE to 200f, MotionEvent.ACTION_UP to 200f))
+            MotionEvent.obtain(t, t, a, 500f, y, 0).let { long.onTouchEvent(it); it.recycle() }
+        finger(long, 272f to 850f)
+        assertEquals(listOf(1 + 4 * 8), tapped())
+    }
+
+    /** the line under the buttons: the trainer only where both are grey for that reason, never on a talent that still takes a point */
+    @Test fun theLineUnderTheButtonsSaysWhy() {
+        fun line(t: TalentsModel.Tree, id: Int): String? {
+            val v = room(t); v.chosen(id, 1)
+            val m = TalentsView::class.java.getDeclaredMethod("status", TalentsModel.Tree::class.java, TalentsModel.Node::class.java).apply { isAccessible = true }
+            return (m.invoke(v, t, TalentsModel.find(t, id)) as Pair<*, *>?)?.first as String?
+        }
+        assertEquals("Applied points only come out at a class trainer", line(tree(low = 6), 13))
+        assertNull("it still takes a point", line(tree(low = 6), 11))
+        assertEquals("No talent points left", line(tree(have = 0), 11))
+        assertEquals("1 point not applied yet", line(tree(on = 1), 11))
+        assertEquals("2 points not applied yet", line(tree(on = 2, low = 6), 13))
     }
 
     @Test fun aRefusedApplySaysSo() {
