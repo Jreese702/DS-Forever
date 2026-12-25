@@ -429,6 +429,57 @@ class ProfessionsLevelsTest {
         press(v, "PAD2"); assertEquals(1, left)
     }
 
+    /** Make Space's end and the way back from an enchant's item pick: the open recipe, Create under the cursor / the page as it was left */
+    @Test fun makeSpaceAndTheItemPickComeBackToTheOpenRecipe() {
+        val v = room()
+        press(v, "PAD1", "PAD1")
+        v.onAck(JSONObject().put("type", "profack").put("op", "space").put("ok", false).put("res", "room")); settle(v)
+        assertEquals(3, level(v)); assertEquals("Create", focus(v))
+        press(v, "PAD1"); assertEquals("A there makes the open recipe", 1, makes()); assertEquals(1027, sel)
+        // the enchant asks for its item: the Bags room, then back
+        var picks = 0; v.onPickItem = { picks++; true }
+        v.onAck(JSONObject().put("type", "profack").put("op", "ench").put("ok", true).put("pick", true))
+        assertEquals(1, picks)
+        v.leave(); assertTrue(v.picking)
+        kbd = false; game(); sent.clear()                                  // (the leave's `free` gave B back in the add-on)
+        v.enter(); settle(v)
+        assertEquals("the page it left", 3, level(v)); assertEquals(1027, chosen(v)); assertEquals("B the room's again", 1, kbds())
+    }
+
+    /** a rebuilt screen (the bottom grid's return): the open recipe, its category and B as they were */
+    @Test fun aRebuiltScreenOpensTheSameRecipe() {
+        val v = room()
+        press(v, "PADDDOWN", "PAD1", "PADDDOWN", "PAD1")
+        val id = chosen(v); val cat = entry(v)
+        val kept = v.keepUi()
+        val again = room()
+        assertEquals(1, level(again))
+        again.restoreUi(kept); settle(again)
+        assertEquals(3, level(again)); assertEquals(id, chosen(again)); assertEquals(cat, entry(again)); assertEquals("Rec(id=$id)", focus(again))
+        assertEquals("the add-on kept B for it all along: nothing told", 0, kbds() + nokbds())
+        press(again, "PAD2"); assertEquals(2, level(again))
+    }
+
+    /** words longer than their place: a stop of the cursor, Up / Down go through all of them */
+    @Test fun longWordsAreReachedByScrolling() {
+        val tip = JSONArray(); for (i in 0 until 40) tip.put(JSONObject().put("t", "A line of the item's own words, number $i"))
+        val o = JSONObject().put("type", "profrec").put("who", "Hero-Realm").put("id", 165).put("name", "Leatherworking").put("rank", 92).put("max", 150)
+            .put("cats", JSONArray().put(JSONObject().put("id", 1).put("name", "Materials").put("ord", 0)))
+            .put("r", JSONArray().put(JSONObject().put("id", 1000).put("name", "Long one").put("cat", 1).put("diff", 1).put("slot", 1).put("tip", tip)
+                .put("reag", JSONArray().put(JSONObject().put("item", 2318).put("need", 1).put("name", "Light Leather")))))
+        ProfessionsStore.onBook(o, System.currentTimeMillis())
+        val v = room()
+        press(v, "PAD1", "PADDRIGHT"); assertEquals("Made", focus(v))
+        press(v, "PADDDOWN"); assertEquals("Text", focus(v))
+        draw(v, "3_long")
+        var steps = 0
+        while (focus(v) == "Text" && steps < 40) { press(v, "PADDDOWN"); steps++ }
+        assertTrue("it took some scrolling ($steps)", steps > 3)
+        val b = f("board").get(v); fun n(name: String) = b.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(b)
+        assertEquals("to the very end", (n("detailHeight") as Float) - (n("textBox") as android.graphics.RectF).height(), f("detailScroll").getFloat(v), 1f)
+        assertEquals("then on to the next stop", "Reag(i=0)", focus(v))
+    }
+
     @Test fun theRoomEnteredAgainStartsOnTheFirstPage() {
         val v = room()
         press(v, "PAD1", "PAD1")

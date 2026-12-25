@@ -993,7 +993,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             c.drawColor(Theme.ink)
             val ov = ProfessionsStore.overview
             val prof = if (viewed != 0) profession(viewed) else null
-            if (viewed != 0 && prof == null) { viewed = 0; level = 1; cancelPick() }                 // unlearned since: back to the book
+            if (viewed != 0 && prof == null) { viewed = 0; level = 1; cancelPick(); tipSync.post { layoutSearch(); syncTipB() } }   // unlearned since: back to the book
             val book = if (viewed != 0) ProfessionsStore.book(viewed) else null
             val title = if (viewed == 0) ov?.word("title", "Professions") ?: "Professions" else prof?.name ?: ""
             val note = if (viewed != 0) M.seenAgo(System.currentTimeMillis(), ProfessionsStore.seenAt(viewed), live(viewed)) else null
@@ -1514,7 +1514,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // ---- LEVEL 3: the recipes in a slim column, the open one beside them
         private fun drawSlimRecipes(c: Canvas, book: M.Book, rows: List<M.Row>, entry: M.RailEntry?, cur: Int, recipe: M.Recipe, h: Float, ov: M.Overview?) {
             backHead(c, if (cur == M.SEARCH) "Search results" else entry?.name ?: "", LV_RECS - 104f, ov)
-            listBox.set(0f, 150f, LV_RECS - 4f, h - 14f)
+            // whole rows, and room for the arrow under them
+            listBox.set(0f, 150f, LV_RECS - 4f, LIST_TOP + maxOf(1, ((h - 44f - LIST_TOP) / LV_ROW).toInt()) * LV_ROW)
             listHeight = rows.size * LV_ROW
             val seen = listBox.bottom - LIST_TOP
             listScroll = listScroll.coerceIn(0f, maxOf(0f, listHeight - seen))
