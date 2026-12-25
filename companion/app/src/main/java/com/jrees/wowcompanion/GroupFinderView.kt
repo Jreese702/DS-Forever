@@ -1406,7 +1406,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         for (p in who.players) {
             val r = RectF(12f, y, list.right - 12f, y + LINE_H)
             if (r.bottom >= area.top && r.top <= area.bottom)
-                UiKit.playerLine(c, r, "", p.name, Theme.classColourOf(p.classFile), whoLine2(p), whoChosen == p.name,
+                UiKit.playerLine(c, r, "", p.name, if (whoChosen == p.name) Color.WHITE else Theme.classColourOf(p.classFile), whoLine2(p), whoChosen == p.name,
                     word = p.guild?.let { "<$it>" }, picture = UiKit.classIcon(p.classFile ?: ""),
                     line2Colour = if (whoChosen == p.name) Theme.text else Theme.textDim)
             addClipped(Fk.WhoLine(p.name), r, area) { whoChosen = p.name; invalidate() }
