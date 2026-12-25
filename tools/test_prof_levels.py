@@ -1,10 +1,13 @@
-"""Professions p33 (issue 752, the room's three levels): B IN AN OPEN CATEGORY OR RECIPE. The user, 2026-12-24, on B while crafting there:
+"""Professions p33 / p34 (issue 752, the room's three levels): B IN AN OPEN CATEGORY OR RECIPE. The user, 2026-12-24, on B while crafting there:
 "Cancel the craft" ("Same as today. Press B again to go back a level."). Loads the real WowCompanionProfessions/Professions.lua in Lua 5.1
 with stand-in game functions and drives its control row:
   - ctl kbd (a category is open): B the room's; a craft started there makes B the secure /stopcasting button AT ONCE (no tick between),
     published as `bstop`; when the craft ends B is the room's again, never the game's close; Start is the game's own during the craft;
   - nokbd during the craft: B stays the cancel, and the game's close after it (the first page, as before);
   - kbd DURING a craft (the keyboard, and every use of an older app): B the room's, the craft runs on;
+  - p34: ctl page while the room holds (a level opened, or the keyboard closed, DURING a craft): B stays the cancel, the room's after it;
+  - p34: the close cell's click in an open category lets the controller go at once, the next entry begins with the game's close; a window
+    the game closes by itself there changes nothing;
   - in a fight nothing is re-taken; a capture that refuses the cancel never gets the close button in an open category, and is asked once;
   - the control row still has its 40 columns, none new; no trace.
 Run: python -B tools/test_prof_levels.py
@@ -182,6 +185,44 @@ L.execute('craft()')
 check(L.eval('lastSpec().back') == STOP, "the next craft's B cancels again")
 L.execute('ended(); ROWS.prof("nokbd"); run(0.1)')
 
+# p34: a level opened while a craft runs, from the first page
+L.execute('craft(); run(0.1); N = #SPECS; ROWS.prof("page"); run(0.1); tick()')
+check(L.eval('lastSpec().back') == STOP and L.eval('#SPECS') == L.eval('N') + 1, "page during a craft: B is still the cancel, one re-take",
+      L.eval('lastSpec().back'))
+check(L.eval('lastDoc().kbd') is True and L.eval('lastDoc().bstop') is True, "... and the doc says the room keeps B after it")
+check(L.eval('lastAck("page").ok') is True, "... answered ok")
+L.execute('ended()')
+check(L.eval('lastSpec().back') is None and not L.eval('passHas(lastSpec(), "PAD2")'), "that craft over: B the room's, never the close",
+      L.eval('lastSpec().back'))
+# the keyboard opened and closed over a craft in an open category
+L.execute('craft(); run(0.1); ROWS.prof("kbd"); run(0.1)')
+check(L.eval('lastSpec().back') is None, "the keyboard over it: B the room's")
+L.execute('ROWS.prof("page"); run(0.1)')
+check(L.eval('lastSpec().back') == STOP, "the keyboard closed: B the cancel again", L.eval('lastSpec().back'))
+L.execute('ended()')
+check(L.eval('lastSpec().back') is None, "... and the room's after the craft", L.eval('lastSpec().back'))
+L.execute('ROWS.prof("page"); run(0.1); craft()')
+check(L.eval('lastSpec().back') == STOP, "a level told right after its Create went out: the craft's B is the cancel")
+L.execute('ended(); ROWS.prof("nokbd"); run(0.1)')
+check(L.eval('lastSpec().back') == CLOSE, "back on the first page: the game's close")
+
+# p34: the window goes while a category is open
+L.execute("""
+RELEASED = 0
+WowCompanion.capture.release = function() RELEASED = RELEASED + 1; return true end
+WowCompanion.pad.secureRow = function(ns, n, init, tap, opts) OPENTAP = tap; return {} end
+WowCompanion.professionsOpenRow()
+ROWS.prof("page"); ROWS.prof("page"); run(0.1)
+fire("TRADE_SKILL_CLOSE"); run(0.1)
+""")
+check(L.eval('OPENTAP ~= nil and lastSpec().back == nil'), "an open category, the close cell reachable for the test")
+check(L.eval('RELEASED') == 0, "the game closed its window by itself: the room keeps the controller", L.eval('RELEASED'))
+L.execute('fire("TRADE_SKILL_SHOW"); run(3); fire("TRADE_SKILL_CLOSE"); OPENTAP(0); run(0.01)')
+check(L.eval('RELEASED') == 1, "closed by the room's close cell: let go at once, not after its timer", L.eval('RELEASED'))
+L.execute('run(1); fire("TRADE_SKILL_SHOW"); ROWS.prof("page"); run(0.1)')
+check(L.eval('lastSpec().back') == CLOSE, "the next entry begins with B the game's close", L.eval('lastSpec().back'))
+L.execute('run(3)')
+
 # a fight: bindings cannot change
 L.execute('ROWS.prof("kbd"); run(0.1); craft(); COMBAT = true; N = #SPECS; ST.busy = nil; tick(); tick()')
 check(L.eval('#SPECS') == L.eval('N') and L.eval('lastSpec().back') == STOP, "the craft ends in a fight: nothing is re-taken in it")
@@ -201,7 +242,7 @@ check(L.eval('#SPECS') == L.eval('N'), "... and it is not asked again every tick
 n = L.eval('(function() local n = 0; for _ in pairs(SLOTS.profctl) do n = n + 1 end return n end)()')
 check(n == 40, "the control row still has its 40 columns", n)
 check(L.eval('#TRACE') == 0, "no trace: no binding, macro, CVar or window call", L.eval('#TRACE'))
-check('local PV = "p33"' in SRC and '"Cancel the craft"' in SRC, "the version note quotes the user")
+check('local PV = "p34"' in SRC and '"Cancel the craft"' in SRC, "the version note quotes the user")
 
 print("%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

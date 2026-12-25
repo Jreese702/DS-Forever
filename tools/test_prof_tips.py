@@ -228,7 +228,7 @@ L.execute('C_TradeSkillUI.GetAllRecipeIDs = function() return { 2171 } end; WowC
 check(L.eval('READS[8888]') is None, "closed before its tick: nothing read")
 
 # 9. the tag, the notes, no trace
-check('local PV = "p33"' in SRC and '"profession tooltips dont appear"' in SRC and '"732 profession tooltips"' in SRC,
+check('local PV = "p34"' in SRC and '"profession tooltips dont appear"' in SRC and '"732 profession tooltips"' in SRC,
       "the version tag p31, its note quotes the player and the user's pick")
 check('C_TooltipInfo.GetItemByID' in SRC and 'tipFresh' in SRC, "GetItemByID for the reagents; tipFresh for the send")
 check(L.eval('#TRACE') == 0, "no trace: no binding, macro, CVar or window call",

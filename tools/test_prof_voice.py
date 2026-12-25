@@ -145,7 +145,7 @@ L.execute('N1 = #SPECS; ROWS.prof("nokbd"); run(1)')
 check(L.eval('#SPECS') == L.eval('N1'), "a second nokbd re-takes nothing")
 
 # the close button hidden by the game: B passed to the game (p21), and the keyboard takes that back too
-L.execute('CLOSEVIS = false; ROWS.prof("page"); run(1)')
+L.execute('CLOSEVIS = false; ROWS.prof("free"); ROWS.prof("page"); run(1)')
 check(L.eval('passHas(lastSpec(), "PAD2")'), "page with the close button hidden: B passed to the game (as before)")
 L.execute('ROWS.prof("kbd"); run(1)')
 check(not L.eval('passHas(lastSpec(), "PAD2")') and L.eval('lastSpec().back') is None, "kbd: B no longer passed to the game")
@@ -173,7 +173,7 @@ check(cols["nokbd"] < 40, "still inside the control row's 40 columns", cols["nok
 check(L.eval('#TRACE') == 0, "no trace: no binding, macro, CVar or window call", L.eval('#TRACE'))
 check('p24 (voice1, the user 2026-11-16' in SRC and '"A opens the keyboard, X opens our own voice prompt"' in SRC,
       "the version note quotes the user")
-check("local PV = \"p33\"" in SRC and "p25 (voice1 review, the user 2026-11-16" in SRC, "p25: the tag bumped (now p33), its note quotes the user")
+check("local PV = \"p34\"" in SRC and "p25 (voice1 review, the user 2026-11-16" in SRC, "p25: the tag bumped (now p34), its note quotes the user")
 
 print("%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)
