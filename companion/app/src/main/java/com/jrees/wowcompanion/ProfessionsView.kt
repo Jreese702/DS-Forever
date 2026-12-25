@@ -944,9 +944,18 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             if (next == level) return
             slideFrom = level
             val s = (slide as? LevelSlide) ?: LevelSlide().also { slide = it }
-            s.before(level > next, width, height) { paint(it) }
+            s.before(level > next, width, height) { paint(it); searchBox(it) }
         }
-        fun endSlide() { if (sliding) { sliding = false; invalidate() } }
+        fun endSlide() { if (sliding) { slides(false); invalidate() } }
+        /** the search box is a view of its own over the pages: while they slide it goes with the page it belongs to (it is in the kept
+         *  pictures, [searchBox]), or it would stand still over the recipe sliding under it */
+        private fun slides(on: Boolean) { sliding = on; search.alpha = if (on) 0f else 1f }
+        private fun searchBox(c: Canvas) {
+            if (search.visibility != VISIBLE || search.width <= 0) return
+            c.save(); c.translate(search.left - left - search.scrollX.toFloat(), search.top - top - search.scrollY.toFloat())
+            search.draw(c)
+            c.restore()
+        }
 
         override fun onDraw(c: Canvas) {
             if (slideFrom != 0) startSlide()
@@ -958,7 +967,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     postInvalidateOnAnimation()
                     return
                 }
-                sliding = false
+                slides(false)
             }
             settled(c)
         }
@@ -969,8 +978,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val s = slide as? LevelSlide ?: return
             slideUp = level > from
             val top = maxOf(from, level)
-            s.after(slideUp, if (top == 3) LV_RECS else slimWidth(), if (top == 3) slimWidth() else 0f, 62f + RoomTabRow.DY) { settled(it) }
-            slideAt = SystemClock.uptimeMillis(); sliding = true
+            s.after(slideUp, if (top == 3) LV_RECS else slimWidth(), if (top == 3) slimWidth() else 0f, 62f + RoomTabRow.DY) { settled(it); searchBox(it) }
+            slideAt = SystemClock.uptimeMillis(); slides(true)
         }
         private fun slimWidth() = ProfessionsStore.book(viewed)?.let { if (lists(it).short) 0f else LV_CATS } ?: 0f
 
@@ -1325,6 +1334,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             drawSwitch(c)
             railBox.set(0f, 150f, w, h - STRIP_H)
             val n = ls.rail.size; val cols = if (ls.skill) 1 else 2
+            // whole rows of cards, never the thin line of a cut one under them
+            if (!ls.skill) railBox.bottom = CAT_TOP + maxOf(1, ((railBox.bottom - CAT_TOP) / CAT_PITCH).toInt()) * CAT_PITCH
             val seen = railBox.bottom - CAT_TOP
             // by skill all of it fits: four groups, the Guide and "Other" at most
             val pitch = if (ls.skill) minOf(158f, seen / maxOf(n, 1)) else CAT_PITCH
@@ -1431,18 +1442,22 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         // ---- LEVEL 2: the entries in a slim column (a tap on it, or B, goes back), the open one's recipes
         private fun drawSlimEntries(c: Canvas, ls: Lists, cur: Int, h: Float, ov: M.Overview?) {
             backHead(c, if (ls.skill) "By skill" else "Categories", slimCats - 8f, ov)
-            val box = RectF(0f, 150f, slimCats, h - 20f)
-            val at = ls.rail.indexOfFirst { it.id == cur }
-            val total = ls.rail.size * SLIM_ROW
-            val off = (at * SLIM_ROW - box.height() / 2f + SLIM_ROW / 2f).coerceIn(0f, maxOf(0f, total - box.height() + 12f))
+            val at = ls.rail.indexOfFirst { it.id == cur }; val n = ls.rail.size
+            // all of them when they fit, a little closer if need be; else whole rows round the open one, and an arrow when more follow
+            val space = h - 20f - LIST_TOP
+            val all = n * SLIM_LOW <= space
+            val step = if (all) minOf(SLIM_ROW, space / n) else SLIM_ROW
+            val fit = if (all) n else maxOf(1, ((h - 44f - LIST_TOP) / step).toInt())
+            val first = (at - fit / 2).coerceIn(0, maxOf(0, n - fit))
+            val box = RectF(0f, 150f, slimCats, LIST_TOP + fit * step)
             c.save(); c.clipRect(box)
             for ((i, e) in ls.rail.withIndex()) {
-                val y = LIST_TOP + i * SLIM_ROW - off
-                if (y + SLIM_ROW < box.top || y > box.bottom) continue
-                val r = RectF(6f, y, slimCats - 8f, y + SLIM_ROW - 6f); val on = e.id == cur
+                if (i < first || i >= first + fit) continue
+                val y = LIST_TOP + (i - first) * step
+                val r = RectF(6f, y, slimCats - 8f, y + step - 6f); val on = e.id == cur
                 if (on) UiKit.listLine(c, r, true)
                 val num = UiKit.fitted(if (e.id == M.GUIDE) "" else e.count.toString(), 20f, 18f, 60f)
-                num.draw(c, r.right - 10f, r.centerY(), Theme.textDim, Paint.Align.RIGHT)
+                num.draw(c, r.right - 14f, r.centerY(), Theme.textDim, Paint.Align.RIGHT)
                 val skill = M.isSkill(e.id); val d = M.SKILL - e.id
                 val tx = if (skill) r.left + 46f else r.left + 58f
                 if (skill) {
@@ -1453,9 +1468,10 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 if (e.id == M.GUIDE) { guideMark.color = Theme.gold; c.drawRect(r.left + 1f, r.top + 8f, r.left + 5f, r.bottom - 8f, guideMark) }
                 val word = if (d in 0..3 && skill) M.SKILL_SHORT[d] else e.name
                 val colour = if (skill && d in 0..3) (if (e.count > 0) diffColour(d) else Theme.dim) else if (on) Theme.gold else Theme.text
-                UiKit.fitted(word, 21f, 17f, r.right - 14f - num.width - 6f - tx, two = true).draw(c, tx, r.centerY(), colour, pitch = 21f)
+                UiKit.fitted(word, 21f, 17f, r.right - 18f - num.width - 6f - tx, two = true).draw(c, tx, r.centerY(), colour, pitch = 21f)
             }
             c.restore()
+            if (first + fit < n) UiKit.moveArrowsUpDown(c, RectF(0f, 500f, slimCats, h - 24f), up = false, down = true, size = 18f, width = 28f, around = true)
             hits.add(Hit(RectF(0f, 62f, slimCats, h)) { goBack() })
             edge(c, slimCats, h)
         }
@@ -1590,7 +1606,8 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 nav(Fk.Text, RectF(textBox), null)
                 UiKit.scrollBar(c, RectF(m0 - 4f, textBox.top + 4f, m0 + 6f, textBox.bottom - 4f), detailScroll / detailHeight,
                     minOf(1f, (detailScroll + textBox.height()) / detailHeight), bright = true)
-                if (more) UiKit.moveArrowsUpDown(c, RectF(x0, textBox.top, m0, textBox.bottom - 6f), up = false, down = true, size = 16f, width = 26f, around = true)
+                // (under the cursor its gold box runs through that place, and the bar tells it)
+                if (more && !(ov?.held == true && focus == Fk.Text)) UiKit.moveArrowsUpDown(c, RectF(x0, textBox.top, m0, textBox.bottom - 6f), up = false, down = true, size = 16f, width = 26f, around = true)
             }
 
             // two quiet lines: favourite (Select), Track recipe (Y)
@@ -1715,7 +1732,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                 y += 36f
             }
             fun button(k: String, label: String, act: () -> Unit) {
-                val r = RectF(x0, y, x1, y + 58f)
+                val r = RectF(x0, y, minOf(x1, x0 + GUIDE_BUTTON), y + 58f)     // (a page wide it would be a bar)
                 UiKit.button(c, r, label, if (isDown(Fk.GuideKey(k))) UiKit.Button.DOWN else UiKit.Button.UP, textSize = 22f, waiting = waits(k))
                 stop(k, r, act)
                 y += 66f
@@ -1750,13 +1767,13 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                         val r = RectF(gl, y, gr0, y + 66f)
                         UiKit.listLine(c, r, o.cur || waits(key))
                         val pn = UiKit.bodyPaint(22f, book.recipe(o.rid)?.let { diffColour(it.diff) } ?: Theme.text)
-                        c.drawText(fit(o.name, pn, w - 12f), x0 + 6f, y + 28f, pn)
+                        c.drawText(fit(o.name, pn, w - 36f), x0 + 18f, y + 28f, pn)
                         // (LevelSmith's note is a few phrases joined by dots: each has its own words in es / fr)
                         val sub = if (o.guide) Tr.t("The guide's own") else o.tag?.split(" · ")?.joinToString(" · ") { Tr.t(it) }
                         sub?.let { s ->
-                            val ps = UiKit.bodyPaint(18f, Theme.dim)
-                            fitted(s, ps, w - 12f, 15f)
-                            c.drawText(fit(s, ps, w - 12f), x0 + 6f, y + 54f, ps)
+                            val ps = UiKit.bodyPaint(18f, Theme.textDim)
+                            fitted(s, ps, w - 36f, 15f)
+                            c.drawText(fit(s, ps, w - 36f), x0 + 18f, y + 54f, ps)
                         }
                         stop(key, r) { guideOption(book, o) }
                         y += 70f
@@ -1785,8 +1802,9 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     val t0 = y
                     for (m in part) {
                         val pn = UiKit.numberPaint(20f, Theme.text).apply { textAlign = Paint.Align.RIGHT }
-                        c.drawText("${m.n}", x1, y + 23f, pn)
-                        val nw = w - pn.measureText("${m.n}") - 14f
+                        val sx = minOf(x1, x0 + GUIDE_LIST)
+                        c.drawText("${m.n}", sx, y + 23f, pn)
+                        val nw = sx - x0 - pn.measureText("${m.n}") - 14f
                         val p = UiKit.bodyPaint(20f, Theme.text)
                         val vendor = if (m.vendor) "  " + Tr.t("vendor") else ""
                         val pv = UiKit.bodyPaint(17f, Theme.dim)
@@ -1864,14 +1882,14 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
             val pu = UiKit.bodyPaint(21f, Theme.unusable)
             val sub = ArrayList<Pair<String, Paint>>()
             page.craft?.let { sub.add(it to pl) }
-            page.range?.let { sub.add(it to pd) }
+            page.range?.let { sub.add(it to UiKit.bodyPaint(21f, Theme.textDim)) }
             page.learn?.let { t -> for (l in wrap(t, pu, tw, 2)) sub.add(l to pu) }
             val bh = maxOf(ic + 24f, 14f + name.size * 31f + sub.size * 28f + 12f)
             val box = RectF(gl, y, gr0, y + bh)
             UiKit.listLine(c, box, gr != null && gr.id == recipe?.id)
             guideMark.color = Theme.gold
             c.drawRect(box.left + 2f, box.top + 8f, box.left + 7f, box.bottom - 8f, guideMark)
-            UiKit.slot(c, gr?.let { Icons.get(it.icon) }, box.left + 12f, box.top + 12f, ic)
+            UiKit.slot(c, gr?.let { Icons.get(it.icon) }, box.left + 14f, box.centerY() - ic / 2f, ic)
             var ly = box.top + 14f
             for (l in name) { c.drawText(l, tx, ly - pn.ascent(), pn); ly += 31f }
             for ((t, p) in sub) { c.drawText(fit(t, p, tw), tx, ly - p.ascent(), p); ly += 28f }
@@ -1928,11 +1946,12 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
                     val short = m.have < m.need
                     val pc = UiKit.numberPaint(22f, if (short) Theme.unusable else Theme.ok).apply { textAlign = Paint.Align.RIGHT }
                     val cs = "${m.have}/${m.need}"
-                    c.drawText(cs, x1, y + ms / 2f - (pc.ascent() + pc.descent()) / 2f, pc)
+                    val mx = minOf(x1, x0 + GUIDE_LIST)                    // the numbers near their names
+                    c.drawText(cs, mx, y + ms / 2f - (pc.ascent() + pc.descent()) / 2f, pc)
                     val nx = x0 + ms + 12f
                     val pm = UiKit.bodyPaint(22f, Theme.text)
                     val nm = m.name ?: Tr.t("item ${m.item}")
-                    c.drawText(fit(nm, pm, x1 - pc.measureText(cs) - 12f - nx), nx, y + ms / 2f - (pm.ascent() + pm.descent()) / 2f, pm)
+                    c.drawText(fit(nm, pm, mx - pc.measureText(cs) - 12f - nx), nx, y + ms / 2f - (pm.ascent() + pm.descent()) / 2f, pm)
                     y += ms + 8f
                 }
                 nav(Fk.GuideMats, RectF(gl, top - 4f, gr0, y), null, top - 4f + listScroll - LIST_TOP, y - top + 4f)
@@ -2753,7 +2772,7 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         fun kbdOff(ctx: Context): Boolean = M.kbdTap(ProfessionsStore.overview, false)?.let { t -> GameInput.tap(ctx, ProfessionsStore.pad(), t.row, t.col) } == true
 
         // the three levels (issue 752): the slim entries' and the slim recipes' width, where the first page's cards start and their pitch, a
-        // recipe's row and how many of them level 2 shows, a slim entry's row, the first page's bottom line, a line of the item's words
+        // recipe's row and how many of them level 2 shows, a slim entry's row (and the lowest it may be, so all fit), the first page's bottom line, a line of the item's words
         const val LV_CATS = 244f
         const val LV_RECS = 300f
         const val CAT_TOP = 164f
@@ -2761,8 +2780,12 @@ class ProfessionsView(c: Context) : FrameLayout(c), BLeadsHome, RoomKeep {
         const val LV_ROW = 104f
         const val LV_SEEN = 5
         const val SLIM_ROW = 64f
+        const val SLIM_LOW = 56f
         const val STRIP_H = 48f
         const val TEXT_PITCH = 32f
+        /** the Guide's page: how wide a button and a list of materials is at most */
+        const val GUIDE_BUTTON = 440f
+        const val GUIDE_LIST = 560f
         const val LIST_TOP = 156f
         const val PREFS = "professions_room"
         const val BY_SKILL = "by_skill"
