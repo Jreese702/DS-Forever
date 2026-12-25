@@ -108,6 +108,8 @@ class ProfessionsPassShotsTest {
         (field("chosen").get(v) as HashMap<Int, Int>)[165] = 2152
         @Suppress("UNCHECKED_CAST")
         if (rail != null) (field("railAt").get(v) as HashMap<Int, Int>)[165] = rail
+        page(v)
+        if (field("level").getInt(v) == 1) { v.onPad(JSONObject().put("type", "profpad").put("k", "PAD1").put("n", ++padN)); ShadowLooper.idleMainLooper() }   // the entry open
         lay(v)
         return v
     }
@@ -139,7 +141,7 @@ class ProfessionsPassShotsTest {
         // THE CATEGORY RAIL: the chosen recipe's category (Armor Kits), its favorite starred, the cursor on the recipe
         save(page(room()), "rail_armor_kits")
         // the cursor on the rail (Left), then Up: Materials shown at once
-        room().also { v -> press(v, "PADDLEFT"); press(v, "PADDUP"); save(page(v), "rail_cursor_on_rail") }
+        room().also { v -> press(v, "PAD2"); press(v, "PADDUP"); save(page(v), "rail_cursor_on_rail") }
         // Favorites: the two marked recipes (Light Armor Kit, Handstitched Leather Cloak)
         save(page(room(rail = ProfessionsModel.FAVORITES)), "rail_favorites")
         // Favorites with none: the hint, the cursor on the entry

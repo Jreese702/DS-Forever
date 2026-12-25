@@ -45,10 +45,13 @@ class ProfessionsRailRoomTest {
     private val recipes = listOf(
         Triple(2881, "Light Leather", 1), Triple(3816, "Cured Light Hide", 1), Triple(3817, "Cured Medium Hide", 1),
         Triple(2152, "Light Armor Kit", 2), Triple(2165, "Medium Armor Kit", 2),
-        Triple(7126, "Handstitched Leather Vest", 3), Triple(2160, "Embossed Leather Vest", 3), Triple(3762, "Hillman's Leather Vest", 3))
+        Triple(7126, "Handstitched Leather Vest", 3), Triple(2160, "Embossed Leather Vest", 3), Triple(3762, "Hillman's Leather Vest", 3)) +
+        // (issue 752: a book of up to 20 recipes has no first page)
+        (0 until 14).map { Triple(9000 + it, "Cloak ${'a' + it}", 4) }
     private fun slotOf(id: Int) = recipes.indexOfFirst { it.first == id } + 1
 
-    @Before fun store() {
+    @Before fun store() = store(JSONArray().put(2152))
+    private fun store(fav: JSONArray) {
         Tr.init(app); Settings.init(app)
         val now = System.currentTimeMillis()
         val lw = JSONObject().put("pos", 1).put("id", 165).put("name", "Leatherworking").put("rank", 92).put("max", 150).put("main", true).put("craft", true)
@@ -57,11 +60,11 @@ class ProfessionsRailRoomTest {
             .put("ctl", JSONObject().put("page", 31).put("make:1", 5).put("space", 38).put("fav", 39))
             .put("pad", JSONObject().put("rows", JSONObject().put(M.ROW_CTL, 1).put(M.ROW_SEL, 2).put(M.ROW_OPEN, 3))), now)
         val cats = JSONArray()
-        for ((k, n) in listOf("Materials", "Armor Kits", "Chest").withIndex()) cats.put(JSONObject().put("id", k + 1).put("name", n).put("ord", k))
+        for ((k, n) in listOf("Materials", "Armor Kits", "Chest", "Cloaks").withIndex()) cats.put(JSONObject().put("id", k + 1).put("name", n).put("ord", k))
         val rs = JSONArray()
         for ((id, name, cat) in recipes) rs.put(JSONObject().put("id", id).put("name", name).put("cat", cat).put("diff", 2).put("slot", slotOf(id)))
         ProfessionsStore.onBook(JSONObject().put("type", "profrec").put("id", 165).put("name", "Leatherworking").put("rank", 92).put("max", 150)
-            .put("cats", cats).put("r", rs).put("fav", JSONArray().put(2152)), now)
+            .put("cats", cats).put("r", rs).put("fav", fav), now)
     }
 
     /** [shown]: the rail entry the room shows (null: the chosen recipe's category) */
@@ -115,65 +118,77 @@ class ProfessionsRailRoomTest {
 
     private val favTap = M.ROW_CTL to 39
 
-    @Test fun theDpadWalksTheRailAndItsRecipes() {
+    private fun level(v: ProfessionsView) = field("level").getInt(v)
+
+    @Test fun theDpadWalksTheEntriesAndAOpensTheirRecipes() {
         val v = room()
-        assertEquals("the chosen recipe's category shows", 2, rail(v))
-        press(v, "PADDLEFT")
-        assertEquals("Left from the recipe: its category on the rail", "Cat(id=2)", focus(v))
+        assertEquals("the first page: every category", 1, level(v))
+        assertEquals("the cursor on the chosen recipe's category", "Cat(id=2)", focus(v))
+        // two columns: Favorites, Materials / Armor Kits, Chest / Cloaks
         press(v, "PADDUP")
-        assertEquals("Up on the rail: Materials", "Cat(id=1)", focus(v))
-        assertEquals("... shown at once", 1, rail(v))
+        assertEquals("Up: Favorites, first on the page", "Cat(id=${M.FAVORITES})", focus(v))
         press(v, "PADDRIGHT")
-        assertTrue("Right: into Materials' recipes (${focus(v)})", focus(v)!!.startsWith("Rec(id=") &&
-            recipes.first { "Rec(id=${it.first})" == focus(v) }.third == 1)
-        press(v, "PADDLEFT"); press(v, "PADDUP")
-        assertEquals("Up from Materials: Favorites, first on the rail", "Cat(id=${M.FAVORITES})", focus(v))
+        assertEquals("Right: Materials beside it", "Cat(id=1)", focus(v))
+        assertEquals("nothing is opened by walking", 1, level(v))
+        press(v, "PADDDOWN"); assertEquals("Cat(id=3)", focus(v))
+        press(v, "PADDDOWN"); assertEquals("Down from the longer column: the last one", "Cat(id=4)", focus(v))
+        press(v, "PADDUP"); press(v, "PADDUP"); press(v, "PADDRIGHT")
+        assertTrue("no game action from walking (${taps})", taps.isEmpty())
+        press(v, "PAD1")
+        assertEquals("A: its recipes", 2, level(v)); assertEquals(1, rail(v))
+        assertTrue("... the cursor on one of them (${focus(v)})", recipes.first { "Rec(id=${it.first})" == focus(v) }.third == 1)
+        press(v, "PAD2")
+        assertEquals("B: back, to the same place", 1, level(v)); assertEquals("Cat(id=1)", focus(v))
+        press(v, "PADDLEFT"); press(v, "PAD1")
         assertEquals(M.FAVORITES, rail(v))
-        press(v, "PADDRIGHT")
         assertEquals("Favorites lists the marked recipe", "Rec(id=2152)", focus(v))
         press(v, "PADDDOWN"); press(v, "PADDLEFT")
-        assertTrue("no game action from walking (${taps})", taps.none { it == favTap })
+        assertTrue("no favourite tap from walking (${taps})", taps.none { it == favTap })
     }
 
     @Test fun selectMarksTheRecipeUnderTheCursor() {
         val v = room()
-        press(v, "PADDLEFT"); press(v, "PADDUP"); press(v, "PADDRIGHT")          // Materials' first recipe
+        press(v, "PADDUP"); press(v, "PADDRIGHT"); press(v, "PAD1")               // Materials' first recipe
         val id = Regex("""Rec\(id=(\d+)\)""").find(focus(v)!!)!!.groupValues[1].toInt()
         taps.clear()
         press(v, "PADBACK")
         assertEquals("Select: the recipe selected first, then ctl fav", listOf(M.ROW_SEL to slotOf(id), favTap), taps)
         taps.clear()
-        press(v, "PADDLEFT"); press(v, "PADBACK")
-        assertTrue("Select on the rail: nothing ($taps)", taps.isEmpty())
+        press(v, "PAD2"); press(v, "PADBACK")
+        assertTrue("Select on the first page: nothing ($taps)", taps.isEmpty())
     }
 
-    @Test fun anEmptyFavoritesStartsTheCursorOnItsEntryNeverTheTabs() {
-        val cats = JSONArray().put(JSONObject().put("id", 2).put("name", "Armor Kits").put("ord", 0))
-        ProfessionsStore.onBook(JSONObject().put("type", "profrec").put("id", 165).put("name", "Leatherworking").put("rank", 92).put("max", 150)
-            .put("cats", cats).put("r", JSONArray().put(JSONObject().put("id", 2152).put("name", "Light Armor Kit").put("cat", 2).put("diff", 2)
-                .put("slot", 1))), System.currentTimeMillis())
+    @Test fun anEmptyFavoritesNeverStartsTheCursorOnTheTabs() {
+        store(JSONArray())
         val v = room(shown = M.FAVORITES)
-        assertEquals("Favorites shown, none marked", M.FAVORITES, rail(v))
-        assertEquals("the cursor on the Favorites entry (its recipe is not on screen)", "Cat(id=${M.FAVORITES})", focus(v))
+        assertEquals("the cursor on the Favorites entry", "Cat(id=${M.FAVORITES})", focus(v))
         press(v, "PADDLEFT")
         assertEquals("Left there stays in the room (no tab opened)", "Cat(id=${M.FAVORITES})", focus(v))
-        assertEquals(M.FAVORITES, rail(v))
-        press(v, "PADDDOWN"); press(v, "PADDRIGHT")
-        assertEquals("Down, Right: Armor Kits' recipe", "Rec(id=2152)", focus(v))
+        press(v, "PAD1")
+        assertEquals(2, level(v)); assertEquals("Favorites shown, none marked", M.FAVORITES, rail(v))
+        assertTrue("the cursor on the search box, never the tab row (${focus(v)})", focus(v)!!.contains("Search"))
+        press(v, "PAD2")
+        assertEquals("Cat(id=${M.FAVORITES})", focus(v))
     }
 
-    @Test fun touchPicksARailEntryAndAHeldFingerMarksARecipe() {
+    @Test fun touchOpensAnEntryAndARecipeAndAHeldFingerMarksOne() {
         val v = room()
-        val railY = { k: Int -> ProfessionsView.LIST_TOP + k * ProfessionsView.RAIL_ROW + 29f }
-        val recY = { k: Int -> ProfessionsView.LIST_TOP + k * ProfessionsView.REC_ROW + 42f }
-        finger(v, 100f, railY(3), 0)                                              // Favorites, Materials, Armor Kits, CHEST
-        assertEquals("a tap on Chest shows it", 3, rail(v))
+        finger(v, 900f, ProfessionsView.CAT_TOP + ProfessionsView.CAT_PITCH + 50f, 0)     // the second row's right card: Chest
+        assertEquals("a tap on Chest opens it", 3, rail(v)); assertEquals(2, level(v))
+        val recY = { k: Int -> ProfessionsView.LIST_TOP + k * ProfessionsView.LV_ROW + 42f }
         taps.clear()
-        finger(v, 400f, recY(0), 0)
-        assertTrue("a plain tap on a recipe never marks it ($taps)", taps.none { it == favTap })
-        taps.clear()
-        finger(v, 400f, recY(1), 700)
+        finger(v, 600f, recY(1), 700)
         assertEquals("a finger held on a recipe: marked once (select, then fav), the release adds nothing ($taps)", 1, taps.count { it == favTap })
         assertTrue(taps.first().first == M.ROW_SEL)
+        assertEquals("... and opens nothing", 2, level(v))
+        taps.clear()
+        finger(v, 600f, recY(0), 0)
+        assertTrue("a plain tap on a recipe never marks it ($taps)", taps.none { it == favTap })
+        assertEquals("it opens the recipe", 3, level(v))
+        finger(v, 100f, 400f, 0)
+        assertEquals("a tap on the slim column: one level back", 2, level(v))
+        ShadowLooper.idleMainLooper(400, java.util.concurrent.TimeUnit.MILLISECONDS)     // (sooner, there again: a double tap's second half)
+        finger(v, 100f, 400f, 0)
+        assertEquals(1, level(v)); assertEquals("Cat(id=3)", focus(v))
     }
 }
