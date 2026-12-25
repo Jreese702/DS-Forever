@@ -385,6 +385,9 @@ class RoomsLookShotsTest {
         // the game's counts of the roles still wanted were never checked against a live list: without them the free places stay plain
         shot("groupfinder_4c_browse_wanted_roles_unknown", browse(results().also { a -> for (i in 0 until a.length()) a.getJSONObject(i).remove("need") }, 2, "Brannock"))
         shot("groupfinder_4b_browse_group_of_eight", browse(raid(), 114, "Brannock"))
+        // the longest pane there is: ten members, several activities, newcomers welcome and a description
+        shot("groupfinder_4e_browse_group_of_ten", browse(raid().also { it.getJSONObject(0).put("n", 10).put("npf", true).put("note", true).put("acts", arr(13, 14, 15)).getJSONArray("mem")
+            .put(mem("Tobrin", 60, "ROGUE", "Rogue", "DAMAGER")).put(mem("Hestia", 60, "PRIEST", "Priest", "HEALER")) }, 2, "Brannock"))
         // Players folded by a tap: the cursor stays on its heading
         shot("groupfinder_4d_players_folded", browse(results(), 2, "Brannock").also {
             @Suppress("UNCHECKED_CAST") (f(it, "folded").get(it) as MutableSet<Boolean>).add(true); gfCursor(it, "Heading", true) })
@@ -489,6 +492,8 @@ class RoomsLookShotsTest {
         shot("talents_1b_arms_full_rank", talents(1, impale))
         shot("talents_7_cursor_on_undo", talents(1, twoHandedFull, mapOf(110 to 2), obj("focus" to "foot", "foot" to 1)))
         shot("talents_8_undo_box", talents(1, twoHandedFull, mapOf(110 to 2), obj("focus" to "foot", "foot" to 1, "box" to "undo")))
+        // the app updated, the game not reloaded: the old add-on's cursor on Reset
+        shot("talents_10_old_addon_reload", talents(1, twoHandedFull, mapOf(110 to 2), obj("focus" to "foot", "foot" to 2)))
         Tr.setChoice(app, "es")
         shot("talents_9_spanish_points_staged", talents(1, twoHandedFull, mapOf(110 to 2)))
         Tr.setChoice(app, "fr")                                                    // long words (sample texts, not the game's own)

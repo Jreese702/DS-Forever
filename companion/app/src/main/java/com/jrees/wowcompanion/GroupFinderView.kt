@@ -864,7 +864,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         UiKit.sectionTitle(c, RectF(b.left + 8f, b.top + 94f, b.right - 8f, b.top + 136f), "Members", e.members)
         var y = b.top + 146f
         if (e.seats.isNotEmpty()) {
-            val pitch = if (e.seats.size <= 5) 62f else if (e.seats.size <= 8) 40f else 35f
+            val pitch = if (e.seats.size <= 5) 62f else if (e.seats.size <= 8) 40f else if (e.seats.size == 9) 35f else 32f
             for ((i, m) in e.seats.withIndex()) {
                 FinderKit.seat(c, RectF(b.left, y, b.right, y + pitch), m.classFile, m.name,
                     if (m.classFile == null) Theme.textDim else Theme.classColourOf(m.classFile), m.second, if (m.wants) Theme.ok else Theme.textDim,
@@ -885,8 +885,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         y += 36f
         // the last two keep their room before the names take theirs
         val room = b.bottom - y - (if (res.newPlayerFriendly) 42f else 0f) - (if (res.hasDescription) 58f else 0f)
-        val fit = (room / 32f).toInt().coerceIn(1, 4)
-        if (e.packed.isNotEmpty()) {
+        val fit = (room / 32f).toInt().coerceAtMost(4)
+        if (e.packed.isNotEmpty() && fit > 0) {                     // no line free: the banner says how many they are
             for (l in e.packed[fit - 1]) { UiKit.fitted(l, 24f, 24f, b.width()).draw(c, b.left + 8f, y, Theme.text); y += 32f }
             y += 6f
         }
@@ -1636,7 +1636,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
 
     /**
      * Create Listing goes LINE BY LINE (its activities stand in two columns, so the nearest target would jump over whole lines): Up / Down
-     * to the next line, on it to the nearest target; Left / Right along the line. The activity list is entered at the line that shows and
+     * to the next line, on it to the nearest target; Left / Right along the line (the list's lines out of view
+     * have places too: beside a button they do not count). The activity list is entered at the line that shows and
      * left only at its end. Null = nothing that way
      */
     private fun listingStep(cur: Nav, dx: Int, dy: Int): Nav? {
@@ -1654,7 +1655,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         }
         if (dx != 0) {
             var best: Nav? = null; var bestD = Float.MAX_VALUE
-            for (n in nav) if (n.key !is Fk.Tab && Math.abs(n.r.centerY() - cy) < 20f) {
+            for (n in nav) if (n.key !is Fk.Tab && (n.key is Fk.Act) == inList && Math.abs(n.r.centerY() - cy) < 20f) {
                 val d = (n.r.centerX() - cx) * dx
                 if (d > 4f && d < bestD) { bestD = d; best = n }
             }
@@ -1676,7 +1677,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         }
         val g = if (f is Fk.Act) placed.firstOrNull { it.key == f }?.group else null
         if (g == null || !g.foldable) return false
-        if (g.open != opens) foldGroup(g.group.id)
+        // as it is now, not as last drawn: two presses may come between two draws
+        if ((g.group.id in foldedGroups) == opens) foldGroup(g.group.id)
         return true
     }
 
@@ -1699,6 +1701,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             if (n.key == f || n.key == Fk.No) continue
             // the tab row on top: along it Left / Right only, Down leaves it, Up from the page reaches it (RoomTabRow.mayLand)
             if (!RoomTabRow.mayLand(f is Fk.Tab, n.key is Fk.Tab, dx, dy, toOpen = n.key == Fk.Tab(tab))) continue
+            // from the browser's list Right goes to the chosen entry's buttons, never up to the filter over the list
+            if (tab == BROWSE && dx > 0 && (f is Fk.Heading || f is Fk.Line) && n.r.left < cur.r.right) continue
             val ex = n.r.centerX() - cx; val ey = n.r.centerY() - cy
             val along = if (dx != 0) ex * dx else ey * dy
             if (along <= 4f) continue

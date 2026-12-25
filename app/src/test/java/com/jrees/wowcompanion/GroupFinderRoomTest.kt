@@ -207,7 +207,12 @@ class GroupFinderRoomTest {
         pad(v, "PADDLEFT"); assertEquals("folded stays folded", setOf(false), f("folded").get(v))
         pad(v, "PADDRIGHT"); assertEquals(emptySet<Boolean>(), f("folded").get(v))
         // open already: Right goes on, the heading stays as it is
-        pad(v, "PADDRIGHT"); assertEquals(emptySet<Boolean>(), f("folded").get(v))
+        pad(v, "PADDRIGHT"); assertEquals(emptySet<Boolean>(), f("folded").get(v)); assertEquals("nothing chosen", "Heading(solo=false)", focus(v))
+        // with a group chosen, to its buttons, never up to the filter; from a line the same
+        f("chosen").set(v, "Group1"); draw(v)
+        for (from in listOf(fk("Heading", false), fk("Line", "Group1"))) {
+            cursor(v, from); pad(v, "PADDRIGHT"); assertEquals("Button(i=0)", focus(v))
+        }
         cursor(v, fk("Heading", false))
         // A still folds it, as before
         pad(v, "PAD1"); assertEquals(setOf(false), f("folded").get(v))
@@ -222,6 +227,43 @@ class GroupFinderRoomTest {
         pad(v, "PADDRIGHT")
         assertEquals(emptySet<Int>(), f("foldedGroups").get(v))
         assertTrue(batches.isEmpty())
+    }
+
+    /** a press is answered for the list as it is, though the page was not drawn since the press before */
+    @Test fun twoPressesBetweenTwoDrawsDoNotUndoEachOther() {
+        val v = room(0, state(2))
+        cursor(v, fk("Act", "g1"))
+        for ((k, folds) in listOf("PADDLEFT" to setOf(1), "PADDRIGHT" to emptySet())) {
+            repeat(2) { v.onPad(obj("n" to ++padN, "k" to k)) }
+            assertEquals(k, folds, f("foldedGroups").get(v)); draw(v)
+        }
+    }
+
+    /** lines of a long list lie, unseen, at the height of the foot's buttons and of the roles: Left / Right never lands on one */
+    @Test fun alongTheFootNoHiddenLineIsMet() {
+        val v = room(0, state(2), catalogue(extra = 30))
+        for (scroll in 0..256 step 8) {
+            f("actScroll").setFloat(v, scroll.toFloat())
+            cursor(v, fk("Button", 1)); pad(v, "PADDRIGHT"); assertEquals("from Back at $scroll", "Button(i=0)", focus(v))
+            pad(v, "PADDLEFT"); assertEquals("from Post at $scroll", "Button(i=1)", focus(v))
+            cursor(v, fk("Role", 0)); pad(v, "PADDRIGHT"); assertEquals("from the roles at $scroll", "Role(i=1)", focus(v))
+        }
+    }
+
+    /** ten members and everything else a listing can say: all of it stands in the pane */
+    @Test fun aGroupOfTenSaysAllOfItInThePane() {
+        val mem = JSONArray()
+        for (i in 1..10) mem.put(obj("n" to "Member$i", "lvl" to 60, "cls" to "MAGE", "cn" to "Mage", "role" to "DAMAGER", "lead" to (i == 1)))
+        val g = group(1).put("leader", "Member1").put("n", 10).put("mem", mem).put("acts", JSONArray(listOf(10, 11, 20))).put("npf", true).put("note", true)
+        val v = room(1, state(search = found(g)))
+        f("chosen").set(v, "Member1"); draw(v)
+        val at = HashMap<String, Float>()
+        v.draw(object : Canvas(page) {
+            override fun drawText(text: String, x: Float, y: Float, paint: Paint) { at[text] = y; super.drawText(text, x, y, paint) }
+        })
+        val last = at["The game shows it on the top screen"]
+        assertTrue("said: ${at.keys}", last != null && "New Players Welcome" in at.keys)
+        assertTrue("its base line $last", last!! + 6f <= place(v, fk("Button", 0))!!.top - 14f)
     }
 
     @Test fun theTwoColumnsAreWalkedLineByLine() {
