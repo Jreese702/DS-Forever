@@ -337,6 +337,9 @@ object GroupFinderModel {
         return null
     }
 
+    /** the category an activity belongs to */
+    fun categoryOf(cat: Catalogue?, activity: Int): Category? = cat?.categories?.firstOrNull { c -> c.activities.any { it.id == activity } }
+
     // ---------------------------------------------------------------- the Browse tab, as the game draws it
 
     /** The activity column of a row (LFGBrowseSearchEntry_Update). */
@@ -419,6 +422,22 @@ object GroupFinderModel {
         val n = maxPlayers.coerceAtLeast(0)
         val filled = fromRight.take(n)
         return List(n - filled.size) { Slot.EMPTY } + filled.reversed()
+    }
+
+    /**
+     * The role each free place of [roleIcons] wants, LEFT to RIGHT (damage, healer, tank: the icons' own order). The game's remaining counts
+     * were never checked against a live list, so they are believed only when everything adds up: every member has a role, and the roles
+     * still wanted are exactly as many as the free places. Otherwise empty: the places stay plain, never a wrong role.
+     */
+    fun neededPlaces(cat: Catalogue?, r: Result): List<Slot> {
+        val need = r.need ?: return emptyList()
+        val have = r.have ?: return emptyList()
+        val members = r.members ?: return emptyList()
+        if (r.delisted || need.tank < 0 || need.healer < 0 || need.dps < 0) return emptyList()
+        if (have.none != 0 || have.tank + have.healer + have.dps != members) return emptyList()
+        val free = bestDisplay(cat, r).second - members
+        if (free <= 0 || need.tank + need.healer + need.dps != free) return emptyList()
+        return List(need.dps) { Slot.DPS } + List(need.healer) { Slot.HEALER } + List(need.tank) { Slot.TANK }
     }
 
     /** The game's player count: every role plus those without one. */

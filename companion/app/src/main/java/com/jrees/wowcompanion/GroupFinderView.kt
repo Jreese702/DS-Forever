@@ -5,15 +5,14 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.os.SystemClock
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import com.jrees.wowcompanion.GroupFinderModel.Action
+import com.jrees.wowcompanion.GroupFinderModel.Activity
 import com.jrees.wowcompanion.GroupFinderModel.ActivityText
 import com.jrees.wowcompanion.GroupFinderModel.Display
 import com.jrees.wowcompanion.GroupFinderModel.FilterRow
@@ -93,6 +92,11 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         /** the game window's first tab report after the room comes on is its opening, not a switch (it never moves the room off tab 1) */
         const val LANDING_MS = 3000L
         const val PRESS_MIN_MS = 160L         // a press stays visibly DOWN at least this long (Interact's PressLook rule)
+        // the lists' heights (issue 752)
+        const val HEAD_H = 64f                // a folding heading of the browser: it has air of its own instead of a plate
+        const val LINE_H = 100f
+        const val ACT_H = 64f                 // Create Listing: a line of activities
+        const val ROLES_END = 184f            // Create Listing: the roles band's foot
     }
 
     // ---------------------------------------------------------------- the app's own choices
@@ -137,18 +141,21 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         object Search : Fk()
         object No : Fk()
         object WhoFilter : Fk()
+        object Mine : Fk()                          // Group Browser before a search: "Your Listing" over the categories
+        object Start : Fk()                         // Group Browser, nothing found: Create Listing
         data class Heading(val solo: Boolean) : Fk()
         data class Line(val name: String) : Fk()
         data class Button(val i: Int) : Fk()        // 0 = the X button (the foot, or Post), 1 = the Y button (over it, or Back)
         data class Tab(val i: Int) : Fk()
         data class MenuRow(val i: Int) : Fk()
         data class Role(val i: Int) : Fk()          // Create Listing: Tank, Healer, Damage, New Players Welcome
-        data class Cat(val id: Int) : Fk()          // Create Listing: a category button
+        data class Cat(val id: Int) : Fk()          // a category button (Create Listing; Group Browser before a search)
         data class Act(val key: String) : Fk()      // Create Listing: "a<activityID>" or "g<groupID>"
         data class WhoLine(val name: String) : Fk()
     }
 
-    private class Nav(val key: Fk, val r: RectF, val act: () -> Unit)
+    /** [mark] = where the cursor is drawn: the control itself, not its larger touch box */
+    private class Nav(val key: Fk, val r: RectF, val mark: RectF = r, val act: () -> Unit)
 
     private val nav = ArrayList<Nav>()          // every target, in full (the D-pad reaches lines out of view)
     private val hits = ArrayList<Nav>()         // what a finger can touch now (clipped to what shows)
@@ -187,11 +194,11 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
     }
 
     /** one of the game's red buttons with its glyph, pushed in while [key] is pressed (the kit's press: UiKit.button DOWN, art-kit) */
-    private fun kitButton(c: Canvas, r: RectF, label: String, glyph: String, enabled: Boolean, key: Fk) {
+    private fun kitButton(c: Canvas, r: RectF, label: String, glyph: String?, enabled: Boolean, key: Fk) {
         if (enabled) pressable += key
         val down = isDown(key)
         val st = if (down) UiKit.Button.DOWN else if (enabled) UiKit.Button.UP else UiKit.Button.DISABLED
-        UiKit.button(c, r, label, glyph, st)
+        if (glyph == null) UiKit.button(c, r, label, st) else UiKit.button(c, r, label, glyph, st)
     }
 
     /** a kit piece with no pressed state of its own (search square, role, category): pushed in over [r] while [key] is pressed */
@@ -383,7 +390,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
 
     /** a Category row: the list closes AND the category is searched (ONE game action), as in the game */
     private fun chooseCategory(row: GroupFinderModel.CategoryRow) {
-        closeMenu()
+        // from the menu, or from the page's own button: that is gone after the press, so the cursor goes to the drop-down which now names it
+        if (open != null) closeMenu() else focus = Fk.Category
         chosen = null; listScroll = 0f
         val s = state
         if (row.mine) {
@@ -460,23 +468,24 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         c.drawText(Tr.t(s), x, cy - (p.ascent() + p.descent()) / 2f, p)
     }
 
-    private fun add(key: Fk, r: RectF, act: () -> Unit) {
-        val n = Nav(key, r, act)
+    private fun add(key: Fk, r: RectF, mark: RectF = r, act: () -> Unit) {
+        val n = Nav(key, r, mark, act)
         nav += n; hits += n
     }
 
     /** a target in a scrolled area: the D-pad knows its whole place, a finger only the part that shows */
-    private fun addClipped(key: Fk, r: RectF, area: RectF, act: () -> Unit) {
-        nav += Nav(key, r, act)
+    private fun addClipped(key: Fk, r: RectF, area: RectF, mark: RectF = r, act: () -> Unit) {
+        nav += Nav(key, r, mark, act)
         val vis = RectF(r.left, maxOf(r.top, area.top), r.right, minOf(r.bottom, area.bottom))
-        if (vis.bottom > vis.top) hits += Nav(key, vis, act)
+        if (vis.bottom > vis.top) hits += Nav(key, vis, mark, act)
     }
 
     override fun onDraw(c: Canvas) {
         nav.clear(); hits.clear(); groupArrows.clear(); pressable.clear()
         val w = width.toFloat(); val h = height.toFloat()
         c.drawColor(Theme.ink)
-        UiKit.header(c, w, "Looking For Group")                 // the game's title
+        // the game's title, and which of its pages this is
+        UiKit.header(c, w, "Looking For Group", when (tab) { LISTING -> "Create Listing"; WHO -> "Who List"; else -> "Group Browser" })
         // the tabs on top (RoomTabRow), before the page: its top edge covers their feet; the page below is drawn RoomTabRow.DY lower
         tabRow.draw(c, w, TAB_ICONS.map { UiKit.tex(it) }, tab, (focus as? Fk.Tab)?.i)
         c.save(); c.translate(0f, RoomTabRow.DY)
@@ -499,9 +508,6 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private val tabRow = RoomTabRow(this)
     /** Create Listing: the foot's buttons' top in the page's coordinates (drawListing sets it each frame) */
     private var listFoot = 817f
-    /** Create Listing: the description box's top this far over the foot (742 over 817 before the tabs moved on top: unchanged there) */
-    private val DESC_GAP = 75f
-
     /**
      * the game's three tabs: Create Listing, Group Browser, Who List, in the row on top (drawn by [tabRow] before the page). The cursor
      * reaches them (Up from the page) and landing opens one; L / R step through them. Their boxes in the page's coordinates
@@ -571,13 +577,20 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             UiKit.searchAgain(c, x1 - 46f, list.top + 48f, 92f, canSearch)
         }
         // touch boxes made 111 high (the floor for a finger)
-        add(Fk.Category, RectF(catR.left, list.top - 8f, catR.right, list.top + 103f)) { if (!off) toggleMenu("category") }
-        add(Fk.Activity, RectF(actR.left, list.top - 8f, actR.right, list.top + 103f)) {
+        add(Fk.Category, RectF(catR.left, list.top - 8f, catR.right, list.top + 103f), dropMark(catR)) { if (!off) toggleMenu("category") }
+        add(Fk.Activity, RectF(actR.left, list.top - 8f, actR.right, list.top + 103f), dropMark(actR)) {
             if (cat != null && !off) toggleMenu("activity")
         }
         val sx = x1 - 46f; val sy = list.top + 48f
-        add(Fk.Search, RectF(sx - 55.5f, sy - 55.5f, sx + 55.5f, sy + 55.5f)) { searchAgain() }
+        add(Fk.Search, RectF(sx - 55.5f, sy - 55.5f, sx + 55.5f, sy + 55.5f), RectF(sx - 31f, sy - 31f, sx + 31f, sy + 31f)) { searchAgain() }
     }
+
+    /** a drop-down's plate inside its picture (the picture carries its shadow): the cursor stands on it */
+    private fun dropMark(r: RectF): RectF = RectF(r.left + 18f, r.top + 20f, r.right - 18f, r.bottom - 20f)
+
+    /** an empty page's words, centred in [r], with the game's eye (or [picture]); returns where a button under them may start */
+    private fun empty(c: Canvas, r: RectF, first: String, second: String? = null, picture: String = "finder_eye"): Float =
+        UiKit.emptyState(c, r, UiKit.tex(picture), first, second) + 28f
 
     /**
      * the game refuses the group finder to this character, or the realm has it off: UI Art's SPEC 4 (10:12), the game's own
@@ -585,42 +598,85 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
      * reason's code for any other reason. True when it drew the words
      */
     private fun refused(c: Canvas, r: RectF, s: GroupFinderModel.State): Boolean {
-        if (s.enabled == false) { say(c, r, "The group finder is switched off on this realm."); return true }
+        if (s.enabled == false) { empty(c, r, "The group finder is switched off on this realm."); return true }
         if (s.canUse != false) return false
-        val first = "This feature is not yet available."
-        say(c, r, first)
-        val second = if (s.cannotReason == "LEVEL_TOO_LOW") "The game opens the group finder to higher levels." else s.cannotReason
-        if (second != null) sayUnder(c, r, first, second)
+        empty(c, r, "This feature is not yet available.",
+            if (s.cannotReason == "LEVEL_TOO_LOW") "The game opens the group finder to higher levels." else s.cannotReason)
         return true
     }
 
-    /** the list pane: the lines, or the words that stand in their place (SPEC 4) */
+    /** the list pane: the lines, the categories before a search, or the words that stand in their place (SPEC 4) */
     private fun body(c: Canvas, list: RectF) {
         listBox = RectF(list.left, list.top + 104f, list.right, list.bottom)
         val s = state
-        val failed = s != null && (s.search.status == SearchStatus.FAILED || s.search.status == SearchStatus.TIMEOUT
-            || s.search.status == SearchStatus.ERROR)
-        val words: String? = when {
-            s == null -> "Choose a category to see who is looking."
-            s.lockdown -> "The game hides the list during a fight in an instance. It comes back after it."
-            refused(c, list, s) -> return
-            s.search.status == SearchStatus.SEARCHING -> {
-                UiKit.searching(c, list.centerX(), list.top + 312f, "Searching...")
-                return
+        when {
+            s == null -> empty(c, listBox, "Choose a category to see who is looking.")
+            s.lockdown -> empty(c, listBox, "The game hides the list during a fight in an instance.", "It comes back after it.")
+            refused(c, listBox, s) -> {}
+            s.search.status == SearchStatus.SEARCHING -> UiKit.searching(c, list.centerX(), list.top + 312f, "Searching...")
+            s.search.status == SearchStatus.FAILED || s.search.status == SearchStatus.TIMEOUT || s.search.status == SearchStatus.ERROR ->
+                empty(c, listBox, "Search Failed. Please wait a moment and try again.", s.search.why)
+            s.search.status == SearchStatus.IDLE -> browseCategories(c, list, s)
+            lineItems(s).none { it is Item.Line } -> {
+                val y = empty(c, listBox, "No groups found.", "If you can't find what you're looking for, consider starting a group.")
+                val r = RectF(listBox.centerX() - 170f, y, listBox.centerX() + 170f, y + 100f)
+                kitButton(c, r, "Create Listing", null, true, Fk.Start)
+                add(Fk.Start, r) { showTab(LISTING) }                       // the room's own tab, no game action
             }
-            failed -> "Search Failed. Please wait a moment and try again." + (s.search.why?.let { "\n\n$it" } ?: "")
-            s.search.status == SearchStatus.IDLE -> "Choose a category to see who is looking."
-            visibleRows(s).none { it is Row.Entry } ->
-                "No groups found. If you can't find what you're looking for, consider starting a group."
-            else -> null
+            else -> lines(c, list, s)
         }
-        if (words != null) { say(c, list, words); return }
-        lines(c, list, s!!)
     }
 
+    /** before a search: the Category menu's rows as the game's category buttons; a press is that menu's ONE search */
+    private fun browseCategories(c: Canvas, list: RectF, s: GroupFinderModel.State) {
+        val rows = GroupFinderModel.categoryRows(catalogue, s)
+        if (rows.isEmpty()) { empty(c, listBox, "Choose a category to see who is looking."); return }
+        UiKit.fitted("Choose a category to see who is looking.", 26f, 22f, list.width() - 48f)
+            .draw(c, list.centerX(), list.top + 128f, Theme.text, Paint.Align.CENTER)
+        val top = list.top + 156f
+        val pitch = minOf(120f, (list.bottom - 27f - top) / rows.size)
+        val can = GroupFinderModel.padRowPublished(s)
+        for ((i, row) in rows.withIndex()) {
+            val r = RectF(24f, top + i * pitch, list.right - 24f, top + i * pitch + pitch - 8f)
+            val key = row.category?.let { Fk.Cat(it.id) } ?: Fk.Mine
+            pushed(c, r, can && row.slot != null, key) {
+                FinderKit.categoryButton(c, r, categoryPicture(row.category?.id ?: 0), if (row.mine) "Your Listing" else row.category?.name ?: "")
+            }
+            add(key, RectF(r.left, r.top - 4f, r.right, r.bottom + 4f), buttonMark(r)) { chooseCategory(row) }
+        }
+    }
+
+    /** a category button's cursor: on its picture, inside the cover's border */
+    private fun buttonMark(r: RectF): RectF = RectF(r.left + 6f, r.top + 6f, r.right - 6f, r.bottom - 6f)
+
+    /** a line of the browser's list, ready to draw: its words are put together once per answer of the game ([lineItems]), not on a draw */
+    private sealed class Item {
+        class Head(val solo: Boolean, val count: Int) : Item()
+        class Line(val key: Fk, val name: String, val res: Result, val tone: Tone, val card: FinderKit.Card) : Item()
+    }
+
+    private var items: List<Item> = emptyList()
+    private var itemsState: GroupFinderModel.State? = null
+    private var itemsCat: GroupFinderModel.Catalogue? = null
+    private var itemsTicked: Set<Int>? = null
+
     /** the model's rows (the game's order and headings), without the lines whose leader the game hides */
-    private fun visibleRows(s: GroupFinderModel.State): List<Row> =
-        GroupFinderModel.rows(s, ticked).filter { it !is Row.Entry || it.result.leader != null }
+    private fun lineItems(s: GroupFinderModel.State): List<Item> {
+        if (itemsState === s && itemsCat === catalogue && itemsTicked == ticked) return items
+        val rows = GroupFinderModel.rows(s, ticked).filter { it !is Row.Entry || it.result.leader != null }
+        items = rows.mapIndexed { at, row ->
+            when (row) {
+                is Row.Divider -> {
+                    var n = 0
+                    for (i in at + 1 until rows.size) { val e = rows[i] as? Row.Entry ?: break; if (!e.result.self) n++ }
+                    Item.Head(row.solo, n)
+                }
+                is Row.Entry -> row.result.leader!!.let { Item.Line(Fk.Line(it), it, row.result, row.tone, cardOf(row.result, s)) }
+            }
+        }
+        itemsState = s; itemsCat = catalogue; itemsTicked = ticked
+        return items
+    }
 
     private fun lines(c: Canvas, list: RectF, s: GroupFinderModel.State) {
         val area = listBox
@@ -628,24 +684,27 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         var total = 0f
         var under: Boolean? = null
         c.save(); c.clipRect(area)
-        for (row in visibleRows(s)) {
-            when (row) {
-                is Row.Divider -> {
-                    under = row.solo
-                    val r = RectF(12f, y, list.right - 12f, y + 56f)
-                    val solo = row.solo
-                    UiKit.listHeading(c, r, if (solo) "Players" else "Groups", open = solo !in folded)
-                    addClipped(Fk.Heading(solo), r, area) { if (!folded.remove(solo)) folded.add(solo); invalidate() }
-                    y += 56f; total += 56f
+        for (item in lineItems(s)) {
+            when (item) {
+                is Item.Head -> {
+                    under = item.solo
+                    val r = RectF(12f, y, list.right - 12f, y + HEAD_H)
+                    val solo = item.solo
+                    UiKit.listHeading(c, r, if (solo) "Players" else "Groups", open = solo !in folded, count = item.count)
+                    // the cursor stands where the cards stand, clear of them and of the scroll bar
+                    addClipped(Fk.Heading(solo), r, area, RectF(r.left + 16f, r.top + 7f, r.right - 17f, r.bottom - 7f)) {
+                        if (!folded.remove(solo)) folded.add(solo); invalidate()
+                    }
+                    y += HEAD_H; total += HEAD_H
                 }
-                is Row.Entry -> {
-                    val res = row.result
+                is Item.Line -> {
+                    val res = item.res
                     if (under != null && under in folded && !res.self) continue
-                    val name = res.leader ?: continue
-                    val r = RectF(12f, y, list.right - 12f, y + 100f)
-                    if (r.bottom >= area.top && r.top <= area.bottom) drawLine(c, r, res, row.tone, s)
-                    addClipped(Fk.Line(name), r, area) { choose(name) }
-                    y += 100f; total += 100f
+                    val r = RectF(12f, y, list.right - 12f, y + LINE_H)
+                    if (r.bottom >= area.top && r.top <= area.bottom)
+                        FinderKit.card(c, r, item.card, Theme.classColourOf(res.leaderClass), toneColour(item.tone), chosen == item.name, item.tone == Tone.DIM)
+                    addClipped(item.key, r, area) { choose(item.name) }
+                    y += LINE_H; total += LINE_H
                 }
             }
         }
@@ -653,7 +712,18 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         // Home rises 34 px over the room's foot (x 550 .. 690, KIT.md 3): the list may scroll that much further, so
         // no line has to stay under it (seen on the emulator: the last line's roles sat under Home)
         listContent = total + HOME_CLEAR
+        sideBar(c, list, area, listScroll, total, listContent)
     }
+
+    /** the scroll bar at a list's right edge, only when its lines ([shown] px) are longer than the box; the last ones fade while more follows */
+    private fun sideBar(c: Canvas, list: RectF, area: RectF, scroll: Float, shown: Float, content: Float) {
+        if (shown <= area.height()) return
+        UiKit.scrollBar(c, RectF(list.right - 17f, area.top + 4f, list.right - 5f, area.bottom - 6f), scroll / content, (scroll + area.height()) / content, bright = true)
+        if (scroll + area.height() < shown - 4f) UiKit.moreBelow(c, 0f, list.right - 20f, area.bottom + 6f, LIST_GROUND)
+    }
+
+    /** the list pane's own dark, which its last lines fade into */
+    private val LIST_GROUND = Color.rgb(6, 4, 3)
 
     private fun roleWord(r: String?): String? = when (r) {
         "TANK" -> "tank"; "HEALER" -> "heal"; "DAMAGER" -> "dps"; else -> null
@@ -670,29 +740,24 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             is ActivityText.Many -> if (t.matching) "${t.count} matching activities" else "${t.count} activities"
         }
 
-    /** one line: a player looking alone, or a group (SPEC 4's table) */
-    private fun drawLine(c: Canvas, r: RectF, res: Result, tone: Tone, s: GroupFinderModel.State) {
-        val act = activityWords(s, res)
-        val off = tone == Tone.DIM
-        val tc = toneColour(tone)
-        val isChosen = chosen == res.leader
-        val name = res.leader ?: ""
-        val colour = Theme.classColourOf(res.leaderClass)
+    private fun slotName(x: Slot): String = when (x) { Slot.TANK -> "tank"; Slot.HEALER -> "heal"; Slot.DPS -> "dps"; Slot.EMPTY -> "empty" }
+    private fun slotWord(what: String): String = when (what) { "tank" -> "Tank"; "heal" -> "Healer"; else -> "Damage" }
+    private fun roleNames(r: GroupFinderModel.Roles?): List<String> =
+        if (r == null) emptyList() else listOfNotNull(if (r.tank) "tank" else null, if (r.healer) "heal" else null, if (r.dps) "dps" else null)
+
+    /** one listing's card: a player looking alone, or a group (SPEC 4's table); a free place shows the role it wants when the game's counts add up */
+    private fun cardOf(res: Result, s: GroupFinderModel.State): FinderKit.Card {
         val display = GroupFinderModel.display(catalogue, res)
-        if (res.solo) {
-            val roles = if (display != Display.SOLO_ROLES) emptyList() else res.soloRoles?.let {
-                listOfNotNull(if (it.tank) "tank" else null, if (it.healer) "heal" else null, if (it.dps) "dps" else null)
-            } ?: emptyList()
-            UiKit.finderPlayer(c, r, name, colour, res.leaderLevel ?: 0, res.leaderClass ?: "", act, tc, roles,
-                res.newPlayerFriendly, isChosen, off)
-            return
-        }
         var places: List<String> = emptyList()
         var counts: IntArray? = null
         var word: String? = null
-        when (display) {
-            Display.ROLE_ENUMERATE -> places = GroupFinderModel.roleIcons(catalogue, res).map {
-                when (it) { Slot.TANK -> "tank"; Slot.HEALER -> "heal"; Slot.DPS -> "dps"; Slot.EMPTY -> "empty" }
+        if (res.solo) { if (display == Display.SOLO_ROLES) places = roleNames(res.soloRoles) }
+        else when (display) {
+            Display.ROLE_ENUMERATE -> {
+                val need = GroupFinderModel.neededPlaces(catalogue, res)
+                places = GroupFinderModel.roleIcons(catalogue, res).mapIndexed { i, x ->
+                    if (x == Slot.EMPTY && i < need.size) "need_" + slotName(need[i]) else slotName(x)
+                }
             }
             Display.CLASS_ENUMERATE -> {
                 val (_, maxPlayers) = GroupFinderModel.bestDisplay(catalogue, res)
@@ -704,30 +769,15 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             Display.DESCRIPTION -> word = "Has a description"
             else -> {}
         }
-        UiKit.finderGroup(c, r, name, colour, act, tc, places = places, counts = counts, word = word,
-            friendly = res.newPlayerFriendly, chosen = isChosen, off = off)
-    }
-
-    private fun layoutOf(words: String, size: Float, width: Float, colour: Int = Theme.dim,
-                         align: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL): StaticLayout =
-        StaticLayout.Builder.obtain(Tr.span(words), 0, Tr.span(words).length, TextPaint(UiKit.bodyPaint(size, colour)), width.toInt())
-            .setAlignment(align).setLineSpacing(6f, 1f).build()
-
-    private fun say(c: Canvas, r: RectF, words: String) {
-        val sl = layoutOf(words, 27f, r.width() - 140f)
-        c.save(); c.translate(60f, r.top + 250f); sl.draw(c); c.restore()
-    }
-
-    /** a second, smaller line 40 px under the words [first] that [say] drew (bodyPaint 25, Theme.dim) */
-    private fun sayUnder(c: Canvas, r: RectF, first: String, second: String) {
-        val top = r.top + 250f + layoutOf(first, 27f, r.width() - 140f).height + 40f
-        val sl = layoutOf(second, 25f, r.width() - 140f)
-        c.save(); c.translate(60f, top); sl.draw(c); c.restore()
+        // what it looks for: its first activity (mine first, as the game's), and how many more
+        val acts = GroupFinderModel.matchingMine(s, res).ifEmpty { res.activities }
+        val first = if (res.self) "Your Listing" else acts.firstOrNull()?.let { GroupFinderModel.activity(catalogue, it)?.name } ?: ""
+        return FinderKit.Card(res.leader ?: "", res.leaderClass ?: "", res.leaderLevel ?: 0, first,
+            if (!res.self && acts.size > 1) "+${acts.size - 1}" else "", places, counts, word, crown = !res.solo, friendly = res.newPlayerFriendly)
     }
 
     private fun nothing(c: Canvas, d: RectF) {
-        val p = UiKit.bodyPaint(25f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
-        c.drawText(Tr.t("Nothing chosen"), d.centerX(), d.top + 348f, p)
+        empty(c, d, "Nothing chosen", if (tab == WHO) "Choose a player from the list." else "Choose a group or a player to see the roles and the members.")
     }
 
     // ---------------------------------------------------------------- the chosen entry (SPEC 5)
@@ -737,73 +787,172 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         val res = chosenResult()
         if (s == null || res == null || s.lockdown) { nothing(c, d); return }
         val hasTwo = !res.self && GroupFinderModel.actions(s, res).any { it is Action.Invite }
-        c.save(); c.clipRect(d.left - 20f, d.top, d.right + 20f, d.bottom - (if (hasTwo) 250f else 125f))
-        if (res.solo) soloDetail(c, d, res) else groupDetail(c, d, res, s)
+        val b = RectF(d.left, d.top, d.right, d.bottom - (if (hasTwo) 248f else 125f))
+        val e = entryOf(res, s, b.width())
+        c.save(); c.clipRect(b.left - 20f, b.top - 4f, b.right + 20f, b.bottom)
+        if (res.solo) soloDetail(c, b, res, e) else groupDetail(c, b, res, e)
         c.restore()
         buttons(c, d, res, s)
     }
 
-    /** a player looking alone: who, level and class in the game's words, roles, what for, newcomers welcome */
-    private fun soloDetail(c: Canvas, d: RectF, res: Result) {
-        var y = UiKit.playerHead(c, d, res.leaderClass ?: "", res.leader ?: "", Theme.classColourOf(res.leaderClass))
-        val level = listOfNotNull(res.leaderLevel?.toString(), res.leaderClassName).joinToString(" ")
-        y = UiKit.detailRow(c, d.left, y, d.right, "Level", level)
-        val pl = UiKit.bodyPaint(25f, Theme.gold)
-        text(c, "Roles", d.left + 8f, y, pl)
-        var x = d.left + 140f
-        res.soloRoles?.let { r ->
-            for (role in listOfNotNull(if (r.tank) "tank" else null, if (r.healer) "heal" else null, if (r.dps) "dps" else null)) {
-                UiKit.role(role)?.let { c.drawBitmap(it, null, RectF(x, y - 23f, x + 46f, y + 23f), bmp) }
-                x += 52f
-            }
-        }
-        y += 52f
-        text(c, "Looking for", d.left + 8f, y, pl)
-        y += 38f
-        val pv = UiKit.bodyPaint(25f, Color.WHITE)
-        for (id in res.activities) {
-            text(c, GroupFinderModel.activity(catalogue, id)?.name ?: "", d.left + 28f, y, pv)
-            y += 34f
-        }
-        if (res.newPlayerFriendly) { y += 12f; UiKit.finderWelcome(c, d.left, y, "New Players Welcome") }
+    /** one activity in words: its name, and the levels it is for */
+    private class Act(val name: String, val levels: String?)
+
+    /** the chosen entry's words, put together once per answer of the game */
+    private class Entry(
+        val res: Result, val state: GroupFinderModel.State, val catalogue: GroupFinderModel.Catalogue?, val width: Float, val lang: String, val face: Typeface,
+        val title: String, val under: String, val picture: String, val members: String, val seats: List<Seat>, val roles: List<String>,
+        val acts: List<Act>, val packed: Array<List<String>>,       // the names on at most 1, 2, 3 or 4 lines
+    )
+    /** a member, or a free place ([classFile] null) with the role it [wants] */
+    private class Seat(val classFile: String?, val name: String, val second: String, val role: String?, val leader: Boolean, val wants: Boolean)
+
+    private var entry: Entry? = null
+
+    private fun entryOf(res: Result, s: GroupFinderModel.State, width: Float): Entry {
+        val lang = Tr.lang(); val face = UiKit.body
+        entry?.let { if (it.res === res && it.state === s && it.catalogue === catalogue && it.width == width && it.lang == lang && it.face === face) return it }
+        val acts = res.activities.mapNotNull { GroupFinderModel.activity(catalogue, it) }
+        val one = acts.singleOrNull()
+        val cat = acts.firstOrNull()?.let { GroupFinderModel.categoryOf(catalogue, it.id) }
+        val under = if (res.solo) listOfNotNull(res.leaderLevel?.let { "Level $it" }, res.leaderClassName).joinToString(" ")
+            else if (res.delisted) "This group has been delisted."
+            else listOfNotNull(cat?.name?.let { Tr.t(it) }, one?.let { levels(it) }?.let { Tr.t("Level $it") }).joinToString("  \u00B7  ")
+        val (_, maxPlayers) = GroupFinderModel.bestDisplay(catalogue, res)
+        val words = acts.map { Act(it.name, levels(it)) }
+        val p = UiKit.bodyPaint(24f)
+        return Entry(res, s, catalogue, width, lang, face,
+            title = one?.let { it.fullName ?: it.name } ?: activityWords(s, res), under = under, picture = categoryPicture(cat?.id ?: 0),
+            members = (res.members ?: 0).let { if (maxPlayers > 0) "$it / $maxPlayers" else "$it" },
+            seats = if (res.solo) emptyList() else seatsOf(res, maxPlayers), roles = roleNames(res.soloRoles), acts = words,
+            packed = if (res.solo || acts.size < 2) emptyArray() else Array(4) { packed(acts.map { a -> Tr.t(a.name) }, p, width - 16f, it + 1) }
+        ).also { entry = it }
     }
 
-    /** a group: newcomers, delisted, its members (the leader first), how many, what for, a description exists */
-    private fun groupDetail(c: Canvas, d: RectF, res: Result, s: GroupFinderModel.State) {
-        var y = d.top + 34f
-        if (res.newPlayerFriendly) y = UiKit.finderWelcome(c, d.left, y, "New Players Welcome")
-        if (res.delisted) {
-            text(c, "This group has been delisted.", d.left + 8f, y, UiKit.bodyPaint(25f, Theme.unusable))
-            y += 50f
-        }
+    /** the group's places: its members, the leader first, then a party's free places, tank, healer, damage, when the game's counts say which */
+    private fun seatsOf(res: Result, maxPlayers: Int): List<Seat> {
         val members = res.memberList.sortedByDescending { it.leader }
-        // two lines a member (UI Art a5807f4): the whole name over the pane's width, "Lvl 24 Warrior" under it (the game's class word)
-        for (m in members) y = UiKit.finderMember(c, d.left, y, d.right, m.name ?: "", Theme.classColourOf(m.classFile), m.level ?: 0,
-            roleWord(m.role), m.leader, classWord = m.className)
-        if (members.isNotEmpty()) { UiKit.paneRule(c, d.left, y - 14f, d.right); y += 36f }
-        text(c, "Members:", d.left + 8f, y, UiKit.bodyPaint(25f, Theme.gold))
-        val n = res.members ?: 0
-        val have = res.have
-        val count = if (n > 10 || have == null) "$n" else "$n  (${have.tank}/${have.healer}/${have.dps})"
-        text(c, count, d.left + 140f, y, UiKit.bodyPaint(25f, Color.WHITE))
-        y += 48f
-        val tone = GroupFinderModel.tone(s, res, ticked)
-        val pa = UiKit.bodyPaint(25f, if (tone == Tone.DIM) Theme.finderOff else toneColour(tone))
-        // an activity group's name, its activities 20 px further in
-        val acts = res.activities.mapNotNull { GroupFinderModel.activity(catalogue, it) }
-        for (a in acts.filter { it.group == null }) { text(c, a.name, d.left + 8f, y, pa); y += 34f }
-        for ((gid, inGroup) in acts.filter { it.group != null }.groupBy { it.group!! }) {
-            val gname = currentCategory()?.groups?.firstOrNull { it.id == gid }?.name
-                ?: catalogue?.categories?.flatMap { it.groups }?.firstOrNull { it.id == gid }?.name ?: ""
-            text(c, gname, d.left + 8f, y, pa); y += 34f
-            for (a in inGroup) { text(c, a.name, d.left + 28f, y, pa); y += 34f }
+        if (members.isEmpty()) return emptyList()
+        val lvl = if (members.size <= 5) "Level" else "Lvl"
+        val out = ArrayList<Seat>()
+        for (m in members) out += Seat(m.classFile ?: "", m.name ?: "", listOfNotNull(m.level?.let { "$lvl $it" }, m.className).joinToString(" "),
+            roleWord(m.role), m.leader, false)
+        if (maxPlayers !in 1..5) return out
+        val need = GroupFinderModel.neededPlaces(catalogue, res)
+        for (i in 0 until maxPlayers - maxOf(members.size, res.members ?: 0)) {
+            val want = need.getOrNull(need.size - 1 - i)?.let { slotName(it) }
+            out += if (want != null) Seat(null, slotWord(want), "Still needed", want, false, true) else Seat(null, "Free place", "", null, false, false)
         }
-        y += 10f
+        return out
+    }
+
+    /** a group: its category's banner with what it runs, its members and free places, then what else it says */
+    private fun groupDetail(c: Canvas, b: RectF, res: Result, e: Entry) {
+        FinderKit.banner(c, RectF(b.left, b.top, b.right, b.top + 86f), e.picture, e.title, e.under,
+            if (res.delisted) Theme.unusable else Theme.text, off = res.delisted)
+        UiKit.sectionTitle(c, RectF(b.left + 8f, b.top + 94f, b.right - 8f, b.top + 136f), "Members", e.members)
+        var y = b.top + 146f
+        if (e.seats.isNotEmpty()) {
+            val pitch = if (e.seats.size <= 5) 62f else if (e.seats.size <= 8) 40f else 35f
+            for ((i, m) in e.seats.withIndex()) {
+                FinderKit.seat(c, RectF(b.left, y, b.right, y + pitch), m.classFile, m.name,
+                    if (m.classFile == null) Theme.textDim else Theme.classColourOf(m.classFile), m.second, if (m.wants) Theme.ok else Theme.textDim,
+                    m.role, m.leader, band = i % 2 == 1)
+                y += pitch
+            }
+        } else res.have?.let { have ->
+            // a larger group: the game sends no names, only how many of each role
+            for (i in 0..2) {
+                val x = b.left + 14f + i * b.width() / 3f
+                UiKit.role(FinderKit.ROLES[i])?.let { c.drawBitmap(it, null, RectF(x, y + 12f, x + 64f, y + 76f), bmp) }
+                val n = when (i) { 0 -> have.tank; 1 -> have.healer; else -> have.dps }
+                FinderKit.number(c, n, x + 74f, y + 44f, 34f, Theme.text)
+            }
+            y += 88f
+        }
+        UiKit.paneRule(c, b.left, y + 2f, b.right)
+        y += 36f
+        // the last two keep their room before the names take theirs
+        val room = b.bottom - y - (if (res.newPlayerFriendly) 42f else 0f) - (if (res.hasDescription) 58f else 0f)
+        val fit = (room / 32f).toInt().coerceIn(1, 4)
+        if (e.packed.isNotEmpty()) {
+            for (l in e.packed[fit - 1]) { UiKit.fitted(l, 24f, 24f, b.width()).draw(c, b.left + 8f, y, Theme.text); y += 32f }
+            y += 6f
+        }
+        if (res.newPlayerFriendly) { FinderKit.welcome(c, b.left, b.right, y); y += 42f }
         if (res.hasDescription) {
-            text(c, "Has a description", d.left + 8f, y, UiKit.bodyPaint(23f, Theme.note))
-            y += 30f
-            text(c, "The game shows it on the top screen", d.left + 8f, y, UiKit.bodyPaint(20f, Theme.dim))
+            UiKit.fitted("Has a description", 24f, 20f, b.width() - 16f).draw(c, b.left + 8f, y, Theme.text)
+            UiKit.fitted("The game shows it on the top screen", 22f, 18f, b.width() - 16f).draw(c, b.left + 8f, y + 29f, Theme.textDim)
         }
+    }
+
+    /** [names] one after another on at most [maxLines] lines of [w] px; the last line says how many did not fit */
+    private fun packed(names: List<String>, p: Paint, w: Float, maxLines: Int): List<String> {
+        val out = ArrayList<String>()
+        var cur = ""
+        for ((i, n) in names.withIndex()) {
+            val next = if (cur.isEmpty()) n else "$cur, $n"
+            val left = names.size - 1 - i
+            val last = out.size == maxLines - 1
+            val tail = if (last && left > 0) p.measureText("  +$left") else 0f
+            if (p.measureText(next) + tail <= w) { cur = next; continue }
+            if (last) {
+                out += if (cur.isEmpty()) UiKit.fitEnd(n, p, w - tail) + (if (left > 0) "  +$left" else "") else "$cur  +${left + 1}"
+                return out
+            }
+            if (cur.isNotEmpty()) out += "$cur,"
+            cur = UiKit.fitEnd(n, p, w - 40f)
+        }
+        if (cur.isNotEmpty()) out += cur
+        return out
+    }
+
+    /** a player looking alone: who, the roles in words, what for with its levels, newcomers welcome */
+    private fun soloDetail(c: Canvas, b: RectF, res: Result, e: Entry) {
+        UiKit.detailHead(c, b.left, b.top + 4f, b.right, UiKit.classIcon(res.leaderClass ?: ""), res.leader ?: "", Theme.classColourOf(res.leaderClass), second = e.under)
+        var y = b.top + 4f + UiKit.DETAIL_HEAD
+        if (e.roles.isNotEmpty()) {
+            // icon and word side by side; all three share the pane's width
+            val room = (b.width() - 6f - 20f * (e.roles.size - 1)) / e.roles.size - 54f
+            var x = b.left + 6f
+            for (r in e.roles) {
+                UiKit.role(r)?.let { c.drawBitmap(it, null, RectF(x, y - 1f, x + 46f, y + 45f), bmp) }
+                val t = UiKit.fitted(slotWord(r), 25f, 19f, room)
+                t.draw(c, x + 54f, y + 22f, Theme.text)
+                x += 74f + t.width
+            }
+            y += 64f
+        }
+        UiKit.sectionTitle(c, RectF(b.left + 8f, y, b.right - 8f, y + 42f), "Looking for"); y += 48f
+        val fit = ((b.bottom - y - (if (res.newPlayerFriendly) 62f else 0f)) / 36f).toInt().coerceAtLeast(1)
+        y = actLines(c, b.left, b.right, y, e.acts, fit)
+        if (res.newPlayerFriendly) { UiKit.paneRule(c, b.left, y + 6f, b.right); FinderKit.welcome(c, b.left, b.right, y + 42f) }
+    }
+
+    /** activities one under another, 36 px each, with their levels; at most [fit] lines, the last one then says how many more. Returns the y under them */
+    private fun actLines(c: Canvas, left: Float, right: Float, top: Float, acts: List<Act>, fit: Int): Float {
+        var y = top
+        val shown = if (acts.size > fit) fit - 1 else acts.size
+        for (i in 0 until shown) {
+            val r = RectF(left, y, right, y + 36f)
+            if (i % 2 == 1) UiKit.tex("section_band")?.let { c.drawBitmap(it, null, r, bmp) }
+            var end = r.right - 8f
+            acts[i].levels?.let { val l = UiKit.fitted(it, 22f, 22f, 200f); l.draw(c, end, r.centerY(), Theme.textDim, Paint.Align.RIGHT); end -= l.width + 12f }
+            UiKit.fitted(acts[i].name, 24f, 20f, end - r.left - 8f).draw(c, r.left + 8f, r.centerY(), Theme.text)
+            y += 36f
+        }
+        if (shown < acts.size) { UiKit.fitted("+${acts.size - shown} more", 22f, 22f, 300f).draw(c, left + 8f, y + 18f, Theme.textDim); y += 36f }
+        return y
+    }
+
+    /** the levels an activity is for, "22 - 30" (the game's own brackets left out) */
+    private fun levels(a: Activity): String? = GroupFinderModel.levelText(a)?.trim('(', ')')
+
+    /** the levels of a whole group of activities, "28 - 44" */
+    private fun levelsOf(all: List<Activity>): String? {
+        val lo = all.mapNotNull { it.suggestedMin?.takeIf { n -> n > 0 } }.minOrNull() ?: return null
+        val hi = all.mapNotNull { it.suggestedMax?.takeIf { n -> n > 0 } }.maxOrNull() ?: return "$lo"
+        return if (hi == lo) "$lo" else "$lo - $hi"
     }
 
     /** "Only what can be done": a group, Send Message; a player alone I may invite, Group Invite with Send Message over it */
@@ -929,10 +1078,10 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         tabs(c, w, tabsX)
         val s = state
         val pane = RectF(0f, 68f, right, h)
-        if (s == null) { say(c, pane, "Waiting for the game"); return }   // no full stop: every room's waiting line reads the same
+        if (s == null) { empty(c, pane, "Waiting for the game"); return }   // no full stop: every room's waiting line reads the same
         if (refused(c, pane, s)) return
         val v = listingView(s)
-        if (v == ListingView.LOCKED) { locked(c, s); return }
+        if (v == ListingView.LOCKED) { locked(c, pane, s); return }
         roles(c, right, s)
         // the tabs on top took RoomTabRow.DY of the page: the column fits above the foot's buttons ([listFoot]: Back / Post's top)
         listFoot = h - 118f
@@ -941,31 +1090,28 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
     }
 
     /**
-     * the roles band (the game's RolesSection): Tank / Healer / Damage and New Players Welcome. Solo, the roles are the player's own
-     * (`rt` / `rh` / `rd`, the game's SetRoles: one tap each); in a group the game swaps them for a drop-down the addon does not
-     * drive, so they show greyed. New Players Welcome is the draft's (`ln`), sent with Post
+     * the roles band (the game's RolesSection), 62 .. 184: a chip for Tank / Healer / Damage, New Players Welcome at the right. Solo, the
+     * roles are the player's own (`rt` / `rh` / `rd`, the game's SetRoles: one tap each); in a group the game swaps them for a drop-down
+     * the addon does not drive, so they show greyed. New Players Welcome is the draft's (`ln`), sent with Post
      */
     private fun roles(c: Canvas, right: Float, s: GroupFinderModel.State) {
-        c.drawRect(0f, 62f, right, 264f, ground)
-        c.drawRect(0f, 262f, right, 264f, rule)
-        val keys = s.draft?.keys ?: emptyMap()
+        c.drawRect(0f, 62f, right, ROLES_END, ground)
+        c.drawRect(0f, ROLES_END - 2f, right, ROLES_END, rule)
         val published = GroupFinderModel.listRowPublished(s)
-        val roles = s.roles
-        for ((i, r) in listOf(Triple("tank", "Tank", "rt"), Triple("heal", "Healer", "rh"), Triple("dps", "Damage", "rd")).withIndex()) {
-            val x = 60f + i * 170f
-            val on = when (r.first) { "tank" -> roles?.tank; "heal" -> roles?.healer; else -> roles?.dps } == true
-            val col = keys[r.third]
+        for (i in 0..2) {
+            val what = FinderKit.ROLES[i]
+            val col = s.draft?.keys?.get(when (i) { 0 -> "rt"; 1 -> "rh"; else -> "rd" })
+            val on = when (i) { 0 -> s.roles?.tank; 1 -> s.roles?.healer; else -> s.roles?.dps } == true
             val enabled = !s.inGroup && col != null && published
-            pushed(c, RectF(x - 12f, 76f, x + 116f, 236f), enabled, Fk.Role(i)) {
-                UiKit.roleButton(c, x, 86f, 104f, r.first, on, label = r.second, enabled = enabled)
-            }
-            add(Fk.Role(i), RectF(x - 22f, 76f, x + 126f, 256f)) { if (enabled) ltap(col) }
+            val r = RectF(20f + i * 260f, 70f, 270f + i * 260f, 175f)
+            pushed(c, r, enabled, Fk.Role(i)) { FinderKit.chip(c, r, UiKit.role(what), slotWord(what), on, enabled) }
+            add(Fk.Role(i), RectF(r.left - 4f, 66f, r.right + 4f, 179f), r) { if (enabled) ltap(col) }
         }
-        val nx = right - 420f
-        pushed(c, RectF(nx, 86f, right - 10f, 190f), published, Fk.Role(3)) {
-            UiKit.newcomerButton(c, nx, 86f, 104f, on = s.draft?.newPlayers == true)
+        val r = RectF(right - 440f, 70f, right - 20f, 175f)
+        pushed(c, r, published, Fk.Role(3)) {
+            FinderKit.chip(c, r, UiKit.tex("finder_newcomer"), "New Players Welcome", s.draft?.newPlayers == true, boxed = true)
         }
-        add(Fk.Role(3), RectF(nx - 10f, 76f, right - 10f, 200f)) { if (published) ltap(keys["ln"]) }
+        add(Fk.Role(3), RectF(r.left - 4f, 66f, r.right + 4f, 179f), r) { if (published) ltap(s.draft?.keys?.get("ln")) }
     }
 
     private fun categoryPicture(id: Int): String = when (id) {
@@ -979,16 +1125,17 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         val x = (right - bw) / 2f
         val cats = GroupFinderModel.listingCategories(catalogue, s)
         // 104 apart, closer when they would reach the foot (the page is RoomTabRow.DY shorter with the tabs on top)
-        val pitch = if (cats.isEmpty()) 104f else minOf(104f, (listFoot - 12f - 280f) / cats.size)
+        val top = ROLES_END + 14f
+        val pitch = if (cats.isEmpty()) 104f else minOf(104f, (listFoot - 12f - top) / cats.size)
         for ((i, lc) in cats.withIndex()) {
-            val r = RectF(x, 280f + i * pitch, x + bw, 280f + i * pitch + pitch - 8f)
+            val r = RectF(x, top + i * pitch, x + bw, top + i * pitch + pitch - 8f)
             val id = lc.category.id
             val off = lc.needsDescription
             pushed(c, r, !off && lc.slot != null, Fk.Cat(id)) {
-                UiKit.categoryButton(c, r, categoryPicture(id), lc.category.name, off = off,
+                FinderKit.categoryButton(c, r, categoryPicture(id), lc.category.name, off = off,
                     reason = if (off) "Needs a description: list it in the game" else null)
             }
-            add(Fk.Cat(id), RectF(r.left, r.top - 4f, r.right, r.bottom + 4f)) {
+            add(Fk.Cat(id), RectF(r.left, r.top - 4f, r.right, r.bottom + 4f), buttonMark(r)) {
                 if (!off && lc.slot != null && ltap(lc.slot)) {
                     // the game's category button: a fresh draft in that category (the addon's `c<cat>`); the list opens folded as the game's
                     backToCats = false; actScroll = 0f
@@ -1002,63 +1149,110 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         }
     }
 
-    /** the activity view: the category's name, Show All Level Ranges (read, never written), the list, the description box */
+    /** a line of the listing's activity list where it stands ([x], [y] in the list, before its scroll); made once per category and fold ([place]) */
+    private class Placed(val key: Fk, val x: Float, val y: Float, val w: Float, val group: ListingRow.Group?, val act: Activity?, val levels: String?, val suit: Boolean)
+
+    private var placed: List<Placed> = emptyList()
+    private var placedCatalogue: GroupFinderModel.Catalogue? = null
+    private var placedCat: Int? = null
+    private var placedFolds: Set<Int>? = null
+    private var placedWidth = 0f
+
+    /** the category's activities in two columns [width] px wide, each heading on a line of its own, a group's activities a little further in */
+    private fun place(cat: GroupFinderModel.Category?, width: Float): List<Placed> {
+        if (placedCatalogue === catalogue && placedCat == cat?.id && placedFolds == foldedGroups && placedWidth == width) return placed
+        val level = catalogue?.level
+        val half = (width - 16f) / 2f
+        val out = ArrayList<Placed>()
+        var y = 0f
+        var second = false                                       // the next activity stands in the right column
+        for (row in GroupFinderModel.listingRows(cat, foldedGroups)) when (row) {
+            is ListingRow.Group -> {
+                if (second) { second = false; y += ACT_H }
+                out += Placed(Fk.Act("g${row.group.id}"), 0f, y, width, row, null, levelsOf(row.activities), true)
+                y += ACT_H
+            }
+            is ListingRow.One -> {
+                val a = row.activity
+                val into = if (row.inGroup) 24f else 0f
+                val w = half - into / 2f
+                val suit = level == null || (level >= (a.suggestedMin ?: 0) && level <= (a.suggestedMax?.takeIf { it > 0 } ?: Int.MAX_VALUE))
+                out += Placed(Fk.Act("a${a.id}"), if (second) width - w else into, y, w, null, a, levels(a), suit)
+                if (second) y += ACT_H
+                second = !second
+            }
+        }
+        actContent = if (second) y + ACT_H else y
+        placedCatalogue = catalogue; placedCat = cat?.id; placedFolds = foldedGroups; placedWidth = width
+        placed = out
+        return out
+    }
+
+    // issue 672: a tick with no column of its own is the PICK's two taps (GroupFinderModel.tickTaps)
+    private fun tickActivity(id: Int) { state?.draft?.let { d -> d.ticks.lastOrNull { it.id == id }?.let { ltaps(GroupFinderModel.tickTaps(it.slot, it.ix, d.keys)) } } }
+    private fun tickGroup(id: Int) { state?.draft?.let { d -> d.groupTicks.lastOrNull { it.group == id }?.let { ltaps(GroupFinderModel.tickTaps(it.slot, it.ix, d.keys)) } } }
+
+    /** folds or opens a group of the listing's activities: the app's alone, as the game's own minus / plus */
+    private fun foldGroup(id: Int) {
+        foldedGroups = if (id in foldedGroups) foldedGroups - id else foldedGroups + id
+        invalidate()
+    }
+
+    /** the activity view: the category's name (and that I am listed), how many are ticked, the list in two columns, a word on the description */
     private fun activities(c: Canvas, right: Float, s: GroupFinderModel.State) {
         val d = s.draft ?: return
         val cat = GroupFinderModel.category(catalogue, d.category)
-        text(c, cat?.name ?: "", 22f, 296f, UiKit.titlePaint(34f))
-        val ps = UiKit.bodyPaint(21f, Theme.dim).apply { textAlign = Paint.Align.RIGHT }
-        text(c, "Show All Level Ranges", right - 84f, 296f, ps)
-        UiKit.check(c, right - 45f, 296f, 42f, catalogue?.noLevelFilter == true)
-        c.drawRect(12f, 326f, right - 22f, 328f, rule)
-        // whole rows only (LISTING_SPEC 4b: "while y + 64 <= 700"): five show above the description's label, the rest drag into view.
-        // With the tabs on top the page is RoomTabRow.DY shorter: the description sits [DESC_GAP] over the foot and the rows end above it
-        val descTop = minOf(742f, listFoot - DESC_GAP)
-        val rowsEnd = minOf(700f, descTop - 42f)
-        val area = RectF(12f, 336f, right - 30f, 336f + ((rowsEnd - 336f) / 64f).toInt().coerceAtLeast(1) * 64f)
+        val n = d.activities.size
+        val picked = if (n == 0) null else UiKit.fitted(if (n == 1) "1 activity selected" else "$n activities selected", 23f, 20f, 400f)
+        var end = right - 34f
+        picked?.let { it.draw(c, end, 218f, Theme.textDim, Paint.Align.RIGHT); end -= it.width + 26f }
+        // read, never written: the game's own switch
+        if (catalogue?.noLevelFilter == true) UiKit.fitted("Show All Level Ranges", 23f, 20f, 400f).let { it.draw(c, end, 218f, Theme.textDim, Paint.Align.RIGHT); end -= it.width + 26f }
+        val pt = UiKit.titlePaint(36f)
+        val name = Tr.t(cat?.name ?: "")
+        val room = end - 28f - (if (s.listing.on) 260f else 0f)
+        while (pt.textSize > 26f && pt.measureText(name) > room) pt.textSize -= 1f
+        text(c, name, 28f, 217f, pt)
+        if (s.listing.on) {
+            val x = 28f + pt.measureText(name) + 26f
+            UiKit.tex("finder_eye")?.let { c.drawBitmap(it, null, RectF(x, 194f, x + 46f, 240f), bmp) }
+            UiKit.fitted("Your Listing", 27f, 20f, maxOf(80f, end - x - 58f)).draw(c, x + 58f, 218f, Theme.finderMine)
+        }
+        c.drawRect(20f, 246f, right - 20f, 248f, rule)
+        // whole lines only (LISTING_SPEC 4b): the rest drags into view
+        val stripTop = listFoot - 66f
+        val area = RectF(20f, 254f, right - 32f, 254f + ((stripTop - 4f - 254f) / ACT_H).toInt().coerceAtLeast(1) * ACT_H)
         actBox = area
         if (cat != null && foldedFor != cat.id) { foldedGroups = GroupFinderModel.foldedAtStart(cat, catalogue?.level); foldedFor = cat.id }
-        val rows = GroupFinderModel.listingRows(cat, foldedGroups)
-        // issue 672: a tick with no column of its own is the PICK's two taps (GroupFinderModel.tickTaps)
-        val tickCol = d.ticks.associate { it.id to GroupFinderModel.tickTaps(it.slot, it.ix, d.keys) }
-        val groupCol = d.groupTicks.associate { it.group to GroupFinderModel.tickTaps(it.slot, it.ix, d.keys) }
-        val on = d.activities.toSet()
-        var y = area.top - actScroll
-        c.save(); c.clipRect(area)
-        for (row in rows) {
-            val r = RectF(area.left, y, area.right, y + 64f)
+        val rows = place(cat, area.width())
+        actScroll = actScroll.coerceIn(0f, maxOf(0f, actContent - area.height()))
+        c.save(); c.clipRect(0f, area.top - 2f, right, area.bottom + 2f)
+        for (p in rows) {
+            val x = area.left + p.x; val y = area.top + p.y - actScroll
+            val r = RectF(x, y, x + p.w, y + ACT_H)
             val visible = r.bottom >= area.top && r.top <= area.bottom
-            when (row) {
-                is ListingRow.Group -> {
-                    val gid = row.group.id
-                    if (visible) UiKit.finderActivityGroup(c, r, row.group.name, row.activities.size, row.activities.any { it.id in on }, row.open, row.foldable)
-                    addClipped(Fk.Act("g$gid"), r, area) { ltaps(groupCol[gid]) }
-                    if (row.foldable) {
-                        // the fold arrow (the game's minus / plus): folds the group (the app's alone); the finger's box over it wins over the tick
-                        val fold = RectF(r.left, r.top, r.left + 50f, r.bottom)
-                        val vis = RectF(fold.left, maxOf(fold.top, area.top), fold.right, minOf(fold.bottom, area.bottom))
-                        if (vis.bottom > vis.top) hits += Nav(Fk.Act("g$gid"), vis) {
-                            foldedGroups = if (gid in foldedGroups) foldedGroups - gid else foldedGroups + gid
-                            invalidate()
-                        }
-                    }
+            val g = p.group; val a = p.act
+            if (g != null) {
+                val gid = g.group.id
+                if (visible) UiKit.finderActivityGroup(c, r, g.group.name, g.activities.size, g.activities.any { it.id in d.activities }, g.open, g.foldable, p.levels)
+                addClipped(p.key, r, area, RectF(r.left + (if (g.foldable) 8f else 16f), r.top + 8f, r.right - 15f, r.bottom - 8f)) { tickGroup(gid) }
+                if (g.foldable) {
+                    // the fold arrow (the game's minus / plus); the finger's box over it wins over the tick
+                    val vis = RectF(r.left, maxOf(r.top, area.top), r.left + 56f, minOf(r.bottom, area.bottom))
+                    if (vis.bottom > vis.top) hits += Nav(p.key, vis) { foldGroup(gid) }
                 }
-                is ListingRow.One -> {
-                    val a = row.activity
-                    if (visible) UiKit.activityRow(c, r, a.name, GroupFinderModel.levelText(a), a.id in on, saved = a.saved)
-                    addClipped(Fk.Act("a${a.id}"), r, area) { ltaps(tickCol[a.id]) }
-                }
+            } else if (a != null) {
+                if (visible) FinderKit.activity(c, r, a.name, p.levels, p.suit, a.id in d.activities, a.saved)
+                addClipped(p.key, r, area, RectF(r.left + 16f, r.top + 8f, r.right - 15f, r.bottom - 8f)) { tickActivity(a.id) }
             }
-            y += 64f
         }
         c.restore()
-        actContent = rows.size * 64f
-        if (actContent > area.height()) {
-            actScroll = actScroll.coerceIn(0f, actContent - area.height())
-            UiKit.scrollBar(c, RectF(right - 20f, 336f, right - 8f, rowsEnd), actScroll / actContent, (actScroll + area.height()) / actContent)
-        } else actScroll = 0f
-        // the game protects the box: the room never shows or writes the text, it only says whether the game's window holds some
-        UiKit.descriptionBox(c, RectF(180f, descTop, right - 180f, descTop + 66f), "More details about your group (optional)", d.descriptionTyped)
+        if (actContent > area.height() + 1f)
+            UiKit.scrollBar(c, RectF(right - 22f, area.top, right - 10f, area.bottom), actScroll / actContent, (actScroll + area.height()) / actContent, bright = true)
+        // the game protects the description: the room never shows or writes the text, it only says whether the game's window holds some
+        val typed = d.descriptionTyped == true
+        UiKit.fitted(if (typed) "The description is written in the game" else "You can add a description in the game's own window", 24f, 20f, right - 60f)
+            .draw(c, right / 2f, stripTop + 27f, if (typed) Theme.gold else Theme.textDim, Paint.Align.CENTER)
     }
 
     /** the game's words for a grey Post (LISTING_SPEC 6); null when Post works */
@@ -1105,24 +1299,17 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         add(Fk.Button(0), post) { if (gate == PostGate.OK) ltap(s.draft?.keys?.get("lp")) }
         // why Post is grey (or the game's last refusal, when it works again), at most two lines 500 px wide, beside it
         val why = postWhy(gate, s) ?: s.draft?.why
-        if (why != null) {
-            val sl = layoutOf(why, 22f, 500f, Theme.dim, Layout.Alignment.ALIGN_OPPOSITE)
-            val lines = minOf(sl.lineCount, 2)
-            val hgt = sl.getLineBottom(lines - 1).toFloat()
-            c.save(); c.translate(post.left - 20f - 500f, post.centerY() - hgt / 2f)
-            c.clipRect(0f, 0f, 500f, hgt); sl.draw(c); c.restore()
-        }
+        if (why != null) UiKit.reason(c, why, post.left - 20f, post.centerY(), 500f, align = Paint.Align.RIGHT)
     }
 
     /** not the leader (the game's LockedView): its sentence and, while the group is listed, what it is listed for (at most 13) */
-    private fun locked(c: Canvas, s: GroupFinderModel.State) {
-        val p = UiKit.bodyPaint(27f, Theme.gold)
-        if (!s.listing.on) { text(c, "Only the group leader can create a listing for your group.", 60f, 140f, p); return }
-        text(c, "Only the group leader can modify your group's listing.", 60f, 140f, p)
-        text(c, "Your group is currently listed for:", 60f, 214f, p)
-        val pa = UiKit.bodyPaint(26f, Color.WHITE)
-        for ((i, id) in s.listing.activities.take(13).withIndex())
-            text(c, GroupFinderModel.activity(catalogue, id)?.name ?: "", 100f, 270f + i * 46f, pa)
+    private fun locked(c: Canvas, pane: RectF, s: GroupFinderModel.State) {
+        if (!s.listing.on) { empty(c, pane, "Only the group leader can create a listing for your group."); return }
+        val right = pane.right
+        UiKit.tex("finder_eye")?.let { c.drawBitmap(it, null, RectF(60f, 104f, 130f, 174f), bmp) }
+        UiKit.fitted("Only the group leader can modify your group's listing.", 27f, 22f, right - 212f, two = true).draw(c, 152f, 139f, Theme.gold)
+        UiKit.sectionTitle(c, RectF(68f, 190f, right - 68f, 240f), "Your group is currently listed for:")
+        actLines(c, 60f, right - 60f, 250f, s.listing.activities.mapNotNull { id -> GroupFinderModel.activity(catalogue, id)?.let { Act(it.name, levels(it)) } }, 13)
     }
 
     // ================================================================ tab 3: the Who List (WHO_SPEC)
@@ -1160,8 +1347,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         pushed(c, RectF(cx - 46f, cy - 46f, cx + 46f, cy + 46f), canSearch, Fk.Search) {
             UiKit.searchAgain(c, cx, cy, 92f, canSearch, icon = "search_glass")
         }
-        add(Fk.WhoFilter, RectF(r.left, list.top - 8f, r.right, list.top + 103f)) { if (f != null) toggleMenu("wfilter") }
-        add(Fk.Search, RectF(cx - 55.5f, cy - 55.5f, cx + 55.5f, cy + 55.5f)) { whoSearch() }
+        add(Fk.WhoFilter, RectF(r.left, list.top - 8f, r.right, list.top + 103f), dropMark(r)) { if (f != null) toggleMenu("wfilter") }
+        add(Fk.Search, RectF(cx - 55.5f, cy - 55.5f, cx + 55.5f, cy + 55.5f), RectF(cx - 31f, cy - 31f, cx + 31f, cy + 31f)) { whoSearch() }
     }
 
     /** the Who search: ONE game action with the filter as it stands (the menu only sets it, as the game's does) */
@@ -1176,11 +1363,6 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         invalidate()
     }
 
-    private fun sayCentred(c: Canvas, list: RectF, words: String) {
-        val p = UiKit.bodyPaint(26f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
-        c.drawText(Tr.t(words), list.centerX(), list.top + 380f, p)
-    }
-
     private fun whoLine2(p: WhoPlayer): String =
         listOfNotNull(p.level?.let { "Level $it" }, p.race, p.className).joinToString(" ")
 
@@ -1189,37 +1371,37 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         whoBox = RectF(list.left, list.top + 104f, list.right, list.bottom - 60f)
         when {
             whoSearching -> { UiKit.searching(c, list.centerX(), list.top + 312f, "Searching..."); return }
-            who == null || who.none -> { sayCentred(c, list, "Choose who to look for, then search."); return }
+            who == null || who.none -> { empty(c, whoBox, "Choose who to look for, then search.", picture = "tab_wholist"); return }
         }
-        val pt = UiKit.bodyPaint(23f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
-        text(c, GroupFinderModel.whoTotals(who!!), list.centerX(), list.bottom - 30f, pt)
-        if (who.players.isEmpty()) { sayCentred(c, list, "Nobody found. Change the filter and search again."); return }
+        UiKit.fitted(GroupFinderModel.whoTotals(who!!), 23f, 20f, list.width() - 40f).draw(c, list.centerX(), list.bottom - 30f, Theme.dim, Paint.Align.CENTER)
+        if (who.players.isEmpty()) { empty(c, whoBox, "Nobody found.", "Change the filter and search again.", "tab_wholist"); return }
         val area = whoBox
         var y = area.top - whoScroll
         c.save(); c.clipRect(area)
         for (p in who.players) {
-            val r = RectF(12f, y, list.right - 12f, y + 100f)
+            val r = RectF(12f, y, list.right - 12f, y + LINE_H)
             if (r.bottom >= area.top && r.top <= area.bottom)
-                UiKit.playerLine(c, r, "online", p.name, Theme.classColourOf(p.classFile), whoLine2(p), whoChosen == p.name,
-                    word = p.guild?.let { "<$it>" })
+                UiKit.playerLine(c, r, "", p.name, Theme.classColourOf(p.classFile), whoLine2(p), whoChosen == p.name,
+                    word = p.guild?.let { "<$it>" }, picture = UiKit.classIcon(p.classFile ?: ""),
+                    line2Colour = if (whoChosen == p.name) Theme.text else Theme.textDim)
             addClipped(Fk.WhoLine(p.name), r, area) { whoChosen = p.name; invalidate() }
-            y += 100f
+            y += LINE_H
         }
         c.restore()
-        whoContent = who.players.size * 100f
+        whoContent = who.players.size * LINE_H
+        sideBar(c, list, area, whoScroll, whoContent, whoContent)
     }
 
     /** the chosen player: the Browse tab's player detail with the Who's rows; Group Invite (X) the ONE game action, Send Message (Y) */
     private fun whoDetail(c: Canvas, d: RectF, s: GroupFinderModel.State?, who: GroupFinderModel.Who?) {
         val p = who?.players?.firstOrNull { it.name == whoChosen }
         if (s == null || p == null || whoSearching) { nothing(c, d); return }
-        c.save(); c.clipRect(d.left - 20f, d.top, d.right + 20f, d.bottom - 250f)
-        var y = UiKit.playerHead(c, d, p.classFile ?: "", p.name, Theme.classColourOf(p.classFile))
-        y = UiKit.detailRow(c, d.left, y, d.right, "Level", listOfNotNull(p.level?.toString(), p.className).joinToString(" "))
-        p.race?.let { y = UiKit.detailRow(c, d.left, y, d.right, "Race", it) }
-        p.zone?.let { y = UiKit.detailRow(c, d.left, y, d.right, "Zone", it) }
-        p.guild?.let { UiKit.detailRow(c, d.left, y, d.right, "Guild", "<$it>") }
-        c.restore()
+        UiKit.detailHead(c, d.left, d.top + 4f, d.right, UiKit.classIcon(p.classFile ?: ""), p.name, Theme.classColourOf(p.classFile),
+            second = listOfNotNull(p.level?.let { "Level $it" }, p.className).joinToString(" "))
+        var y = d.top + 4f + UiKit.DETAIL_HEAD + 26f
+        p.race?.let { y = whoRow(c, d, y, "Race", it) }
+        p.zone?.let { y = whoRow(c, d, y, "Zone", it) }
+        p.guild?.let { whoRow(c, d, y, "Guild", "<$it>") }
         val invite = GroupFinderModel.whoActions(s, p).firstOrNull { it is Action.Invite } as Action.Invite?
         val spellable = canWhisper(p.name)
         val foot = RectF(d.left, d.bottom - 111f, d.right, d.bottom)
@@ -1228,6 +1410,15 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         add(Fk.Button(0), foot) { if (invite != null) wtap(invite.slot) }
         kitButton(c, over, "Send Message", "rev_y", spellable, Fk.Button(1))
         add(Fk.Button(1), over) { if (spellable) onWhisper(p.name) }
+    }
+
+    /** one fact of the chosen player, centred on [y]; returns the next one's */
+    private fun whoRow(c: Canvas, d: RectF, y: Float, label: String, value: String): Float {
+        UiKit.fitted(label, 25f, 20f, 126f).draw(c, d.left + 8f, y, Theme.gold)
+        val v = UiKit.fitted(value, 25f, 23f, d.width() - 140f, two = true)
+        val more = (v.lines.size - 1) * 29f
+        v.draw(c, d.left + 140f, y + more / 2f, Theme.text, pitch = 29f)
+        return y + 50f + more
     }
 
     /** the game's filter: My level, My zone (ticks), then Class and Race, each a menu of its own. A tick is no game action */
@@ -1293,7 +1484,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         if (f is Fk.Tab) return                                      // LATER 19: the tab draws its own cursor (sideTab cursor)
         val n = nav.firstOrNull { it.key == f } ?: return
         areaOf(f)?.let { a -> if (n.r.bottom < a.top || n.r.top > a.bottom) return }
-        UiKit.focus(c, if (f is Fk.Act) RectF(n.r.left + 40f, n.r.top + 2f, n.r.right, n.r.bottom - 2f) else n.r)
+        UiKit.focus(c, n.mark)
     }
 
     // ---------------------------------------------------------------- touch
@@ -1413,6 +1604,36 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         }
     }
 
+    /**
+     * Create Listing goes LINE BY LINE (its activities stand in two columns, so the nearest target would jump over whole lines): Up / Down
+     * to the next line, on it to the nearest target; Left / Right along the line. The activity list is entered at the line that shows and
+     * left only at its end. Null = nothing that way
+     */
+    private fun listingStep(cur: Nav, dx: Int, dy: Int): Nav? {
+        val inList = cur.key is Fk.Act
+        val cx = cur.r.centerX(); val cy = cur.r.centerY()
+        fun nearest(ok: (Nav) -> Boolean): Nav? {
+            var line = Float.MAX_VALUE                      // how far the next line is
+            for (n in nav) if (ok(n)) { val d = (n.r.centerY() - cy) * dy; if (d > 4f && d < line) line = d }
+            var best: Nav? = null; var bestD = Float.MAX_VALUE
+            for (n in nav) if (ok(n) && Math.abs((n.r.centerY() - cy) * dy - line) < 20f) {
+                val d = Math.abs(n.r.centerX() - cx)
+                if (d < bestD - 0.5f) { bestD = d; best = n }
+            }
+            return best
+        }
+        if (dx != 0) {
+            var best: Nav? = null; var bestD = Float.MAX_VALUE
+            for (n in nav) if (n.key !is Fk.Tab && Math.abs(n.r.centerY() - cy) < 20f) {
+                val d = (n.r.centerX() - cx) * dx
+                if (d > 4f && d < bestD) { bestD = d; best = n }
+            }
+            return best
+        }
+        if (inList) nearest { it.key is Fk.Act }?.let { return it }
+        return nearest { it.key !is Fk.Tab && (if (it.key is Fk.Act) !inList && it.r.top >= actBox.top - 1f && it.r.bottom <= actBox.bottom + 1f else true) }
+    }
+
     /** the glow moves to the nearest target that way; in the activity list, right on a group opens its own list */
     private fun move(dx: Int, dy: Int) {
         val f = focus ?: return
@@ -1423,7 +1644,11 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         }
         val cx = cur.r.centerX(); val cy = cur.r.centerY()
         var best: Nav? = null; var bestD = Float.MAX_VALUE
-        for (n in nav) {
+        if (tab == LISTING && open == null && f !is Fk.Tab) {
+            best = listingStep(cur, dx, dy)
+            if (best == null && (dx != 0 || f !is Fk.Role)) return
+        }
+        if (best == null) for (n in nav) {
             if (n.key == f || n.key == Fk.No) continue
             // the tab row on top: along it Left / Right only, Down leaves it, Up from the page reaches it (RoomTabRow.mayLand)
             if (!RoomTabRow.mayLand(f is Fk.Tab, n.key is Fk.Tab, dx, dy, toOpen = n.key == Fk.Tab(tab))) continue
