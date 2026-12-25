@@ -589,6 +589,73 @@ class RoomsLookShotsTest {
             "pad" to obj("rows" to obj("qpick" to 1, "qact" to 2)))) }
     }
 
+    /** every other place that draws the plain heading: Skills, Currency, Statistics, PvP, and the pet's page */
+    private fun characterTabs(): CharacterView = character().also { v ->
+        fun h(n: String, d: Int = 0, id: Int = 0, fold: Boolean = false) = obj("h" to true, "n" to n, "d" to d, "id" to id, "fold" to fold)
+        fun sk(id: Int, n: String, rank: Int, max: Int, d: String, w: JSONObject? = null) = obj("id" to id, "n" to n, "rank" to rank, "max" to max, "bt" to "$rank / $max", "desc" to d, "w" to w)
+        fun cur(id: Int, n: String, q: Int, icon: Int, d: Int = 1) = obj("id" to id, "n" to n, "q" to q, "qt" to "$q", "icon" to icon, "d" to d, "disc" to true,
+            "desc" to "Traded in for goods and supplies.", "rows" to arr(obj("l" to "Total:", "v" to "$q"), obj("l" to "Weekly maximum:", "v" to "120 / 500")))
+        fun st(n: String, value: String, d: Int = 1) = obj("n" to n, "v" to value, "d" to d)
+        v.update(obj("type" to "character", "combat" to false, "c" to obj(
+            "sk" to arr(h("Professions"), sk(164, "Blacksmithing", 212, 225, "Allows a blacksmith to make weapons and armor."), sk(186, "Mining", 187, 225, "Allows a miner to dig up ore."),
+                h("Secondary Skills"), sk(185, "Cooking", 96, 150, "Allows a cook to make meals."), sk(129, "First Aid", 140, 150, "Allows the making of bandages."),
+                h("Weapon Skills"), sk(55, "Two-Handed Swords", 214, 220, "Higher weapon skill increases your chance to hit.", obj("h1" to "Chance to hit",
+                    "same" to "Same level: 94.6%", "h2" to "Higher level", "boss" to "Boss: 86.0%")), sk(95, "Defense", 218, 220, "Higher defense makes you harder to hit."),
+                h("Languages", fold = true)),
+            "cur" to arr(h("Dungeon and Raid"), cur(1, "Emblem of the Vanguard", 34, 133784), cur(2, "Badge of Service", 0, 133785),
+                h("Player vs. Player"), cur(3, "Honor", 1250, 132486), h("Miscellaneous", fold = true)),
+            "sx" to arr(h("Character", 0, 1), st("Total deaths", "41"), st("Quests completed", "318"), h("Wealth", 1, 2), st("Total gold acquired", "214g 80s", 2), st("Gold from quest rewards", "96g 12s", 2),
+                h("Combat", 0, 3), st("Total damage done", "4,812,604"), st("Total kills", "6,120"), h("Dungeons", 0, 4, true)),
+            "petinfo" to obj("name" to "Ashfang", "family" to "Wolf", "lvl" to 43, "line" to "Level 43 Wolf", "hunter" to true, "icon" to 132203, "xp" to 8200, "xpMax" to 14600,
+                "xpText" to "8200 / 14600", "loyalty" to "(Loyalty Level 5) Faithful", "happy" to 3, "happyText" to "Happy", "dmgText" to "Pet is doing 125% damage",
+                "loyaltyNote" to "Gaining Loyalty", "diet" to "Meat"),
+            "pet" to arr(stats("Attributes", "Strength" to "84", "Agility" to "62", "Stamina" to "103", "Armor" to "2410"), stats("Melee", "Damage" to "48 - 63", "Attack Power" to "212")))))
+        v.pvpDrawer = PvpRankTab::draw
+    }
+    private fun rank() = PvpModel.update(obj("pvp" to obj("v" to "p3", "rank" to obj("ok" to true, "faction" to "Alliance", "level" to 3, "earned" to 250, "threshold" to 1000, "max" to 14,
+        "seasonEndsText" to "Season ends in 40 Days", "title" to "Sergeant", "lines" to obj("season" to "Season 1", "rank" to "Rank 3: Sergeant", "progress" to "Rank Points: |cffffffff250 / 1000|r",
+            "number" to "Rank 3", "desc" to "Win battlegrounds to earn rank points and climb the ranks of your faction.", "weeklyCap" to "Weekly: 250 / 2000"),
+        "next" to obj("rank" to 5, "header" to "Next reward at Rank 5", "rewards" to arr(obj("icon" to 133763, "description" to "A cloak from the faction's quartermaster"))),
+        "vendor" to "Spend honor at the quartermaster in Stormwind."))))
+
+    @Test fun characterTabShots() {
+        try {
+            rank()
+            for (theme in listOf("classic", "oled_bronze")) {
+                Theme.use(theme); val end = if (theme == "classic") "" else "_$theme"
+                val v = characterTabs()
+                fun tab(name: String, t: CharTab, chosen: String? = null) {
+                    v.model.tab = t; v.invalidate(); frame(v)
+                    chosen?.let { set(v, "focusKey", it) }
+                    shot("character_$name$end", v)
+                }
+                tab("1_skills", CharTab.SKILLS); tab("2_currency", CharTab.CURRENCY); tab("3_statistics", CharTab.STATISTICS); tab("4_pvp", CharTab.PVP)
+                v.model.side = CharSide.PET; tab("5_pet", CharTab.CHARACTER)
+                v.model.side = CharSide.STATS; tab("6_reputation", CharTab.REPUTATION)
+            }
+        } finally { PvpModel.reset() }
+    }
+
+    /** the main states of the two new rooms in the dark theme */
+    @Test fun oledShots() {
+        Theme.use("oled_bronze")
+        shot("groupfinder_2_listing_activities_oled_bronze", finder(0, gfState(2, listOf(13, 14))).also { gfCursor(it, "Act", "a14") })
+        shot("groupfinder_5_browse_player_selected_oled_bronze", finder(1, gfState(search = found(results()))).also { set(it, "chosen", "Korvash"); gfCursor(it, "Line", "Hestia") })
+        shot("groupfinder_8_empty_browse_nothing_chosen_oled_bronze", finder(1, gfState()).also { gfCursor(it, "Tab", 1) })
+        shot("talents_3_arms_points_staged_oled_bronze", talents(1, twoHandedFull, mapOf(110 to 2)))
+        shot("talents_6_apply_box_oled_bronze", talents(1, twoHandedFull, mapOf(110 to 2), obj("focus" to "foot", "foot" to 3, "box" to "apply")))
+    }
+
+    /** the Group Finder's menus and the pages that say why there is nothing */
+    @Test fun groupFinderMenuShots() {
+        fun browse() = finder(1, gfState(search = found(results())))
+        shot("groupfinder_13_category_menu", browse().also { set(it, "open", "category"); gfCursor(it, "MenuRow", 1) })
+        shot("groupfinder_14_who_menu", finder(2, gfState(asked = true)).also { set(it, "open", "wfilter"); gfCursor(it, "MenuRow", 1) })
+        shot("groupfinder_15_in_a_fight", finder(1, gfState { it.put("lock", true).put("cb", true) }))
+        shot("groupfinder_16_search_failed", finder(1, gfState(search = obj("st" to "failed", "cat" to 2))))
+        shot("groupfinder_17_delisted", finder(1, gfState(search = found(results().also { it.getJSONObject(0).put("del", true) }))).also { set(it, "chosen", "Brannock") })
+    }
+
     /** the plain heading under the controller's cursor */
     @Test fun headingShots() {
         character().let { v ->
