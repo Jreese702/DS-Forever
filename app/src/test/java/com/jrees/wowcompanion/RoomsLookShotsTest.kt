@@ -114,15 +114,19 @@ class RoomsLookShotsTest {
         val ctl = JSONObject()
         for (i in 1..26) ctl.put("make:$i", i - 1)
         ctl.put("all", 26).put("track", 27).put("untrack", 28).put("book", 29).put("page", 30).put("free", 31).put("forget:1", 32).put("forget:2", 33)
-            .put("space", 38).put("fav", 39)
-        return obj("type" to "prof", "v" to "p32", "who" to WHO, "list" to list, "open" to open.takeIf { it != 0 }, "openListed" to true,
+            .put("space", 38).put("fav", 39).put("kbd", 36).put("nokbd", 37).put("ench", 35)
+        return obj("type" to "prof", "v" to "p33", "who" to WHO, "list" to list, "open" to open.takeIf { it != 0 }, "openListed" to true,
             "held" to true, "mode" to mode, "tabs" to true, "sel" to sel, "ctl" to ctl, "str" to words, "win" to true,
             "pad" to obj("rows" to obj("prof" to 0, "profsel" to 1, "profopen" to 2)))
     }
 
     /** one recipe: "Bronze Bar x6" reagents by name out of [goods] */
     private class R(val id: Int, val name: String, val cat: Int, val diff: Int, val icon: Int, val q: Int, val n: Int, val reag: String,
-                    val req: String = "Blacksmith Hammer,Anvil", val tip: JSONArray? = null, val makes: Int = 1)
+                    val req: String = "Blacksmith Hammer,Anvil", val tip: JSONArray? = null, val makes: Int = 1,
+                    /** the skill at which it turns grey, as the game sends it (0 = a made-up one, by its place in the list) */
+                    val grey: Int = 0,
+                    /** what it requires is not here (no anvil); a cooldown in seconds; an enchant */
+                    val unmet: Boolean = false, val cd: Int = 0, val ench: Boolean = false)
 
     private val goods = mapOf(
         "Copper Bar" to (2840 to 133216), "Bronze Bar" to (2841 to 133227), "Silver Bar" to (2842 to 133215), "Iron Bar" to (3575 to 133232),
@@ -180,9 +184,9 @@ class RoomsLookShotsTest {
         R(6501, "Clam Chowder", 1, 0, 132804, 1, 0, "Clam Meat x1,Mild Spices x1", "Cooking Fire"),
         R(2544, "Crab Cake", 1, 0, 133950, 1, 3, "Crawler Meat x1,Mild Spices x1", "Cooking Fire")) }
 
-    private fun bookDoc(id: Int, name: String, rank: Int, max: Int, cats: List<String>, rs: List<R>, fav: List<Int>): JSONObject {
+    private fun bookDoc(id: Int, name: String, rank: Int, max: Int, cats: List<String>, rs: List<R>, fav: List<Int>, catIds: List<Int> = cats.indices.map { it + 1 }): JSONObject {
         val ca = JSONArray(); val ra = JSONArray()
-        cats.forEachIndexed { i, n -> ca.put(obj("id" to i + 1, "name" to n, "ord" to i)) }
+        cats.forEachIndexed { i, n -> ca.put(obj("id" to catIds[i], "name" to n, "ord" to i)) }
         rs.forEachIndexed { k, r ->
             val reag = JSONArray()
             for (g in r.reag.split(",")) {
@@ -190,9 +194,9 @@ class RoomsLookShotsTest {
                 reag.put(obj("item" to item, "need" to g.substringAfterLast(" x").toInt(), "name" to n, "icon" to icon, "q" to 1))
             }
             val req = JSONArray()
-            r.req.split(",").filter { it.isNotEmpty() }.forEach { req.put(obj("name" to it, "met" to true)) }
+            r.req.split(",").filter { it.isNotEmpty() }.forEach { req.put(obj("name" to it, "met" to !r.unmet)) }
             ra.put(obj("id" to r.id, "name" to r.name, "cat" to r.cat, "icon" to r.icon, "diff" to r.diff, "ups" to 1, "n" to r.n, "multi" to true,
-                "slot" to k + 1, "triv" to (300 - k), "req" to req, "reag" to reag, "tip" to r.tip,
+                "slot" to k + 1, "triv" to (if (r.grey > 0) r.grey else 300 - k), "cd" to r.cd, "ench" to r.ench, "req" to req, "reag" to reag, "tip" to r.tip,
                 "out" to obj("item" to r.id + 100000, "name" to r.name.removePrefix("Smelt ").let { if (r.name.startsWith("Smelt")) "$it Bar" else it },
                     "icon" to r.icon, "q" to r.q, "min" to r.makes, "max" to r.makes)))
         }
@@ -257,6 +261,309 @@ class RoomsLookShotsTest {
         })
         Theme.use("oled_bronze")
         shot("professions_1_recipe_selected_oled_bronze", professions(SMITH, 3491).also { profCursor(it, "Create") })
+    }
+
+    // ---- the same menu for professions of another shape. The recipes named here, the skill at which each turns grey and its colour are the
+    // game's own (this client's SkillLineAbility); THE CATEGORIES' NAMES AND COUNTS ARE SAMPLES (their name table is not at hand)
+
+    /** a profession to show instead of the sample's Blacksmithing (or with its own place on the character: First Aid, Cooking) */
+    private class Trade(val id: Int, val name: String, val icon: Int, val rank: Int, val max: Int, val cats: List<String>, val recipes: List<R>,
+                        val fav: List<Int> = emptyList(), val catIds: List<Int> = cats.indices.map { it + 1 })
+
+    /** a recipe that turns yellow at [low] and grey at [grey]: its colour at skill [rank] as the game works it out */
+    private fun at(rank: Int, id: Int, name: String, cat: Int, low: Int, grey: Int, icon: Int, q: Int = 1, n: Int = 0, reag: String = "Linen Cloth x1", req: String = "") =
+        R(id, name, cat, when { rank >= grey -> 3; rank * 2 >= low + grey -> 2; rank >= low -> 1; else -> 0 }, icon, q, n, reag, req, grey = grey)
+
+    /** a category of [n] recipes of which the picture shows only the first one's icon and the count */
+    private fun kind(cat: Int, n: Int, icon: Int) = (0 until n).map { R(700000 + cat * 100 + it, "Sample ${it + 1}", cat, 1, icon, 1, 0, "Linen Cloth x1", "", grey = 200 - it) }
+
+    /** the sample's Blacksmithing recipes with the game's own colours at 128 */
+    private val smithTrue by lazy {
+        val low = mapOf(2660 to (15 to 55), 2665 to (40 to 55), 3326 to (50 to 75), 3116 to (40 to 55), 3491 to (110 to 140), 3296 to (135 to 165), 6518 to (145 to 175),
+            3492 to (160 to 185), 2740 to (115 to 145), 2741 to (120 to 150), 2742 to (125 to 155), 9986 to (135 to 165), 3292 to (110 to 150), 2738 to (60 to 100),
+            2673 to (135 to 165), 2670 to (120 to 150), 3321 to (70 to 110), 2668 to (120 to 150), 2662 to (50 to 90), 2666 to (85 to 125), 7817 to (100 to 130),
+            3333 to (140 to 170), 2672 to (125 to 155), 7818 to (80 to 85))
+        smith.map { r -> val (l, g) = low.getValue(r.id); R(r.id, r.name, r.cat, at(128, 0, "", 0, l, g, 0).diff, r.icon, r.q, r.n, r.reag, r.req, r.tip, r.makes, g) }
+    }
+    private val smithing by lazy { Trade(SMITH, "Blacksmithing", 136241, 128, 150, smithCats, smithTrue, listOf(3491, 2673, 2665)) }
+
+    private val tailoring by lazy {
+        val c = listOf(Triple("Cloth", 4, 132893), Triple("Chest", 14, 132664), Triple("Legs", 7, 134587), Triple("Belts", 5, 132494), Triple("Boots", 8, 132543),
+            Triple("Gloves", 7, 132951), Triple("Bracers", 3, 132606), Triple("Shoulders", 6, 135033), Triple("Hats", 5, 133131), Triple("Cloaks", 5, 133764),
+            Triple("Shirts", 11, 135009), Triple("Dresses", 3, 132665), Triple("Bags", 6, 133628), Triple("Reagent Bags", 3, 133634))
+        Trade(197, "Tailoring", 136249, 212, 225, c.map { it.first }, c.flatMapIndexed { i, k -> kind(i + 1, k.second, k.third) }, listOf(700100, 701300))
+    }
+    /** the categories' numbers are the game's, so the room's own pictures for them show; an enchant's icon is always the same one */
+    private val enchanting by lazy {
+        val c = listOf(Triple("Weapon", 5, 2502), Triple("Two-Handed Weapon", 4, 2501), Triple("Shield", 4, 2503), Triple("Chest", 7, 2495), Triple("Cloak", 7, 2506),
+            Triple("Bracers", 11, 2496), Triple("Gloves", 3, 2497), Triple("Boots", 4, 2500), Triple("Wands", 3, 2512), Triple("Rods", 2, 2491))
+        Trade(333, "Enchanting", 136244, 172, 225, c.map { it.first }, c.flatMapIndexed { i, k ->
+            kind(k.third, k.second, when (k.third) { 2512 -> 135469; 2491 -> 135225; else -> 135913 }) }, listOf(949600), c.map { it.third })
+    }
+    private val alchemy by lazy {
+        val c = listOf(Triple("Healing and Mana", 9, 134831), Triple("Potions", 11, 134797), Triple("Elixirs", 14, 134812), Triple("Oils and Dyes", 4, 134806), Triple("Transmutation", 2, 133216))
+        Trade(171, "Alchemy", 136240, 226, 300, c.map { it.first }, c.flatMapIndexed { i, k -> kind(i + 1, k.second, k.third) }, listOf(700100, 700300, 700301))
+    }
+    private val cook by lazy {
+        val f = "Cooking Fire"
+        Trade(COOKING, "Cooking", 133971, 71, 75, listOf("Meat", "Fish", "Eggs"), listOf(
+            at(71, 2542, "Goretusk Liver Pie", 1, 90, 130, 133952, n = 0, reag = "Boar Ribs x1,Mild Spices x1", req = f),
+            at(71, 2541, "Coyote Steak", 1, 90, 130, 133974, n = 0, reag = "Stringy Wolf Meat x1", req = f),
+            at(71, 6499, "Boiled Clams", 2, 90, 130, 133966, n = 0, reag = "Clam Meat x1", req = f),
+            at(71, 2795, "Beer Basted Boar Ribs", 1, 60, 100, 134004, n = 1, reag = "Boar Ribs x1,Mild Spices x1", req = f),
+            at(71, 2539, "Spiced Wolf Meat", 1, 50, 90, 134021, n = 4, reag = "Stringy Wolf Meat x1,Mild Spices x1", req = f),
+            at(71, 2538, "Charred Wolf Meat", 1, 45, 85, 133974, n = 4, reag = "Stringy Wolf Meat x1", req = f),
+            at(71, 2540, "Roasted Boar Meat", 1, 45, 85, 133970, n = 1, reag = "Boar Ribs x1", req = f),
+            at(71, 7751, "Brilliant Smallfish", 2, 45, 85, 133889, n = 0, reag = "Crawler Meat x1", req = f),
+            at(71, 8604, "Herb Baked Egg", 3, 45, 85, 132834, n = 2, reag = "Small Egg x1,Mild Spices x1", req = f)), listOf(2795))
+    }
+    /** the same cook later: more recipes than the short list takes, so the first page comes */
+    private val cookLater by lazy {
+        val c = listOf(Triple("Meat", 14, 134003), Triple("Fish", 6, 133889), Triple("Soups and Stews", 5, 134020), Triple("Eggs", 3, 132834), Triple("Drinks", 2, 132802))
+        Trade(COOKING, "Cooking", 133971, 178, 225, c.map { it.first }, c.flatMapIndexed { i, k -> kind(i + 1, k.second, k.third) }, listOf(700100))
+    }
+    private val firstAid by lazy {
+        Trade(129, "First Aid", 135966, 95, 150, listOf("Bandages", "Antidotes"), listOf(
+            at(95, 3277, "Wool Bandage", 1, 80, 150, 133684, n = 6, reag = "Wool Cloth x1"),
+            at(95, 7934, "Anti-Venom", 2, 80, 150, 132801, n = 0, reag = "Small Egg x1"),
+            at(95, 3276, "Heavy Linen Bandage", 1, 50, 100, 133688, n = 11, reag = "Linen Cloth x2"),
+            at(95, 3275, "Linen Bandage", 1, 30, 60, 133685, n = 22, reag = "Linen Cloth x1")))
+    }
+
+    /** a longer book: the mace takes SIX reagents and names what it is, so a long page and short reagents can be judged */
+    private val smithLong by lazy { smith.map { if (it.id != 3296) it else R(3296, "Heavy Bronze Mace", 2, 0, 133476, 2, 0,
+        "Bronze Bar x8,Moss Agate x1,Shadowgem x1,Rough Grinding Stone x2,Medium Leather x2,Weak Flux x2",
+        tip = arr(line("Heavy Bronze Mace", "1eff00"), line("Binds when equipped"), line("Main Hand", r = "Mace"), line("25 - 47 Damage", r = "Speed 2.60"),
+            line("(13.8 damage per second)"), line("+4 Strength"), line("+3 Stamina"), line("Requires Level 20"))) } }
+
+    /** eight reagents: the detail must hold them without scrolling */
+    private val smithEight by lazy { smithLong.map { if (it.id != 3296) it else R(3296, "Heavy Bronze Mace", 2, 0, 133476, 2, 0,
+        "Bronze Bar x8,Moss Agate x1,Shadowgem x1,Rough Grinding Stone x2,Medium Leather x2,Weak Flux x2,Coarse Grinding Stone x1,Silver Bar x1", tip = it.tip) } }
+
+
+    /** the room on the page of [t] at [level], by skill or by type, [chosen] its recipe; [edit] changes what the game says */
+    private fun trade(t: Trade, level: Int, chosen: Int? = null, skill: Boolean = false, edit: (JSONObject) -> Unit = {}): ProfessionsView {
+        professions(0)                                                         // the other books and the bags
+        app.getSharedPreferences(ProfessionsView.PREFS, 0).edit().putBoolean(ProfessionsView.BY_SKILL, skill).commit()
+        val now = System.currentTimeMillis()
+        val doc = profDoc(t.id, chosen)
+        val list = doc.getJSONArray("list")
+        val slot = (0 until list.length()).firstOrNull { list.getJSONObject(it).getInt("id") == t.id } ?: 0
+        list.getJSONObject(slot).put("id", t.id).put("name", t.name).put("icon", t.icon).put("rank", t.rank).put("max", t.max)
+        edit(doc)
+        ProfessionsStore.onProf(doc, now)
+        ProfessionsStore.onBook(bookDoc(t.id, t.name, t.rank, t.max, t.cats, t.recipes, t.fav, t.catIds), now)
+        val v = ProfessionsView(app)
+        v.tapSink = { true }
+        frame(v)
+        call(v, "goTo", t.id)
+        if (chosen != null && level > 1) v.showRecipe(t.id, chosen, entering = false)
+        if (chosen != null && level == 2) { f(v, "level").setInt(v, 2); call(v, "layoutSearch") }
+        v.refresh(); frame(v)
+        return v
+    }
+    private fun call(v: ProfessionsView, name: String, arg: Int? = null): Any? =
+        if (arg == null) ProfessionsView::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(v)
+        else ProfessionsView::class.java.getDeclaredMethod(name, Int::class.javaPrimitiveType).apply { isAccessible = true }.invoke(v, arg)
+    private fun pad(v: ProfessionsView, k: String) { v.onPad(obj("type" to "profpad", "k" to k, "n" to ++padN)); frame(v) }
+    private fun words(v: ProfessionsView, t: String) { (f(v, "search").get(v) as android.widget.EditText).setText(t); frame(v) }
+
+    private fun level(name: String, t: Trade, level: Int, chosen: Int?, cursor: String, arg: Any? = null, skill: Boolean = false,
+                      edit: (JSONObject) -> Unit = {}, then: (ProfessionsView) -> Unit = {}) =
+        shot(name, trade(t, level, chosen, skill, edit).also { profCursor(it, cursor, arg); then(it) })
+
+    /** three of five being made, the third half cast; B is its cancel */
+    private fun crafting(id: Int): (JSONObject) -> Unit = { d ->
+        d.put("busy", obj("id" to id, "n" to 5, "made" to 2, "cast" to obj("d" to 60_000, "el" to 30_000))).put("bstop", true) }
+    private fun with(t: Trade, vararg rs: R, rank: Int = t.rank) =
+        Trade(t.id, t.name, t.icon, rank, t.max, t.cats, t.recipes.map { o -> rs.firstOrNull { it.id == o.id } ?: o }, t.fav, t.catIds)
+
+    /** a long text (made up: what a trinket with many lines looks like) */
+    private val longKnife by lazy { R(3491, "Big Bronze Knife of the Patient Quartermaster", 2, 0, 135640, 2, 2,
+        "Bronze Bar x6,Medium Leather x4,Rough Grinding Stone x2,Tigerseye x1", grey = 140,
+        tip = arr(line("Big Bronze Knife of the Patient Quartermaster", "1eff00"), line("Binds when equipped"), line("Unique"), line("One-Hand", r = "Dagger"),
+            line("17 - 32 Damage", r = "Speed 2.00"), line("(12.3 damage per second)"), line("+3 Agility"), line("+2 Stamina"), line("Durability 50 / 50"),
+            line("Classes: Warrior, Rogue, Hunter"), line("Requires Level 20"),
+            line("Equip: Sample text that runs over several lines, so that the words of a long item can be judged in their place.", "1eff00"),
+            line("Use: A second sample text, also long, with a few numbers such as 15 seconds and 2 minutes in it.", "1eff00"),
+            line("\"Sharp enough.\"", "ffd100"), line("Sample Set (0/5)", "ffd100"), line("Sample Helmet", "808080"), line("Sample Gloves", "808080"),
+            line("(2) Set: A sample bonus of 5.", "808080"))) }
+
+    private fun guide(grey: Boolean = false) {
+        val names = mapOf(2742 to "Bronze Shortsword", 2741 to "Bronze Axe", 2668 to "Rough Bronze Leggings")
+        fun opt(n: Int, id: Int, tag: String?) = obj("k" to n, "id" to id, "name" to names[id], "cur" to (id == 2742), "tag" to tag, "guide" to (tag == null))
+        ProfessionsStore.onGuide(obj("type" to "lsguide", "v" to "lsds1", "who" to "", "p" to obj("prof" to "Blacksmithing", "skill" to 128, "total" to 300, "done" to false,
+            "n" to 6, "of" to 31, "step" to obj("n" to 8, "from" to 125, "to" to 140, "learned" to true, "rid" to 2742, "name" to "Bronze Shortsword", "grey" to grey),
+            "mats" to arr(obj("id" to 2841, "name" to "Bronze Bar", "need" to 40, "have" to 19), obj("id" to 2319, "name" to "Medium Leather", "need" to 16, "have" to 9)),
+            "train" to obj("rank" to "Expert", "st" to "ready", "who" to "Sample Trainer", "zone" to "Ironforge", "more" to true,
+                "pos" to obj("c" to 0, "wx" to 10.0, "wy" to 20.0, "m" to 1455, "x" to 0.5, "y" to 0.4)),
+            "adv" to false, "opts" to arr(opt(1, 2742, null), opt(2, 2741, "Guaranteed \u00b7 you can make 2 now"), opt(3, 2668, "Yellow \u00b7 usually a point")))))
+    }
+    private val guideKeys = listOf("opt:1", "opt:2", "opt:3", "adv:1", "adv:0", "trainer", "picker", "shop:1", "shop:0", "scope:rank", "scope:all")
+    private fun noGuide() { for (n in listOf("guide", "guideJson")) ProfessionsStore::class.java.getDeclaredField(n).apply { isAccessible = true }.set(ProfessionsStore, null) }
+
+    /** issue 752: the page's three levels, both sorts, every state a player can come to */
+    @Test fun professionsLevelShots() {
+        noGuide()
+        level("professions_L1_by_type", smithing, 1, null, "Cat", 2)
+        level("professions_L1_by_skill", smithing, 1, null, "Cat", ProfessionsModel.SKILL, skill = true)
+        level("professions_L2_category", smithing, 2, 3491, "Rec", 3491)
+        level("professions_L2_last_rows", smithing, 2, 2738, "Rec", 2738)
+        level("professions_L2_by_skill", smithing, 2, 3492, "Rec", 3492, skill = true)
+        level("professions_L2_by_skill_grey", smithing, 2, 2666, "Rec", 2666, skill = true)
+        level("professions_L3_recipe", smithing, 3, 3491, "Create")
+        level("professions_L3_by_skill", smithing, 3, 3492, "Rec", 3492, skill = true)
+        level("professions_L3_reagent_card", smithing, 3, 3491, "Reag", 1)
+        // crafting: B is Cancel, on every level
+        level("professions_craft_L1", smithing, 1, 3491, "Cat", 2, edit = crafting(3491))
+        level("professions_craft_L2", smithing, 2, 3491, "Rec", 3491, edit = crafting(3491))
+        level("professions_craft_L3", smithing, 3, 3491, "Create", edit = crafting(3491))
+        // Create grey, and why
+        level("professions_grey_L2_missing", smithing, 2, 3296, "Rec", 3296)
+        level("professions_grey_L3_missing_eight_reagents", with(smithing, smithEight.first { it.id == 3296 }), 3, 3296, "Create")
+        level("professions_grey_L3_missing_six_reagents", with(smithing, smithLong.first { it.id == 3296 }), 3, 3296, "Create")
+        level("professions_grey_L2_no_anvil", with(smithing, R(2742, "Bronze Shortsword", 2, 2, 135321, 1, 3, "Bronze Bar x5,Medium Leather x2", unmet = true, grey = 155)), 2, 2742, "Rec", 2742)
+        level("professions_grey_L3_no_anvil", with(smithing, R(2742, "Bronze Shortsword", 2, 2, 135321, 1, 3, "Bronze Bar x5,Medium Leather x2", unmet = true, grey = 155)), 3, 2742, "Create")
+        level("professions_grey_L3_cooldown", with(smithing, R(2742, "Bronze Shortsword", 2, 2, 135321, 1, 3, "Bronze Bar x5,Medium Leather x2", cd = 5400, grey = 155)), 3, 2742, "Create")
+        level("professions_long_text", with(smithing, longKnife), 3, 3491, "Text")
+        level("professions_long_text_scrolled", with(smithing, longKnife), 3, 3491, "Text") { v -> repeat(12) { if (f(v, "focus").get(v) == fk("ProfessionsView", "Text")) pad(v, "PADDDOWN") }; profCursor(v, "Text") }
+        // the search and the filter
+        level("professions_search", smithing, 1, null, "Search") { v -> words(v, "bronze"); profCursor(v, "Rec", 2741) }
+        level("professions_search_nothing", smithing, 1, null, "Search") { v -> words(v, "zzz"); profCursor(v, "Search") }
+        level("professions_search_recipe", smithing, 1, null, "Search") { v -> words(v, "bronze"); profCursor(v, "Rec", 2741); pad(v, "PAD1") }
+        level("professions_filter_L1", smithing, 1, null, "Filter") { v -> pad(v, "PAD1") }
+        level("professions_filter_L2_on", smithing, 2, 2740, "Filter") { v -> pad(v, "PAD1"); pad(v, "PADDDOWN"); pad(v, "PAD1") }
+        level("professions_filter_L3", smithing, 3, 2740, "Filter") { v -> pad(v, "PAD1") }
+        val none = Trade(smithing.id, smithing.name, smithing.icon, 128, 150, smithing.cats, smithing.recipes)
+        level("professions_no_favorites", none, 1, null, "Cat", ProfessionsModel.FAVORITES) { v -> pad(v, "PAD1") }
+        // at the cap: a trainer first
+        level("professions_cap_reached", Trade(smithing.id, smithing.name, smithing.icon, 150, 150, smithing.cats, smithing.recipes, smithing.fav), 1, null, "Cat",
+            ProfessionsModel.SKILL - 1, skill = true)
+        // as last seen: not open in the game
+        level("professions_not_open_L1", smithing, 1, null, "Cat", 2, edit = { it.remove("open") })
+        level("professions_not_open_L3", smithing, 3, 3491, "Rec", 3491, edit = { it.remove("open") })
+    }
+
+    /** the other professions' shapes, and LevelSmith's Guide */
+    @Test fun professionsOtherShots() {
+        noGuide()
+        professions(0)                                                       // a book never opened in the game
+        shot("professions_never_opened", ProfessionsView(app).also { v -> v.tapSink = { true }; frame(v); call(v, "goTo", 129) })
+        level("professions_first_aid", firstAid, 2, 3277, "Rec", 3277)
+        level("professions_first_aid_recipe", firstAid, 3, 3277, "Create")
+        level("professions_cooking_short", cook, 2, 2795, "Rec", 2795)
+        level("professions_enchanting", enchanting, 1, null, "Cat", 2502)
+        val rune = R(700000 + 2502 * 100, "Enchant Weapon - Minor Striking", 2502, 1, 135913, 1, 3, "Mild Spices x2,Shadowgem x1", "Runed Copper Rod", ench = true, grey = 200)
+        level("professions_enchanting_category", with(enchanting, rune), 2, rune.id, "Rec", rune.id)
+        level("professions_enchanting_recipe", with(enchanting, rune), 3, rune.id, "Create")
+        level("professions_many_categories", tailoring, 1, null, "Cat", 2)
+        level("professions_many_categories_end", tailoring, 1, null, "Cat", 14)
+        level("professions_many_categories_open", tailoring, 2, 701300, "Rec", 701300)
+        level("professions_alchemy", alchemy, 1, null, "Cat", 1)
+        shot("professions_mining", professions(MINING, 2659, 2).also { profCursor(it, "Rec", 2659) })
+        shot("professions_overview", professions(0))
+        guide()
+        val keys: (JSONObject) -> Unit = { d -> d.put("gkeys", JSONObject().also { g -> guideKeys.forEachIndexed { i, k -> g.put(k, 40 + i) } }) }
+        level("professions_guide_card", smithing, 1, null, "Cat", ProfessionsModel.GUIDE, edit = keys)
+        level("professions_guide_card_by_skill", smithing, 1, null, "Cat", ProfessionsModel.GUIDE, skill = true, edit = keys)
+        level("professions_guide_page", smithing, 1, null, "Cat", ProfessionsModel.GUIDE, edit = keys) { v -> pad(v, "PAD1") }
+        level("professions_guide_page_down", smithing, 1, null, "Cat", ProfessionsModel.GUIDE, edit = keys) { v -> pad(v, "PAD1"); repeat(8) { pad(v, "PADDDOWN") } }
+        level("professions_guide_shopping", smithing, 1, null, "Cat", ProfessionsModel.GUIDE, edit = keys) { v ->
+            val rows = listOf("Bronze Bar" to 84, "Medium Leather" to 40, "Coarse Thread" to 12, "Coarse Grinding Stone" to 22, "Iron Bar" to 60, "Weak Flux" to 9)
+            ProfessionsStore.onShop(obj("type" to "lsshop", "v" to "lsds1", "who" to "", "p" to obj("prof" to "Blacksmithing", "scope" to "rank", "until" to 150, "cost" to 123456, "unp" to 2,
+                "rows" to JSONArray().also { a -> rows.forEachIndexed { i, (n, c) -> a.put(obj("id" to 100 + i, "name" to n, "n" to c, "vendor" to (n == "Weak Flux"), "cost" to 1250)) } })),
+                android.os.SystemClock.uptimeMillis())
+            pad(v, "PAD1"); repeat(12) { pad(v, "PADDDOWN") } }
+        ProfessionsStore.onShop(obj("type" to "lsshop", "p" to obj("off" to true)), 0L)
+        level("professions_guide_recipe", smithing, 1, null, "Cat", ProfessionsModel.GUIDE, edit = keys) { v -> pad(v, "PAD1"); pad(v, "PAD1") }
+        noGuide()
+        Theme.use("oled_bronze")
+        level("professions_L1_by_type_oled_bronze", smithing, 1, null, "Cat", 2)
+        level("professions_L1_by_skill_oled_bronze", smithing, 1, null, "Cat", ProfessionsModel.SKILL, skill = true)
+        level("professions_L2_category_oled_bronze", smithing, 2, 3491, "Rec", 3491)
+        level("professions_L3_recipe_oled_bronze", smithing, 3, 3491, "Create")
+        level("professions_first_aid_oled_bronze", firstAid, 2, 3277, "Rec", 3277)
+    }
+
+    // ---- the slide between two levels: only a hardware canvas shows it, so the room is recorded into a render node and drawn through a
+    // renderer onto an image
+
+    private fun board(v: ProfessionsView): Any = f(v, "board").get(v)!!
+    private fun record(v: View, n: android.graphics.RenderNode) {
+        n.setPosition(0, 0, W, H)
+        val c = n.beginRecording(W, H)
+        try { c.drawColor(Theme.ink); v.draw(c) } finally { n.endRecording() }
+    }
+    /** (the picture and its reader are never given back: on Windows Robolectric's release of one does not return) */
+    private fun hardwareShot(name: String, v: View) {
+        val reader = android.media.ImageReader.newInstance(W, H, android.graphics.PixelFormat.RGBA_8888, 2)
+        val node = android.graphics.RenderNode("shot"); val r = android.graphics.HardwareRenderer()
+        record(v, node)
+        r.setSurface(reader.surface); r.setContentRoot(node); r.start()
+        r.createRenderRequest().setWaitForPresent(true).syncAndDraw()
+        val p = reader.acquireNextImage().planes[0]; val wide = p.rowStride / p.pixelStride
+        val b = Bitmap.createBitmap(wide, H, Bitmap.Config.ARGB_8888); b.copyPixelsFromBuffer(p.buffer)
+        kept.add(reader)
+        out!!.mkdirs()
+        File(out, "$name.png").outputStream().use { Bitmap.createBitmap(b, 0, 0, W, H).compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+    private val kept = ArrayList<Any>()
+    /** the level changed by [go] with the page before it kept, as [Board.snap] does on a device; the slide has not moved yet */
+    private fun slideStart(v: ProfessionsView, from: Int, to: Int, node: android.graphics.RenderNode, go: () -> Unit) {
+        val b = board(v); val cl = b.javaClass
+        val s = Class.forName("com.jrees.wowcompanion.ProfessionsView\$LevelSlide").declaredConstructors.first { it.parameterCount == 0 }.apply { isAccessible = true }.newInstance()
+        val page = listOf("paint", "searchBox").map { cl.getDeclaredMethod(it, Canvas::class.java).apply { isAccessible = true } }
+        s.javaClass.declaredMethods.first { it.name == "before" }.apply { isAccessible = true }
+            .invoke(s, from > to, W, H, { c: Canvas -> page.forEach { it.invoke(b, c) } })
+        go()
+        set(b, "slide", s); f(b, "slideFrom").setInt(b, from)
+        record(v, node)                                                          // the first frame: the new page recorded once
+    }
+    private fun slideAt(v: ProfessionsView, k: Float) { val b = board(v); f(b, "slideAt").setLong(b, android.os.SystemClock.uptimeMillis() - (k * 150f).toLong()) }
+
+    @Test fun professionsSlideShots() {
+        noGuide()
+        val node = android.graphics.RenderNode("page")
+        fun three(name: String, v: ProfessionsView) {
+            for (k in listOf(10, 50, 85)) { slideAt(v, k / 100f); hardwareShot("professions_slide_${name}_$k", v) }
+        }
+        val v = trade(smithing, 1, null); profCursor(v, "Cat", 2)
+        repeat(4) { frame(v); Thread.sleep(120) }
+        slideStart(v, 1, 2, node) { v.onPad(obj("type" to "profpad", "k" to "PAD1", "n" to ++padN)) }; three("1_to_2", v)
+        slideAt(v, 2f); repeat(3) { frame(v); Thread.sleep(120) }
+        slideStart(v, 2, 3, node) { v.onPad(obj("type" to "profpad", "k" to "PAD1", "n" to ++padN)) }; three("2_to_3", v)
+        slideAt(v, 2f); repeat(3) { frame(v); Thread.sleep(120) }
+        slideStart(v, 3, 2, node) { v.onPad(obj("type" to "profpad", "k" to "PAD2", "n" to ++padN)) }; three("3_to_2", v)
+    }
+
+    /**
+     * What the app's own thread does for one frame: the room recorded into a render node (a device's GPU then draws it). Not a device's
+     * numbers, but the slide against a full page, and what is made again per frame.
+     */
+    @Test fun professionsTimes() {
+        noGuide()
+        val said = StringBuilder()
+        val node = android.graphics.RenderNode("page")
+        // (the JVM's own count of what a thread has made: Android's class path does not know it)
+        val mx = Class.forName("java.lang.management.ManagementFactory").getMethod("getThreadMXBean").invoke(null)
+        val made = Class.forName("com.sun.management.ThreadMXBean").getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+        fun time(name: String, v: ProfessionsView, each: () -> Unit = {}) {
+            repeat(400) { each(); record(v, node) }
+            val t = LongArray(400); val me = Thread.currentThread().id
+            val a = made.invoke(mx, me) as Long
+            for (i in t.indices) { each(); val s = System.nanoTime(); record(v, node); t[i] = System.nanoTime() - s }
+            val kb = ((made.invoke(mx, me) as Long) - a) / t.size / 1024.0
+            t.sort()
+            said.append("%-26s median %.2f ms, 95%% %.2f ms, %.1f KB made per frame\n".format(name, t[200] / 1e6, t[380] / 1e6, kb))
+        }
+        for (l in 1..3) time("crafting, level $l", trade(smithing, l, 3491, edit = crafting(3491)).also { if (l == 1) profCursor(it, "Cat", 2) else profCursor(it, "Rec", 3491) })
+        time("crafting, by skill", trade(smithing, 1, null, skill = true, edit = crafting(3491)).also { profCursor(it, "Cat", ProfessionsModel.SKILL) })
+        time("many categories", trade(tailoring, 1, null, edit = crafting(1)).also { profCursor(it, "Cat", 2) })
+        time("a reagent's card", trade(smithing, 3, 3491, edit = crafting(3491)).also { profCursor(it, "Reag", 1) })
+        val v = trade(smithing, 1, null); profCursor(v, "Cat", 2); frame(v)
+        slideStart(v, 1, 2, node) { v.onPad(obj("type" to "profpad", "k" to "PAD1", "n" to ++padN)) }
+        time("a frame of the slide", v) { slideAt(v, 0.5f) }
+        out!!.mkdirs(); File(out, "times.txt").writeText(said.toString())
     }
 
     // ---------------------------------------------------------------- Group Finder
