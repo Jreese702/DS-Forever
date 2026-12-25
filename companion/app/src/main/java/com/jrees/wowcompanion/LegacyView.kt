@@ -17,7 +17,7 @@ import android.view.View
  * "Own room" with Trees / Challenges / Rewards, "All 3 pages, in steps"). Built with the kit's pieces in the Talents room's own numbers
  * (UI Art's SPEC for talents), so the two rooms read as one family:
  *   TREES       the three trees as tabs (the game's names, each with its points spent), ONE tree's talents on its 4 x 4 grid, the chosen
- *               talent's own words on the right with Add Point / Remove, Undo / Reset / Apply at the foot, the Apply / Undo boxes.
+ *               talent's own words on the right with Add Point / Remove, Undo / Apply at the foot, the Apply / Undo boxes.
  *   CHALLENGES  the points line and bar (Legacy Points earned of all there are now), the categories on the left (the class's own open
  *               first), the category's challenges on the right (done = earned by THIS character, progress on the rest, 1 point each).
  *   REWARDS     the reward track as the game lays it (four cards at 12 / 38 / 63 / 88 %), the chosen card's words under it.
@@ -76,9 +76,22 @@ class LegacyView(
     }
 
     fun onAck(a: LegacyModel.Ack) {
-        if (a.op == "applied" || (a.op == "apply" && !a.ok)) applying = false
+        if (a.endsApply) {
+            applying = false
+            ctl = ctl?.copy(busy = false)               // the add-on says `busy` with the cursor only: its next move would be the first to clear it
+            // a refused Apply says so for a moment (a fight has its own line there already)
+            if (!a.ok && a.why != "combat") {
+                refused = TalentsModel.applyRefused(a.why)
+                refusedAt = android.os.SystemClock.uptimeMillis()
+                postInvalidateDelayed(NOTE_MS + 50)
+            }
+        }
         invalidate()
     }
+
+    private var refused: String? = null
+    private var refusedAt = 0L
+    private val NOTE_MS = 3_000L
 
     fun shouldersFree(): Boolean = box() == null
 
@@ -119,7 +132,6 @@ class LegacyView(
     private fun removeRect() = RectF(x1() - 245f, 620f, x1(), 720f)
     private fun fy() = height - 118f
     private fun undoRect() = RectF(x0(), fy(), x0() + 100f, fy() + 100f)
-    private fun resetRect() = RectF(x0() + 112f, fy(), x0() + 212f, fy() + 100f)
     private fun applyRect() = RectF(x1() - 260f, fy(), x1(), fy() + 100f)
     // challenges
     private val catTop = 214f
@@ -163,20 +175,19 @@ class LegacyView(
     private fun low() = room?.unlocked == false
     private fun busy() = applying || ctl?.busy == true
     private fun blocked() = room?.editable == false || busy()
-    /** a fight (the user's pick 2026-12-08: "Allow staging, block Apply"): Add, Remove of a point not yet applied, Undo and Reset still
-     *  go; Apply and Remove of an APPLIED point wait (a finger on them asks the add-on anyway, which answers with the red pulse) */
+    /** a fight (the user's pick 2026-12-08: "Allow staging, block Apply"): Add, Remove and Undo still go; Apply waits (a finger on it
+     *  asks the add-on anyway, which answers with the red pulse) */
     private fun fight() = room?.combat == true
-    private fun unapplied(n: LegacyModel.Node) = n.rank > (n.active ?: 0)
-    private fun removable() = echoed() && cursorNode()?.let { it.canRemove && (it.bought ?: 0) > 0 } == true
     private fun cursorId(): Int? = touched ?: detail?.id
     private fun cursorNode(): LegacyModel.Node? = room?.let { r -> cursorId()?.let { LegacyModel.find(r, it) } }
     private fun echoed(): Boolean = touched == null && detail?.id != null
     private fun canAdd() = held && !blocked() && !low() && echoed() && cursorNode()?.canAdd == true
-    private fun canRemove() = held && !blocked() && removable() && (!fight() || cursorNode()?.let { unapplied(it) } == true)
+    /** a point not applied yet, nothing else (the user, 2026-12-24: an applied one comes out "only at a trainer") */
+    private fun canRemove() = held && !blocked() && !low() && echoed() && cursorNode()?.let { unapplied(it) } == true
+    /** (a choice talent's first pick may carry no mark, only a rank over the one in force) */
+    private fun unapplied(n: LegacyModel.Node) = n.pending == '+' || (n.pending == null && n.rank > (n.active ?: n.rank))
     private fun staged() = room?.staged == true
     private fun canUndo() = held && !blocked() && staged()
-    private fun treeTab(): LegacyModel.TreeTab? = room?.let { it.trees.getOrNull(it.tree - 1) }
-    private fun canReset() = held && !blocked() && !low() && treeTab()?.let { !it.noRefund && it.spent > 0 } == true
     private fun canApply() = held && !blocked() && !fight() && staged()
     private fun box(): String? = ctl?.box ?: touchBox
     private fun section(): Int = room?.section ?: 1
@@ -234,10 +245,8 @@ class LegacyView(
     private fun lockedCover(c: Canvas, w: Float, h: Float) {
         UiKit.cover(c, RectF(0f, 62f, w, h), 0.7f)
         val text = room?.lockText ?: LegacyModel.LOCKED_FALLBACK
-        val p = UiKit.bodyPaint(34f, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
-        while (p.measureText(text) > w - 120f && p.textSize > 24f) p.textSize -= 1f
         UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(w / 2f - 27f, h / 2f - 120f, w / 2f + 27f, h / 2f - 42f), bmp) }
-        c.drawText(Tr.t(text), w / 2f, cy(p, h / 2f), p)
+        UiKit.fitted(text, 34f, 24f, w - 120f, two = true).draw(c, w / 2f, h / 2f, Color.WHITE, Paint.Align.CENTER)
     }
 
     // ---------------------------------------------------------------- TREES
@@ -279,7 +288,7 @@ class LegacyView(
         val x0 = x0(); val x1 = x1()
         val n = cursorNode() ?: return
         Icons.get(n.icon)?.let { c.drawBitmap(it, null, RectF(x0, 178f, x0 + 80f, 258f), bmp) }
-        line(c, n.name ?: "", x0 + 100f, 200f, 30f, Color.WHITE, x1 - x0 - 100f)
+        UiKit.fitted(n.name ?: "", 30f, 20f, x1 - x0 - 100f).draw(c, x0 + 100f, 200f, Color.WHITE)
         val notApplied = if (n.pending == '+') n.rank - (n.active ?: 0) else 0
         line(c, "Rank ${n.rank}/${n.max}" + if (notApplied > 0) "  ($notApplied not applied yet)" else "", x0 + 100f, 236f, 22f,
             if (notApplied > 0) Color.rgb(30, 255, 0) else Theme.gold, x1 - x0 - 100f)
@@ -295,14 +304,20 @@ class LegacyView(
         }
         UiKit.button(c, addRect(), "Add Point", glyph(8), press.state("add", canAdd()))
         UiKit.button(c, removeRect(), "Remove", glyph(6), press.state("remove", canRemove()))
-        if (fight()) line(c, "In combat: Apply waits", (x0 + x1) / 2f, 748f, 22f, Theme.dim, center = true)
+        val said = refused?.takeIf { android.os.SystemClock.uptimeMillis() - refusedAt < NOTE_MS }
+        when {
+            fight() -> UiKit.reason(c, "In combat: Apply waits", (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER)
+            said != null -> UiKit.reason(c, said, (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER, colour = Theme.gold)
+            // both buttons grey on a full talent: where its points can come out (never on a talent that still takes a point)
+            n.rank >= n.max && n.rank == (n.active ?: n.rank) ->
+                UiKit.reason(c, "Applied points only come out at a trainer", (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER)
+        }
     }
 
     private fun foot(c: Canvas, focus: String?) {
         UiKit.iconButton(c, undoRect(), "talent_undo", press.state("undo", canUndo()))
-        if (treeTab()?.noRefund != true) UiKit.iconButton(c, resetRect(), "talent_reset", press.state("reset", canReset()))
         UiKit.button(c, applyRect(), "Apply", glyph(5), press.state("apply", canApply()))
-        if (focus == "foot") UiKit.focus(c, listOf(undoRect(), resetRect(), applyRect())[((ctl?.foot ?: 1) - 1).coerceIn(0, 2)])
+        if (focus == "foot") when (ctl?.foot) { 1 -> UiKit.focus(c, undoRect()); 3 -> UiKit.focus(c, applyRect()) }
     }
 
     private fun boxButtons(r: RectF): Pair<RectF, RectF> {
@@ -323,7 +338,7 @@ class LegacyView(
         val shown = all.take(6)
         val box = applyBoxRect(applyLines())
         UiKit.dialog(c, box)
-        line(c, "Apply these Legacy changes?", w / 2f, box.top + 100f, 36f, Color.WHITE, center = true)
+        UiKit.fitted("Apply these Legacy changes?", 36f, 26f, box.width() - 120f).draw(c, w / 2f, box.top + 100f, Color.WHITE, Paint.Align.CENTER)
         var y = box.top + 170f
         val pv = UiKit.numberPaint(28f, Color.rgb(30, 255, 0)).apply { textAlign = Paint.Align.RIGHT }
         for (ch in shown) {
@@ -344,7 +359,8 @@ class LegacyView(
         UiKit.cover(c, RectF(0f, 0f, w, h))
         val box = undoBoxRect()
         UiKit.dialog(c, box)
-        line(c, "You will lose any pending changes if you continue.", w / 2f, box.top + 110f, 32f, Color.WHITE, box.width() - 80f, center = true)
+        UiKit.fitted("You will lose any pending changes if you continue.", 32f, 26f, box.width() - 120f, two = true)
+            .draw(c, w / 2f, box.top + 105f, Color.WHITE, Paint.Align.CENTER)
         line(c, r.nodes.filter { it.pending != null }.mapNotNull { it.name }.joinToString(", "), w / 2f, box.top + 168f, 26f, Theme.dim,
             box.width() - 120f, center = true)
         val (a, b) = boxButtons(box)
@@ -457,8 +473,8 @@ class LegacyView(
         if (box() != null) return when (key) { "PAD1" -> "boxA"; "PAD2" -> "boxB"; else -> null }
         return when (c.focus) {
             "grid" -> when (key) { "PAD1" -> if (canAdd()) "add" else null; "PAD4" -> if (canRemove()) "remove" else null; else -> null }
-            "foot" -> if (key != "PAD1") null else when (c.foot) { 1 -> if (canUndo()) "undo" else null; 2 -> if (canReset()) "reset" else null
-                else -> if (canApply()) "apply" else null }
+            "foot" -> if (key != "PAD1") null else when (c.foot) { 1 -> if (canUndo()) "undo" else null
+                3 -> if (canApply()) "apply" else null; else -> null }
             else -> null
         }
     }
@@ -474,7 +490,6 @@ class LegacyView(
             addRect().contains(x, y) && canAdd() -> "add"
             removeRect().contains(x, y) && canRemove() -> "remove"
             undoRect().contains(x, y) && canUndo() -> "undo"
-            resetRect().contains(x, y) && canReset() -> "reset"
             applyRect().contains(x, y) && canApply() -> "apply"
             else -> null
         }
@@ -556,7 +571,8 @@ class LegacyView(
                         val cx = nx(n.col!!); val cyy = ny(n.row!!)
                         if (x in cx - size / 2f - 20f..cx + size / 2f + 20f && y in cyy - size / 2f - 16f..cyy + size / 2f + 16f) {
                             val cell = LegacyModel.cell(n.col, n.row) ?: return false
-                            touched = n.id
+                            // chosen already and nothing on its way: the add-on need not say it again, the buttons stay live
+                            if (touched != null || detail?.id != n.id) touched = n.id
                             onTap(TalentsModel.ROW_CELLS, cell)
                             invalidate()
                             return true
@@ -568,11 +584,9 @@ class LegacyView(
                     addRect().contains(x, y) && canAdd() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_ADD)
                     removeRect().contains(x, y) && canRemove() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_REMOVE)
                     undoRect().contains(x, y) && canUndo() -> touchBox = "undo"
-                    resetRect().contains(x, y) && canReset() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_RESET)
                     applyRect().contains(x, y) && canApply() -> touchBox = "apply"
-                    // a fight: the add-on refuses these with the combat answer (Home's red pulse), no game call
+                    // a fight: the add-on refuses it with the combat answer (Home's red pulse), no game call
                     held && !blocked() && fight() && applyRect().contains(x, y) && staged() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_APPLY)
-                    held && !blocked() && fight() && removeRect().contains(x, y) && removable() -> onTap(TalentsModel.ROW_ACTIONS, LegacyModel.OP_REMOVE)
                     else -> return false
                 }
                 invalidate()

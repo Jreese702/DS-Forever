@@ -9,14 +9,14 @@
 -- WHAT THE GAME DOES, read in this client's source (blizzard_sharedtalentui, blizzard_playerspells/camelot/classtalents):
 --   * the class tree is the active spec group's combat config (C_SpecializationInfo.GetCombatConfigIDForSpecGroup); its first tree
 --   * the three schools are the tree's display groups (C_Traits.GetGroupDisplayInfoByTreeID), each with the points spent in it
---   * a node shows when isVisible; Add Point = C_Traits.PurchaseRank, Remove = C_Traits.RefundRank (allowed when canRefundRank and
---     ranksPurchased > 0: a point already applied can be taken back too, and that is staged like any change), Undo =
---     C_Traits.RollbackConfig, Apply = C_Traits.CommitConfig. Every change is STAGED until Apply; closing the window keeps it.
+--   * a node shows when isVisible; Add Point = C_Traits.PurchaseRank, Remove = C_Traits.RefundRank, Undo = C_Traits.RollbackConfig,
+--     Apply = C_Traits.CommitConfig. Every change is STAGED until Apply; closing the window keeps it. The game stages the refund of an
+--     APPLIED point too, but such points only come out at a class trainer: Remove here takes a point NOT APPLIED YET, nothing else (t11).
 --   * the requirement lines under a talent come from its conditions: the best gate, the lowest unmet level, an unmet condition left
 --     out when a sufficient one of its type is met (TalentFrameBaseMixin:AddConditionsToTooltip)
--- RESET = the game's "All" (blizzard_classtalentsframe.lua ResetTree): NOT C_Traits.ResetTree (the game avoids it on purpose, "so that
--- Hero Talents are not reset") but C_Traits.ResetTreeByCurrency once per point pool the tree reports (Forever's class tree: one). It is
--- STAGED like Add Point (AttemptConfigOperation): Apply makes it the character's, Undo brings the points back. Proven on the device: not yet.
+-- NO RESET (t11, the user 2026-12-24: "you can only fully reset talents at a class trainer, so today when you hit that button they all
+-- clear, but only the available points should clear"; "honestly I dont really get the point of the undo and the reset, it seemes redundant"):
+-- Undo is the one way back, for the points not applied yet.
 --
 -- TAINT (the bags lesson of 2026-09-28): this file never opens, closes, shows or hides a game window and runs none of the game's UI
 -- code that writes shared state. Its changes are C API calls. Two reads may be the game's Lua: once the game's talent code has loaded
@@ -31,7 +31,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local TV = "t10"                -- bump on every change; the app shows it, so a stale build is visible (t10: a finger on Primary / Secondary, issue 743; t9: the Legacy block, feat/legacy-room)
+local TV = "t11"                -- bump on every change; the app shows it, so a stale build is visible (t11: no Reset, Remove takes only a point not applied yet; t10: a finger on Primary / Secondary, issue 743; t9: the Legacy block, feat/legacy-room)
 local MAX_NODES = 160           -- nodes read per tree (a class tree has 50-54; a margin for hidden ones)
 local MAX_DESC = 600            -- characters of a rank's description
 local MAX_GRID = 16             -- a node further than this many steps from its school's corner is odd: listed, not placed
@@ -68,6 +68,24 @@ local function ids(t)
 end
 
 local function inCombat() return TB(function() return InCombatLockdown() end) == true end
+
+-- t11: does [nodeID] hold a point NOT APPLIED YET? Asked of the game at the press (its own staged list), never of the last document: that
+-- one is up to 0.3 s old, and a second Remove in that time took an applied point. Without the list: the rank shown over the one in force.
+function WC.traitPointPending(cfg, nodeID)
+    local function has(list)
+        for _, id in ipairs(ids(list)) do if id == nodeID then return true end end
+        return false
+    end
+    local function raised()
+        local info = TT(function() return C_Traits.GetNodeInfo(cfg, nodeID) end)
+        local now, was = info and TN(function() return info.currentRank end), info and TN(function() return info.activeRank end)
+        return now ~= nil and was ~= nil and now > was
+    end
+    local okS, bought, refunded, swapped = CALL(function() return C_Traits.GetStagedChanges(cfg) end)
+    if not (okS and type(bought) == "table") then return raised() end
+    if has(refunded) then return false end
+    return has(bought) or (has(swapped) and raised())       -- (a choice talent's first pick may stand in the third list)
+end
 
 -- ---------------------------------------------------------------- the config
 
@@ -325,17 +343,14 @@ function WC.collectTalents()
         -- the pool: what is left to spend (staged changes counted), the most there can be, what is spent
         local cur = TT(function() return C_Traits.GetTreeCurrencyInfo(cfg, tree, false) end)
         local c1 = cur and TT(function() return cur[1] end)
-        -- every pool the tree reports (Reset empties each one, as the game's "All" does)
-        local pools, qty = {}, nil
+        local qty
         for i = 1, 4 do
             local ci = cur and TT(function() return cur[i] end)
             local id = ci and TN(function() return ci.traitCurrencyID end)
             if not id then break end
-            pools[#pools + 1] = id
             qty = qty or {}
             qty[id] = TN(function() return ci.quantity end) or 0           -- t8: what is left of each (staged changes counted)
         end
-        doc.pools = pools
         if c1 then
             doc.pool = { have = TN(function() return c1.quantity end), max = TN(function() return c1.maxQuantity end),
                          spent = TN(function() return c1.spent end) }
@@ -401,9 +416,7 @@ function WC.collectTalents()
     end
     doc.rows = { talents = ROWS.talents, talentn = ROWS.talentn }
     if tally.secret > 0 or tally.threw > 0 then doc.sec = { s = tally.secret, t = tally.threw } end
-    last = { cfg = cfg, tree = tree, byID = byID, list = list, groups = doc.groups, staged = doc.staged, pools = doc.pools or {},
-             spent = doc.pool and doc.pool.spent or 0, use = doc.use }
-    doc.pools = nil
+    last = { cfg = cfg, byID = byID, list = list, groups = doc.groups, staged = doc.staged, use = doc.use }
     if sel and not byID[sel] then sel = nil end
     return doc
 end
@@ -529,7 +542,18 @@ WC.talents = {
     -- (review of issue 743, 2026-12-22: a spec the game keeps no tree for yet has no schools; #nil threw, so the D-pad was dead on its page)
     schools = function() return last and #(last.groups or {}) or 0 end,
     staged = function() return last and last.staged == true or false end,
-    spent = function() return last and last.spent or 0 end,
+    -- t11: the chosen talent, when it is one of the school ON SCREEN (nil otherwise). A school tab keeps the talent chosen before (the way
+    -- back finds it again), and Add Point / Remove acted on it unseen.
+    onScreen = function()
+        local n = last and sel and last.byID[sel]
+        if n and n.g and n.g ~= school then return nil end
+        return sel
+    end,
+    -- (t11) the chosen talent holds a point not applied yet, asked of the game now: Remove would take it
+    removable = function()
+        local cfg = WC.talents.onScreen() and current()
+        return cfg ~= nil and WC.traitPointPending(cfg, sel)
+    end,
     busy = function() return WC.talents.pending ~= nil end,
     -- the game's talent button is disabled (no talent point earned yet): the page is greyed, nothing on it answers
     locked = function() if not last then WC.collectTalents() end; return last ~= nil and last.use == false end,
@@ -538,10 +562,10 @@ WC.talents = {
         if type(nodeID) ~= "number" then return false, "bad id" end
         if not (last and last.byID[nodeID]) then WC.collectTalents() end
         if not (last and last.byID[nodeID]) then return false, "unknown" end
-        sel = nodeID
-        local g = last.byID[nodeID].g
-        if g then school = g end
-        if emitDetail(false) then WC.push() end
+        local g = last.byID[nodeID].g or school
+        local again = sel == nodeID or school ~= g    -- t11: nothing new in its words, but the app waits for the echo (or the school moved)
+        sel, school = nodeID, g
+        if emitDetail(again) then WC.push() end
         return true
     end,
     -- the school on screen (1-based): touch picks count in it
@@ -567,7 +591,7 @@ WC.talents = {
     add = function()
         local cfg, why = canChange()
         if not cfg then ack("add", false, why, sel) return false, why end
-        if not sel then ack("add", false, "none", nil) return false, "none" end
+        if not WC.talents.onScreen() then ack("add", false, "none", nil) return false, "none" end
         local n = last and last.byID[sel]
         local okC, can = CALL(function() return C_Traits.CanPurchaseRank(cfg, sel, n and n.e) end)
         if okC and WC.isPlain(can) and can == false then ack("add", false, "cannot", sel) return false, "cannot" end
@@ -577,20 +601,21 @@ WC.talents = {
         soon()
         return good
     end,
-    -- ONE point off the selected talent, staged (the game's Remove Point: any bought point, the game says when it may)
+    -- ONE point NOT APPLIED YET off the selected talent (t11; an applied one only comes out at a class trainer: refused "applied")
     remove = function()
         local cfg, why = canChange()
         if not cfg then ack("remove", false, why, sel) return false, why end
-        if not sel then ack("remove", false, "none", nil) return false, "none" end
-        local n = last and last.byID[sel]
-        if not (n and n.cr and (n.p or 0) > 0) then ack("remove", false, "cannot", sel) return false, "cannot" end
+        if not WC.talents.onScreen() then ack("remove", false, "none", nil) return false, "none" end
+        if not WC.traitPointPending(cfg, sel) then ack("remove", false, "applied", sel) return false, "applied" end
+        local info = TT(function() return C_Traits.GetNodeInfo(cfg, sel) end)
+        if not info or TB(function() return info.canRefundRank end) ~= true then ack("remove", false, "cannot", sel) return false, "cannot" end
         local ok, done = CALL(function() return C_Traits.RefundRank(cfg, sel) end)
         local good = ok and done == true
         ack("remove", good, not good and "refused" or nil, sel)
         soon()
         return good
     end,
-    -- throw every staged change away (the game's Undo)
+    -- throw every change not applied yet away (the game's Undo); refused "nothing" while there is none
     undo = function()
         local cfg, why = canChange()
         if not cfg then ack("undo", false, why) return false, why end
@@ -598,22 +623,6 @@ WC.talents = {
         local ok, done = CALL(function() return C_Traits.RollbackConfig(cfg) end)
         local good = ok and done == true
         ack("undo", good, not good and "refused" or nil)
-        soon()
-        return good
-    end,
-    -- take every point out, staged (the game's Reset "All": ResetTreeByCurrency per pool); Apply makes it the character's
-    reset = function()
-        local cfg, why = canChange()
-        if not cfg then ack("reset", false, why) return false, why end
-        if not last or last.cfg ~= cfg then WC.collectTalents() end
-        if not last or not last.tree or #last.pools == 0 then ack("reset", false, "no tree") return false, "no tree" end
-        if (last.spent or 0) <= 0 then ack("reset", false, "nothing") return false, "nothing" end
-        local good = true
-        for _, currency in ipairs(last.pools) do
-            local ok, done = CALL(function() return C_Traits.ResetTreeByCurrency(cfg, last.tree, currency) end)
-            if not (ok and done == true) then good = false end
-        end
-        ack("reset", good, not good and "refused" or nil)
         soon()
         return good
     end,
@@ -664,7 +673,8 @@ WC.talents = {
 -- ---------------------------------------------------------------- the pad rows (touch)
 -- Pad owner's YES (quests, AGENT_LOG 9f7202e): two rows of FIXED columns.
 --   `talents`  (namespace "talent"):     0 open, 1 close, 2 Add Point, 3 Remove Point, 4 Undo, 5 Apply (sent only after the room's own
---                                         confirmation), 6-8 show school 1 / 2 / 3, 9 Reset (staged, like the game's),
+--                                         confirmation), 6-8 show school 1 / 2 / 3, 9 was Reset (gone with t11: refused "unknown
+--                                         column", not to be used again),
 --                                         10 close the controller's box (a touch on its Cancel; no game action),
 --                                         11 / 12 the Primary / Secondary tab (t10), while the Talents page is the one open
 --   `talentn`  (namespace "talentcell"): 0-35 pick the talent at cell (column + 4 x row) of the school on screen: a no-action pick tap
@@ -685,7 +695,7 @@ local OPS = {
     [6] = function() WC.talents.showSchool(1) end,
     [7] = function() WC.talents.showSchool(2) end,
     [8] = function() WC.talents.showSchool(3) end,
-    [9] = function() WC.talents.reset() end,       -- added with UI Art's SPEC (the foot's Reset); the pad owner told
+    -- (9 was Reset: an older app's finger on it is answered "unknown column" and nothing happens)
     -- a touch on Cancel in a box the controller opened (no game action)
     [10] = function() if type(WC.talentsCtl) == "table" then WC.talentsCtl.closeBox() end end,
 }
@@ -797,8 +807,8 @@ end
 --     button says LEGACY_MICRO_BUTTON_LOCKED_TOOLTIP. The renown level IS the Legacy Points earned.
 --   * TREES: LegacyTreeData's three trees (Professions, Adventure, Progression), each config by C_Traits.GetConfigIDByTreeID (the device
 --     showed ONE config for all three: one pool, trait currency LEGACY_POINTS_TRAIT_CURRENCY_ID). Add = C_Traits.PurchaseRank (a choice
---     node: SetSelection), Remove = RefundRank, Undo = RollbackConfig, Reset = C_Traits.ResetTree(config, tree) for the tree on show (hidden
---     when the tree's info says cannotRefund), Apply = CommitConfig. All STAGED until Apply, as the class talents.
+--     node: SetSelection), Remove = RefundRank, Undo = RollbackConfig, Apply = CommitConfig. All STAGED until Apply, as the class talents.
+--     No Reset, and Remove takes only a point not applied yet (l3; the user, 2026-12-24: applied Legacy points come out "only at a trainer").
 --   * CHALLENGES: GetCategoryList() / GetCategoryInfo / GetCategoryNumAchievements / GetAchievementInfo(category, index) (wasEarnedByMe:
 --     earned by another character counts as not done here); one Legacy Point each; the bar = renown of
 --     C_Traits.GetMaxAvailableTraitCurrency(currency, false). The player's class category opens first (LEGACY_DEFAULT_CATEGORY_<CLASS>).
@@ -806,15 +816,15 @@ end
 -- Nothing here opens, shows or hides a game window or runs the game's UI code; no CVar, binding or macro; no search string is set (the
 -- game's SetAchievementSearchString is shared state: the room lists every challenge, the game's default filters). Each action is ONE C_Traits
 -- call for ONE press (the app's touch, or the controller through Book.lua's Legacy page), refused while the game says the config cannot be
--- edited. IN A FIGHT (l2, the user's pick 2026-12-08: "Allow staging, block Apply"): staging, unstaging (Remove of a point not yet
--- applied, Undo of the staged changes) and Reset stay allowed; Apply and Remove of an APPLIED point refuse with the combat answer. No character or account name is ever read or sent (GetAchievementInfo's earnedBy is not kept).
+-- edited. IN A FIGHT (l2, the user's pick 2026-12-08: "Allow staging, block Apply"): staging and unstaging (Remove of a point not yet
+-- applied, Undo of the staged changes) stay allowed; Apply refuses with the combat answer. No character or account name is ever read or sent (GetAchievementInfo's earnedBy is not kept).
 --
 -- THE FIRST-RUN PROBE (TEST BUILDS ONLY): the app's test build sends op 14 once a run, the first time the room opens; a release app never
 -- does. From then until a /reload, read-only "wcprobe" lines ("WCPROBE LEGACY ...") say what the device must confirm: each tree's config id
 -- and its plain fields (per character or per account: the same id on two characters = per account), the pool, CanEditConfig, and every
 -- action's answer (accepted or refused from add-on code), the commit events and any ADDON_ACTION_BLOCKED / FORBIDDEN. It calls nothing.
 local function legacyMain()
-    local LV = "l2"                 -- bump on every change of this block; l2 fights: staging allowed, Apply refused
+    local LV = "l3"                 -- bump on every change of this block; l3 no Reset, Remove takes only a point not applied yet; l2 fights: staging allowed, Apply refused
     local function K(name, fallback) return TN(function() return Constants.LegacyConsts[name] end) or fallback end
     local FACTION = K("LEGACY_REWARD_TRACK_FACTION_ID", 2802)
     local CURRENCY = K("LEGACY_POINTS_TRAIT_CURRENCY_ID", 4225)
@@ -873,8 +883,6 @@ local function legacyMain()
                              spent = TN(function() return c1.spent end) }
             end
         end
-        local ti = TT(function() return C_Traits.GetTreeInfo(cfg, t.id) end)
-        if ti and TB(function() return ti.cannotRefund end) == true then out.nr = true end
         local okS, bought, refunded = CALL(function() return C_Traits.GetStagedChanges(cfg) end)
         local plus, minus = {}, {}
         if okS then
@@ -1042,7 +1050,7 @@ local function legacyMain()
             doc.staged = yes(TB(function() return C_Traits.ConfigHasStagedChanges(cfg) end))
         end
         doc.trees = {}
-        for i, t in ipairs(trees) do doc.trees[i] = { id = t.id, n = t.n, i = t.i, spent = t.spent, nr = t.nr } end
+        for i, t in ipairs(trees) do doc.trees[i] = { id = t.id, n = t.n, i = t.i, spent = t.spent } end
         doc.nodes = {}
         for _, n in ipairs(list) do
             doc.nodes[#doc.nodes + 1] = { t = n.t, id = n.id, c = n.c, r = n.r, rk = n.rk, a = n.a, p = n.p, max = n.max, st = n.st,
@@ -1170,9 +1178,10 @@ local function legacyMain()
         if not cfg then ack("remove", false, why, st.sel) return false, why end
         local n = node()
         if not n then ack("remove", false, "none") return false, "none" end
-        if not (n.cr and (n.p or 0) > 0) then ack("remove", false, "cannot", n.id) return false, "cannot" end
-        -- a fight: only a point not yet applied comes back (unstaging); an applied one waits for the fight's end
-        if inCombat() and (n.rk or 0) <= (n.a or 0) then refuseFight(); ack("remove", false, "combat", n.id) return false, "combat" end
+        -- l3: only a point NOT APPLIED YET comes back, in a fight too (WC.traitPointPending asks the game now, never the last document)
+        if not WC.traitPointPending(cfg, n.id) then ack("remove", false, "applied", n.id) return false, "applied" end
+        local info = TT(function() return C_Traits.GetNodeInfo(cfg, n.id) end)
+        if not info or TB(function() return info.canRefundRank end) ~= true then ack("remove", false, "cannot", n.id) return false, "cannot" end
         local good
         if n.sl then good = one("unselect", function() return C_Traits.SetSelection(cfg, n.id, nil) end)
         else good = one("remove", function() return C_Traits.RefundRank(cfg, n.id) end) end
@@ -1186,19 +1195,6 @@ local function legacyMain()
         if TB(function() return C_Traits.ConfigHasStagedChanges(cfg) end) ~= true then ack("undo", false, "nothing") return false, "nothing" end
         local good = one("undo", function() return C_Traits.RollbackConfig(cfg) end)
         ack("undo", good, not good and "refused" or nil)
-        soon()
-        return good
-    end
-    function A.reset()
-        local cfg, why = canChange(true)
-        if not cfg then ack("reset", false, why) return false, why end
-        if not st.last then collect() end
-        local t = st.last and st.last.trees[st.tree]
-        if not t then ack("reset", false, "no tree") return false, "no tree" end
-        if t.nr then ack("reset", false, "cannot") return false, "cannot" end
-        if (t.spent or 0) <= 0 then ack("reset", false, "nothing") return false, "nothing" end
-        local good = one("reset", function() return C_Traits.ResetTree(cfg, t.id) end)
-        ack("reset", good, not good and "refused" or nil)
         soon()
         return good
     end
@@ -1234,8 +1230,10 @@ local function legacyMain()
         if not st.last then collect() end
         local n = st.last and st.last.byID[id]
         if not n then return false end
+        local same = st.sel == id
         st.sel, st.tree = id, n.t
         now()
+        if same then emitSel(true); WC.push() end       -- l3: chosen already: said again, the app waits for the echo of its finger
         return true
     end
     -- a cell (column + 4 x row) of the tree on show
@@ -1294,7 +1292,7 @@ local function legacyMain()
     -- ------------------------------------------------------------ the API (the controller half, the pad rows, Book.lua's page)
     -- op codes (the `talents` row's columns on the Legacy page, and Book's page-4 code 6 + the next padtab column):
     --   0 open the room (take the controller by touch, the Legacy page), 1 close, 2 Add, 3 Remove, 4 Undo, 5 Apply (after the app's own box),
-    --   6-8 show tree 1-3, 9 Reset the tree on show, 10 close the controller's box, 11-13 section Trees / Challenges / Rewards,
+    --   6-8 show tree 1-3, 9 was Reset (gone with l3: "unknown column", not to be used again), 10 close the controller's box, 11-13 section Trees / Challenges / Rewards,
     --   14 the first-run probe (test builds only)
     local OPS = {
         [0] = function() if type(WC.spellsRoom) == "table" then WC.spellsRoom.open("legacy") end end,
@@ -1303,7 +1301,6 @@ local function legacyMain()
         [2] = function() WC.legacy.add() end, [3] = function() WC.legacy.remove() end, [4] = function() WC.legacy.undo() end,
         [5] = function() WC.legacy.apply() end,
         [6] = function() WC.legacy.showTree(1) end, [7] = function() WC.legacy.showTree(2) end, [8] = function() WC.legacy.showTree(3) end,
-        [9] = function() WC.legacy.reset() end,
         [10] = function() if type(WC.legacyCtl) == "table" then WC.legacyCtl.closeBox() end end,
         [11] = function() WC.legacy.showSection(1) end, [12] = function() WC.legacy.showSection(2) end,
         [13] = function() WC.legacy.showSection(3) end,
@@ -1314,7 +1311,7 @@ local function legacyMain()
         version = 1,
         setOpen = function(on) st.open = on and true or false; if st.open then emit(true); emitSel(true); WC.push() end end,
         isOpen = function() return st.open end,
-        op = function(col) local f = type(col) == "number" and OPS[col]; if f then f() else ack("pad", false, "unknown op") end end,
+        op = function(col) local f = type(col) == "number" and OPS[col]; if f then f() else ack("pad", false, "unknown column") end end,
         cell = function(col)
             if type(col) ~= "number" then return end
             if col < CELLS then if st.sec == 1 then pickCell(col) end return end
@@ -1336,12 +1333,15 @@ local function legacyMain()
             return n
         end,
         staged = function() if not st.last then collect() end return st.last and st.last.staged == true or false end,
-        spentHere = function() local t = st.last and st.last.trees[st.tree]; return t and t.spent or 0 end,
-        noRefund = function() local t = st.last and st.last.trees[st.tree]; return t and t.nr == true or false end,
+        -- (l3) the chosen talent holds a point not applied yet, asked of the game now: Remove would take it
+        removable = function()
+            local cfg = st.sel and cfgOf(1)
+            return cfg ~= nil and WC.traitPointPending(cfg, st.sel)
+        end,
         busy = function() return st.pending ~= nil end,
         locked = function() return not unlocked() end,
         select = pickNode, showTree = showTree, showSection = showSection, pickCat = pickCat,
-        add = A.add, remove = A.remove, undo = A.undo, reset = A.reset, apply = A.apply,
+        add = A.add, remove = A.remove, undo = A.undo, apply = A.apply,
         probeOn = function() return st.probe end,
     }
 

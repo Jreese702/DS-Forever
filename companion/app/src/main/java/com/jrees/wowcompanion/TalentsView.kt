@@ -17,7 +17,7 @@ import android.view.View
  * with its kit calls and its numbers. The user's picks 2026-09-30: "A, one school at a time", "See and learn".
  *
  * The school tabs across the top, ONE school's talents on its own picture at finger size (84 px on a 160 x 116 pitch, six rows at
- * once, a longer school scrolls), the chosen talent's detail on the right with its one action pair, Undo / Reset / Apply at the foot,
+ * once, a longer school scrolls), the chosen talent's detail on the right with its one action pair, Undo / Apply at the foot,
  * and the two boxes (Apply, Undo) over the room. Every name, rank and text is the game's (the addon's `talents` / `talentsel`).
  *
  * WHO DECIDES WHAT: the addon holds the selection and the school on screen (a touch pick is a no-action tap it echoes; Add / Remove
@@ -79,10 +79,14 @@ class TalentsView(
     }
 
     fun onAck(a: TalentsModel.Ack) {
-        if (a.op == "applied" || (a.op == "apply" && !a.ok)) applying = false
-        // issue 694: the spec switch (A or a finger on Primary / Secondary) says what happened for a moment
-        if (a.op == "spec") {
-            specNote = TalentsModel.specNote(a.ok, a.why, a.id)
+        if (a.endsApply) {
+            applying = false
+            ctl = ctl?.copy(busy = false)               // the add-on says `busy` with the cursor only: its next move would be the first to clear it
+        }
+        // issue 694: the spec switch (A or a finger on Primary / Secondary) says what happened for a moment; so does a refused Apply
+        val said = if (a.op == "spec") TalentsModel.specNote(a.ok, a.why, a.id) else TalentsModel.applyNote(a)
+        if (said != null) {
+            specNote = said
             specNoteAt = android.os.SystemClock.uptimeMillis()
             postInvalidateDelayed(SPEC_NOTE_MS + 50)
         }
@@ -142,7 +146,6 @@ class TalentsView(
     private fun removeRect() = RectF(x1() - 245f, 620f, x1(), 720f)
     private fun fy() = height - 118f
     private fun undoRect() = RectF(x0(), fy(), x0() + 100f, fy() + 100f)
-    private fun resetRect() = RectF(x0() + 112f, fy(), x0() + 212f, fy() + 100f)
     private fun applyRect() = RectF(x1() - 260f, fy(), x1(), fy() + 100f)
 
     private fun rows(): Int = tree?.let { TalentsModel.rows(it, school) } ?: 0
@@ -167,14 +170,15 @@ class TalentsView(
     private fun busy() = applying || (ctl?.busy == true)
     private fun blocked() = tree?.combat == true || tree?.editable == false || busy()
     private fun cursorId(): Int? = touched ?: detail?.id
-    private fun cursorNode(): TalentsModel.Node? = tree?.let { t -> cursorId()?.let { TalentsModel.find(t, it) } }
+    /** the chosen talent, when it is one of the school ON SCREEN: after a school change the add-on still names the one before */
+    private fun cursorNode(): TalentsModel.Node? = tree?.let { t -> cursorId()?.let { TalentsModel.find(t, it) } }?.takeIf { it.school == school }
     /** Add / Remove wait for the echo of the talent a finger chose (the pad owner's guard) */
     private fun echoedHere(): Boolean = touched == null && detail?.id != null && detail?.school == school
     private fun canAdd(): Boolean = !blocked() && !low() && echoedHere() && cursorNode()?.canAdd == true
-    private fun canRemove(): Boolean = !blocked() && echoedHere() && cursorNode()?.pending == '+'
+    /** a point not applied yet, nothing else (the user, 2026-12-24: applied points only come out at a class trainer) */
+    private fun canRemove(): Boolean = !blocked() && !low() && echoedHere() && cursorNode()?.pending == '+'
     private fun staged() = tree?.staged == true
     private fun canUndo() = !blocked() && staged()
-    private fun canReset() = !blocked() && !low() && (tree?.pool?.spent ?: 0) > 0
     private fun canApply() = !blocked() && staged()
     private fun box(): String? = ctl?.box ?: touchBox
 
@@ -267,10 +271,8 @@ class TalentsView(
         UiKit.cover(c, RectF(0f, 62f, w, h), 0.7f)
         val t = tree
         val line = t?.lockText ?: "This feature becomes available at level ${t?.unlockLevel ?: 10}."
-        val p = UiKit.bodyPaint(34f, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
-        while (p.measureText(line) > w - 120f && p.textSize > 24f) p.textSize -= 1f
         UiKit.tex("talent_lock")?.let { c.drawBitmap(it, null, RectF(w / 2f - 27f, h / 2f - 120f, w / 2f + 27f, h / 2f - 42f), Paint(Paint.FILTER_BITMAP_FLAG)) }
-        c.drawText(Tr.t(line), w / 2f, h / 2f - (p.ascent() + p.descent()) / 2f, p)
+        UiKit.fitted(line, 34f, 24f, w - 120f, two = true).draw(c, w / 2f, h / 2f, Color.WHITE, Paint.Align.CENTER)
     }
 
     private fun text(c: Canvas, s: String, x: Float, y: Float, width: Float, p: Paint): Float {
@@ -286,9 +288,7 @@ class TalentsView(
         val n = cursorNode()
         if (d == null || d.id == null || n == null) return
         Icons.get(n.icon)?.let { c.drawBitmap(it, null, RectF(x0, 178f, x0 + 80f, 258f), Paint(Paint.FILTER_BITMAP_FLAG)) }
-        val pn = UiKit.bodyPaint(30f, Color.WHITE)
-        val name = TextUtils.ellipsize(Tr.t(n.name ?: ""), pn, x1 - x0 - 100f, TextUtils.TruncateAt.END).toString()
-        c.drawText(Tr.t(name), x0 + 100f, 200f - (pn.ascent() + pn.descent()) / 2f, pn)
+        UiKit.fitted(n.name ?: "", 30f, 20f, x1 - x0 - 100f).draw(c, x0 + 100f, 200f, Color.WHITE)
         val notApplied = if (n.pending == '+') n.rank - (n.active ?: 0) else 0
         val pr = UiKit.bodyPaint(22f, if (notApplied > 0) Color.rgb(30, 255, 0) else Theme.gold)
         val rank = "Rank ${n.rank}/${n.max}" + if (notApplied > 0) "  ($notApplied not applied yet)" else ""
@@ -307,18 +307,17 @@ class TalentsView(
         }
         UiKit.button(c, addRect(), "Add Point", glyph(8), press.state("add", canAdd()))
         UiKit.button(c, removeRect(), "Remove", glyph(6), press.state("remove", canRemove()))
-        if (tree?.combat == true) {
-            val p = UiKit.bodyPaint(22f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
-            c.drawText(Tr.t("Not in combat"), (x0 + x1) / 2f, 748f, p)
-        }
+        if (tree?.combat == true) UiKit.reason(c, "Not in combat", (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER)
+        // both buttons grey on a full talent: where its points can come out (never on a talent that still takes a point)
+        else if (n.pending == null && n.rank >= n.max && (n.active ?: n.rank) > 0)
+            UiKit.reason(c, "Applied points only come out at a class trainer", (x0 + x1) / 2f, 748f, x1 - x0, align = Paint.Align.CENTER)
     }
 
 
     private fun foot(c: Canvas, focus: String?) {
         UiKit.iconButton(c, undoRect(), "talent_undo", press.state("undo", canUndo()))
-        UiKit.iconButton(c, resetRect(), "talent_reset", press.state("reset", canReset()))
         UiKit.button(c, applyRect(), "Apply", glyph(5), press.state("apply", canApply()))
-        if (focus == "foot") UiKit.focus(c, listOf(undoRect(), resetRect(), applyRect())[((ctl?.foot ?: 1) - 1).coerceIn(0, 2)])
+        if (focus == "foot") when (ctl?.foot) { 1 -> UiKit.focus(c, undoRect()); 3 -> UiKit.focus(c, applyRect()) }
     }
 
     /**
@@ -356,8 +355,7 @@ class TalentsView(
         val lines = shown.size + if (all.size > 6) 1 else 0
         val r = applyBoxRect(lines)
         UiKit.dialog(c, r)
-        val pt = UiKit.bodyPaint(36f, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
-        c.drawText(Tr.t("Apply these talent changes?"), w / 2f, r.top + 100f, pt)
+        UiKit.fitted("Apply these talent changes?", 36f, 26f, r.width() - 120f).draw(c, w / 2f, r.top + 88f, Color.WHITE, Paint.Align.CENTER)
         var y = r.top + 170f
         val pl = UiKit.bodyPaint(28f, Theme.text)
         val pv = UiKit.numberPaint(28f, Color.rgb(30, 255, 0)).apply { textAlign = Paint.Align.RIGHT }
@@ -386,8 +384,8 @@ class TalentsView(
         UiKit.cover(c, RectF(0f, 0f, w, h))
         val r = undoBoxRect()
         UiKit.dialog(c, r)
-        val pt = UiKit.bodyPaint(32f, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
-        c.drawText(Tr.t("You will lose any pending changes if you continue."), w / 2f, r.top + 110f, pt)
+        UiKit.fitted("You will lose any pending changes if you continue.", 32f, 26f, r.width() - 120f, two = true)
+            .draw(c, w / 2f, r.top + 99f, Color.WHITE, Paint.Align.CENTER)
         val names = t.nodes.filter { it.pending != null }.mapNotNull { it.name }.joinToString(", ")
         val pd = UiKit.bodyPaint(26f, Theme.dim).apply { textAlign = Paint.Align.CENTER }
         c.drawText(Tr.t(TextUtils.ellipsize(names, pd, r.width() - 120f, TextUtils.TruncateAt.END).toString()), w / 2f, r.top + 168f, pd)
@@ -416,14 +414,14 @@ class TalentsView(
             "grid" -> when (key) { "PAD1" -> if (canAdd()) "add" else null; "PAD4" -> if (canRemove()) "remove" else null; else -> null }
             "foot" -> if (key != "PAD1") null else when (c.foot) {
                 1 -> if (canUndo()) "undo" else null
-                2 -> if (canReset()) "reset" else null
-                else -> if (canApply()) "apply" else null
+                3 -> if (canApply()) "apply" else null
+                else -> null
             }
             else -> null
         }
     }
 
-    /** the button under a finger (a box's two, or the page's five when they can act), or null */
+    /** the button under a finger (a box's two, or the page's four when they can act), or null */
     private fun buttonAt(x: Float, y: Float): String? {
         val t = tree ?: return null
         if (low()) return null
@@ -437,7 +435,6 @@ class TalentsView(
             addRect().contains(x, y) && canAdd() -> "add"
             removeRect().contains(x, y) && canRemove() -> "remove"
             undoRect().contains(x, y) && canUndo() -> "undo"
-            resetRect().contains(x, y) && canReset() -> "reset"
             applyRect().contains(x, y) && canApply() -> "apply"
             else -> null
         }
@@ -520,7 +517,8 @@ class TalentsView(
                 val cx = nx(n.col!!); val cy = ny(n.row!!)
                 if (x in cx - size / 2f - 20f..cx + size / 2f + 20f && y in cy - size / 2f - 16f..cy + size / 2f + 16f) {
                     val cell = TalentsModel.cell(n.col, n.row) ?: return
-                    touched = n.id
+                    // chosen already and nothing on its way: the add-on need not say it again, the buttons stay live
+                    if (touched != null || detail?.id != n.id || detail?.school != school) touched = n.id
                     onTap(TalentsModel.ROW_CELLS, cell)
                     invalidate()
                     return
@@ -532,7 +530,6 @@ class TalentsView(
             addRect().contains(x, y) && canAdd() -> onTap(TalentsModel.ROW_ACTIONS, TalentsModel.PAD_ADD)
             removeRect().contains(x, y) && canRemove() -> onTap(TalentsModel.ROW_ACTIONS, TalentsModel.PAD_REMOVE)
             undoRect().contains(x, y) && canUndo() -> touchBox = "undo"
-            resetRect().contains(x, y) && canReset() -> onTap(TalentsModel.ROW_ACTIONS, TalentsModel.PAD_RESET)
             applyRect().contains(x, y) && canApply() -> touchBox = "apply"
         }
         invalidate()

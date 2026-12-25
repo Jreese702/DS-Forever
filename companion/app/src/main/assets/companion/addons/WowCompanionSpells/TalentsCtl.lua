@@ -6,9 +6,9 @@
 -- while the room shows its Talents page it hands every press here first. press(key) answers true when it used the press, false to
 -- let Book.lua do its own (B = hand the controller back, and the app goes Home).
 --
--- WHERE THE CURSOR LIVES: the spec tabs, the school tabs, the grid, and the foot under the grid (Undo, Reset, Apply).
+-- WHERE THE CURSOR LIVES: the spec tabs, the school tabs, the grid, and the foot under the grid (Undo, Apply).
 --   grid     the D-pad goes to the NEAREST talent in the pressed direction (the game's own gamepad rule), empty cells skipped. Up with
---            no talent above: the school tabs; Down with no talent below: the foot. A = Add Point, Y = Remove (a STAGED point only),
+--            no talent above: the school tabs; Down with no talent below: the foot. A = Add Point, Y = Remove (a point NOT APPLIED YET only),
 --            X = Apply from anywhere.
 --   schools  Left / Right OPEN the tab the cursor lands on (c4, the user 2026-10-07: "the character tabs auto open to the tab that the
 --            cursor is on- I REALLY like this and want to make the other tabs consistent with this behavior"; the cursor stays on the tab;
@@ -16,7 +16,7 @@
 --   specs    A on Primary / Secondary switches to that spec (issue 694; out of a fight, both learned); Down back to the school tabs.
 -- NO DOOR (the user 2026-09-30: Talents gets its own button on the bar, "remove the buttons for the spells and talents in those rooms").
 --          c5 (2026-12-08): except the LEGACY door, the specs' third place (the user's pick "a door in the Talents room").
---   foot     Left / Right: Undo, Reset, Apply; A presses the lit one; Up back to the talent it came from.
+--   foot     Left / Right: Undo, Apply (c8: no Reset, applied points only come out at a trainer); A presses the lit one; Up back to the talent it came from.
 -- THE TWO BOXES: Apply ("Apply these talent changes?", the list is the app's) and Undo (the game's own "You will lose any pending
 -- changes if you continue."): A confirms, B cancels, nothing else does anything. Apply = the ONE game action (CommitConfig); until the
 -- game answers, every action is grey (`busy`).
@@ -28,9 +28,9 @@ local ADDON = ...
 local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.send) ~= "function" or type(WC.encode) ~= "function" then return end
 
-local CV = "c7"                 -- bump on every change (c7: back(), the page entered again after a loot or NPC window keeps its place; c6: the Legacy page stages in a fight, Apply refused; c5: the Legacy block at the end, feat/legacy-room)
+local CV = "c8"                 -- bump on every change (c8: the foot is Undo and Apply, no Reset; c7: back(), the page entered again after a loot or NPC window keeps its place; c6: the Legacy page stages in a fight, Apply refused; c5: the Legacy block at the end, feat/legacy-room)
 local PX, PY = 160, 116         -- the room's pitch (SPEC 2): the nearest talent is measured in the room's own pixels
-local FOOT = { "undo", "reset", "apply" }
+local FOOT = { "undo", "apply" }  -- on the wire Undo stays 1 and Apply 3, as before c8: an app of either age draws the cursor on the right one
 
 local tc = { focus = "grid", tab = 1, spec = 1, foot = 1, box = nil, from = nil, note = nil }
 
@@ -51,7 +51,7 @@ local function report(note)
     tc.note = note or tc.note
     local t = T()
     WC.send(WC.encode({ type = "talentsctl", v = CV, c = {
-        focus = tc.focus, tab = tc.tab, spec = tc.spec, foot = tc.foot, box = tc.box,
+        focus = tc.focus, tab = tc.tab, spec = tc.spec, foot = tc.foot == 1 and 1 or 3, box = tc.box,
         busy = t and t.busy() or nil, lock = locked() or nil, note = tc.note } }))
     WC.push()
 end
@@ -160,8 +160,8 @@ local function pressGrid(key)
         if cur and cur.cp and canEditNow() then t.add(); report("add") end
         return true
     end
-    if key == "PAD4" then                                       -- Y: Remove, a STAGED point only (SPEC 6.3: nothing otherwise)
-        if cur and cur.pend == "+" and canEditNow() then t.remove(); report("remove") end
+    if key == "PAD4" then                                       -- Y: Remove, a point not applied yet only (SPEC 6.3: nothing otherwise)
+        if cur and canEditNow() and t.removable() then t.remove(); report("remove") end
         return true
     end
     return false
@@ -222,7 +222,6 @@ local function pressFoot(key)
     elseif key == "PAD1" then
         local what = FOOT[tc.foot]
         if what == "undo" then if openUndo() then report("box-undo") end
-        elseif what == "reset" then if canEditNow() and t.spent() > 0 then t.reset(); report("reset") end
         elseif what == "apply" then if openApply() then report("box-apply") end end
     else return false end
     return true
@@ -309,17 +308,17 @@ end
 -- WHERE THE CURSOR LIVES (the user's picks: "Own room", Trees / Challenges / Rewards):
 --   sections  the three tabs across the top: Left / Right OPEN the tab the cursor lands on (c4's rule, the user 2026-10-07); Down enters it
 --   TREES     trees (the three tree tabs: Left / Right open one) -> grid (the D-pad goes to the NEAREST talent, the Talents room's rule;
---             A Add Point, Y Remove, X Apply from anywhere on the page) -> foot (Undo, Reset, Apply; A presses the lit one)
+--             A Add Point, Y Remove, X Apply from anywhere on the page) -> foot (Undo, Apply; A presses the lit one)
 --   CHALLENGES cats (Up / Down the category rows; A opens a parent / shows a leaf; Right the list) <-> list (Up / Down the challenges)
 --   REWARDS   cards (Left / Right the track's cards; display only: the room says what each one is)
 -- THE TWO BOXES (Apply "Apply these Legacy changes?", Undo the game's "You will lose any pending changes if you continue."): A confirms,
 -- B cancels, nothing else. Each game action is ONE WC.legacy call (one C_Traits call). IN A FIGHT (c6, the user's pick 2026-12-08:
--- "Allow staging, block Apply"): Add, Remove of a point not yet applied, Undo and Reset still go; Apply (and Remove of an applied point)
--- is refused there with the combat answer (Home's red pulse), so its box does not open.
+-- "Allow staging, block Apply"): Add, Remove (a point not yet applied, never another) and Undo still go; Apply is refused there with
+-- the combat answer (Home's red pulse), so its box does not open.
 local function legacyCtlMain()
-    local LCV = "c6"
+    local LCV = "c7"                  -- c7: the foot is Undo and Apply, no Reset
     local PX, PY = 160, 116
-    local FOOT = { "undo", "reset", "apply" }
+    local FOOT = { "undo", "apply" }          -- on the wire 1 and 3, as the Talents page's
     local lc = { focus = "sections", sec = 1, foot = 1, box = nil, from = nil, row = 1, item = 1, card = 1, tree = 1, note = nil }
 
     local function L() return type(WC.legacy) == "table" and WC.legacy or nil end
@@ -330,7 +329,7 @@ local function legacyCtlMain()
         lc.note = note or lc.note
         local l = L()
         WC.send(WC.encode({ type = "legacyctl", v = LCV, c = {
-            focus = lc.focus, sec = lc.sec, foot = lc.foot, box = lc.box, row = lc.row, item = lc.item, card = lc.card, tree = lc.tree,
+            focus = lc.focus, sec = lc.sec, foot = lc.foot == 1 and 1 or 3, box = lc.box, row = lc.row, item = lc.item, card = lc.card, tree = lc.tree,
             busy = l and l.busy() or nil, lock = locked() or nil, note = lc.note } }))
         WC.push()
     end
@@ -375,7 +374,7 @@ local function legacyCtlMain()
         if f and l then l.select(f.id) end
         return f
     end
-    -- staging (Add, Remove, Undo, Reset) goes in a fight too; Apply does not
+    -- staging (Add, Remove, Undo) goes in a fight too; Apply does not
     local function canEditNow() local l = L(); return l and not l.busy() end
     local function openBox(which)
         local l = L()
@@ -450,9 +449,7 @@ local function legacyCtlMain()
             return true
         end
         if key == "PAD4" then
-            if cur and cur.cr and (cur.p or 0) > 0 then
-                if canEditNow() then l.remove(); report("remove") end   -- an applied point in a fight: the action's own refusal
-            end
+            if cur and canEditNow() and l.removable() then l.remove(); report("remove") end
             return true
         end
         return false
@@ -470,7 +467,6 @@ local function legacyCtlMain()
         elseif key == "PAD1" then
             local what = FOOT[lc.foot]
             if what == "undo" then if openBox("undo") then report("box-undo") end
-            elseif what == "reset" then if not l.noRefund() and l.spentHere() > 0 then l.reset(); report("reset") end
             elseif what == "apply" then if openBox("apply") then report("box-apply") end end
         else return false end
         return true

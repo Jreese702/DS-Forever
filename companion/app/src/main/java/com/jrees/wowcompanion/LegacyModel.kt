@@ -23,7 +23,7 @@ object LegacyModel {
     const val OP_UNDO = 4
     const val OP_APPLY = 5           // only after the room's own box, which names the changes
     const val OP_TREE_1 = 6          // 6, 7, 8 = tree 1, 2, 3
-    const val OP_RESET = 9           // the tree on show, staged (the game's ResetTree)
+    // 9 was Reset (gone, the user 2026-12-24: applied Legacy points come out "only at a trainer"); not to be used again
     const val OP_CLOSE_BOX = 10      // a touch on Cancel in a box the CONTROLLER opened (no game action)
     const val OP_SECTION_1 = 11      // 11, 12, 13 = Trees, Challenges, Rewards
     /** page-4 only: open (take by touch) / close / the test build's first-run probe */
@@ -45,7 +45,7 @@ object LegacyModel {
 
     enum class State { FULL, PART, OPEN, LOCKED, GREY }
 
-    data class TreeTab(val id: Int, val name: String, val icon: Int, val spent: Int, val noRefund: Boolean)
+    data class TreeTab(val id: Int, val name: String, val icon: Int, val spent: Int)
     data class Pool(val have: Int, val max: Int, val spent: Int)
 
     data class Node(
@@ -92,9 +92,12 @@ object LegacyModel {
 
     /** Where the controller is (TalentsCtl.lua's Legacy half). focus: sections, trees, grid, foot, cats, list, cards. */
     data class Ctl(val focus: String, val section: Int, val tree: Int, val foot: Int, val box: String?, val row: Int, val item: Int,
-                   val card: Int, val busy: Boolean, val locked: Boolean, val note: String?)
+                   val card: Int, val busy: Boolean, val locked: Boolean, val note: String?)   // foot: 1 Undo, 3 Apply (2 was Reset, before c7)
 
-    data class Ack(val op: String, val ok: Boolean, val why: String?, val id: Int?)
+    data class Ack(val op: String, val ok: Boolean, val why: String?, val id: Int?) {
+        /** the game's verdict on an Apply, or its refusal: nothing is under way any more */
+        val endsApply: Boolean get() = op == "applied" || (op == "apply" && !ok)
+    }
     data class Change(val id: Int, val name: String, val from: Int, val to: Int)
 
     // ------------------------------------------------------------------------------------------ parsing
@@ -127,7 +130,7 @@ object LegacyModel {
             renown = l.optInt("renown", 0),
             cap = intOrNull(l, "cap"),
             trees = objects(l.optJSONArray("trees")).map {
-                TreeTab(it.optInt("id", 0), it.optString("n", ""), it.optInt("i", 0), it.optInt("spent", 0), it.optBoolean("nr", false))
+                TreeTab(it.optInt("id", 0), it.optString("n", ""), it.optInt("i", 0), it.optInt("spent", 0))
             },
             nodes = objects(l.optJSONArray("nodes")).mapNotNull { o ->
                 val id = o.optInt("id", 0)

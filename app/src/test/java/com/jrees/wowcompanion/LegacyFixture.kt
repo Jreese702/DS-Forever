@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Sample `legacy` / `legacysel` / `legacyctl` documents as the add-on's Legacy block sends them (Talents.lua l2, TalentsCtl.lua c6). The
+ * Sample `legacy` / `legacysel` / `legacyctl` documents as the add-on's Legacy block sends them (Talents.lua l3, TalentsCtl.lua c7). The
  * names are placeholders written for the tests (the room itself draws only the game's words on a device).
  */
 object LegacyFixture {
@@ -38,7 +38,7 @@ object LegacyFixture {
     private fun trees() = JSONArray()
         .put(JSONObject().put("id", 1187).put("n", "Professions").put("i", 136243).put("spent", 1))
         .put(JSONObject().put("id", 1188).put("n", "Adventure").put("i", 132090).put("spent", 0))
-        .put(JSONObject().put("id", 1189).put("n", "Progression").put("i", 135932).put("spent", 0).put("nr", true))
+        .put(JSONObject().put("id", 1189).put("n", "Progression").put("i", 135932).put("spent", 0))
 
     private fun cats() = JSONArray()
         .put(JSONObject().put("id", 1).put("n", "Sample General").put("d", 0).put("na", 4).put("nc", 2).put("kids", 2).put("open", true))
@@ -65,10 +65,10 @@ object LegacyFixture {
             .put("trees", trees()).put("nodes", nodes(staged))
             .put("cats", cats()).put("cat", 11).put("ach", ach()).put("rw", rewards())
         sel?.let { l.put("sel", it) }
-        return JSONObject().put("type", "legacy").put("v", "l2").put("l", l).toString()
+        return JSONObject().put("type", "legacy").put("v", "l3").put("l", l).toString()
     }
 
-    fun locked(): String = JSONObject().put("type", "legacy").put("v", "l2")
+    fun locked(): String = JSONObject().put("type", "legacy").put("v", "l3")
         .put("l", JSONObject().put("u", false).put("lockw", LOCK_LINE).put("sec", 1).put("tree", 1).put("renown", 0)
             .put("trees", trees()).put("nodes", nodes(false))).toString()
 
@@ -80,6 +80,6 @@ object LegacyFixture {
             .put(JSONObject().put("t", "Spend 1 Legacy Point").put("met", true)))).toString()
 
     fun ctl(focus: String, sec: Int = 1, box: String? = null, foot: Int = 1, row: Int = 2, item: Int = 1, card: Int = 1): String =
-        JSONObject().put("type", "legacyctl").put("v", "c6").put("c", JSONObject().put("focus", focus).put("sec", sec).put("tree", 1)
+        JSONObject().put("type", "legacyctl").put("v", "c7").put("c", JSONObject().put("focus", focus).put("sec", sec).put("tree", 1)
             .put("foot", foot).put("row", row).put("item", item).put("card", card).apply { box?.let { put("box", it) } }).toString()
 }

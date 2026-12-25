@@ -27,7 +27,8 @@ object TalentsModel {
     const val PAD_UNDO = 4
     const val PAD_APPLY = 5          // only after the room's own confirmation, which names the changes
     const val PAD_SCHOOL_1 = 6       // 6, 7, 8 = school 1, 2, 3
-    const val PAD_RESET = 9          // staged, like the game's own Reset "All"
+    // 9 was Reset (gone, the user 2026-12-24: applied points only come out at a class trainer); not to be used again: an older add-on still
+    // resets on it until the game restarts, a newer one answers "unknown column"
     const val PAD_CLOSE_BOX = 10     // a touch on Cancel in a box the CONTROLLER opened: closes it (no game action)
     const val PAD_SPEC_1 = 11        // 11, 12 = a finger on the Primary / Secondary tab (issue 743); the add-on's Talents page only
 
@@ -43,6 +44,16 @@ object TalentsModel {
             else -> "The game didn't switch specs"
         }
     }
+
+    /** a refused Apply is said in the room (both rooms' `apply` and `applied` answers); null = there is nothing to say */
+    fun applyNote(a: Ack): String? = if (a.ok || (a.op != "apply" && a.op != "applied")) null else applyRefused(a.why)
+    fun applyRefused(why: String?): String = when (why) {
+        "combat" -> "Not in combat"
+        "nothing" -> "There is nothing to apply"
+        "locked" -> "The game doesn't allow changes right now"
+        else -> "The game didn't apply your changes"
+    }
+
     const val CELL_COLS = 4
     const val CELLS = 36
 
@@ -70,7 +81,7 @@ object TalentsModel {
         val focus: String,
         val tab: Int,               // the school tab lit while on the tabs (1-based)
         val spec: Int,              // the spec tab lit while on the specs
-        val foot: Int,              // 1 Undo, 2 Reset, 3 Apply
+        val foot: Int,              // 1 Undo, 3 Apply (2 was Reset: only an add-on older than c8 says it, until the game restarts)
         val box: String?,           // "apply" or "undo" while its box is open
         val busy: Boolean,          // an Apply is on its way: every action grey
         val note: String?,
@@ -165,7 +176,10 @@ object TalentsModel {
         val from: List<From>,       // the talents whose arrows lead here
     )
 
-    data class Ack(val op: String, val ok: Boolean, val why: String?, val id: Int?)
+    data class Ack(val op: String, val ok: Boolean, val why: String?, val id: Int?) {
+        /** the game's verdict on an Apply, or its refusal: nothing is under way any more */
+        val endsApply: Boolean get() = op == "applied" || (op == "apply" && !ok)
+    }
 
     /** One line of the Apply confirmation: which talent, from which rank to which. */
     data class Change(val id: Int, val name: String, val from: Int, val to: Int)

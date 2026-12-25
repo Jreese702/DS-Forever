@@ -11,11 +11,11 @@ C_Traits that keeps a staged config the way the game does.
     names the three trees with the game's own strings, places the 21 visible talents on their 4 x 4 grids, the pool, the cap.
   C LOCKED (renown 0): `u` false with the game's own line; every action refused "not yet"; the controller swallows all but B.
   D TOUCH ON THE TREES (the shared `talents` / `talentn` rows on the Legacy page): a tree tab, a cell pick, Add / Remove / Apply - each
-    ONE C_Traits call; the game's commit event answers "applied"; Undo = RollbackConfig; Reset = ResetTree of the tree on show (refused
-    when the tree says cannotRefund); a choice node takes SetSelection. The same rows on the Talents page still reach the Talents room.
+    ONE C_Traits call; the game's commit event answers "applied"; Undo = RollbackConfig; column 9 (once Reset) is unknown; Remove never
+    takes an applied point, also right after the last pending one; a choice node takes SetSelection. The same rows on the Talents page still reach the Talents room.
   E THE CONTROLLER: sections -> trees -> grid (nearest talent), A Add, Y Remove, X the Apply box (A = CommitConfig, B = cancel), the foot.
-  F A FIGHT (the user's pick "Allow staging, block Apply"): Add, Remove of a staged point, Undo and Reset still make their ONE call;
-    Apply and Remove of an applied point are refused "combat" with no write and one red pulse; X opens no Apply box.
+  F A FIGHT (the user's pick "Allow staging, block Apply"): Add, Remove of a staged point and Undo still make their ONE call;
+    Apply is refused "combat" with no write and one red pulse, Remove of an applied point "applied" as ever; X opens no Apply box.
   G CHALLENGES: the class's own category open first (Shaman), its challenges with done (earned by THIS character) and progress; a row pick
     folds / opens; no character name anywhere on the wire; the game's search string is never set.
   H REWARDS: the renown track's levels with each reward's name, icon and text.
@@ -185,6 +185,13 @@ PULSES = 0
 '''
 
 
+# every C_Traits function, the reads too, counts from now on (ASKED)
+COUNT_ALL = r'''
+ASKED = 0
+for k, f in pairs(C_Traits) do if type(f) == "function" then C_Traits[k] = function(...) ASKED = ASKED + 1; return f(...) end end end
+'''
+
+
 # test_combat_top_flag.py's world (the page-4 pick needs PadTabCtl's one-shot pick, PadMap the router): test_party.py's helpers and
 # test_fight_layer.py's EXTRA, as test_edit_preview.py's tct.boot
 _PARTY = open(os.path.join(HERE, "test_party.py"), encoding="utf-8").read()
@@ -282,9 +289,9 @@ def part_a():
     for k in ("book", "talents", "talentsctl"):
         e = comp(SRC[k], k)
         chk("A1. Lua 5.1 compiles " + os.path.basename(F[k]), e is None, e or "")
-    chk("A2. versions: Talents t10 + Legacy l2, TalentsCtl c6 + Legacy c6, Book b104",
-        'local TV = "t10"' in SRC["talents"] and 'local LV = "l2"' in SRC["talents"] and 'local CV = "c7"' in SRC["talentsctl"]
-        and 'local LCV = "c6"' in SRC["talentsctl"] and 'local BV = "b114"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
+    chk("A2. versions: Talents t11 + Legacy l3, TalentsCtl c8 + Legacy c7, Book b104",
+        'local TV = "t11"' in SRC["talents"] and 'local LV = "l3"' in SRC["talents"] and 'local CV = "c8"' in SRC["talentsctl"]
+        and 'local LCV = "c7"' in SRC["talentsctl"] and 'local BV = "b114"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
     chk("A3. the old PET_TREES probe is gone (they are the Legacy trees)", "local PET_TREES" not in SRC["talents"]
         and "petCfg" not in SRC["talents"])
     chk("A4. the user's words quoted in the new blocks", "We need to develope the collection and legacy talent pages" in SRC["talents"]
@@ -404,19 +411,29 @@ def part_d():
     c0 = len(calls(L))
     row(L, "talents", 4)
     chk("D10. Undo with nothing staged: refused 'nothing', no call", calls(L)[c0:] == [] and last(L, 'legacyack').get('why') == "nothing")
-    # Reset the tree on show
+    # column 9 was Reset (l3): nothing is asked of the game at all
+    L.execute(COUNT_ALL)
     c0 = len(calls(L))
-    row(L, "talents", 9)
-    chk("D11. Reset = ONE ResetTree of the tree on show (Adventure)", calls(L)[c0:] == ["ResetTree 1188"], calls(L)[c0:])
-    row(L, "talents", 4)
-    L.execute('NOREFUND[1188] = true')
-    row(L, "talents", 6); row(L, "talents", 7)  # the tree's info read again
+    L.execute('ASKED = 0; WowCompanion.pad.rows["talents"].handler(nil, 9)')
+    chk("D11. column 9: 'unknown column', no C_Traits function called, no write", int(L.eval('ASKED')) == 0 and calls(L)[c0:] == []
+        and last(L, 'legacyack').get('why') == "unknown column", (L.eval('ASKED'), calls(L)[c0:], last(L, 'legacyack')))
+    chk("D12. no Reset in the room's API", L.eval('WowCompanion.legacy.reset') is None)
+    # Remove takes a point not applied yet only, also within the 0.3 s before the next document (Field Guide: 2 applied of 3)
+    tap = 'WowCompanion.pad.rows["talents"].handler(nil, %d)'
+    row(L, "talentn", 1 + 4 * 2)
     c0 = len(calls(L))
-    row(L, "talents", 9)
-    chk("D12. a tree that cannot refund: Reset refused, no call", calls(L)[c0:] == [] and last(L, 'legacyack').get('why') == "cannot",
-        last(L, 'legacyack'))
-    chk("D13. the tree says it (nr) for the app to hide Reset", last(L, 'legacy')['l']['trees'][1].get('nr') is True)
-    L.execute('NOREFUND[1188] = nil')
+    row(L, "talents", 2)
+    L.execute(tap % 3)
+    a1 = last(L, 'legacyack')
+    L.execute(tap % 3)
+    a2 = last(L, 'legacyack')
+    chk("D13. two Removes at once after one Add: ONE RefundRank, the second refused 'applied'", calls(L)[c0:] == ["PurchaseRank 110304", "RefundRank 110304"]
+        and a1.get('ok') is True and a2.get('why') == "applied", (calls(L)[c0:], a1, a2))
+    L.execute('runTimers(NOW + 1)')
+    # a finger on the talent already chosen is echoed (the app's buttons wait for it)
+    k0 = len(docs(L, 'legacysel'))
+    row(L, "talentn", 1 + 4 * 2)
+    chk("D13b. a pick of the talent already chosen is echoed", len(docs(L, 'legacysel')) == k0 + 1 and last(L, 'legacysel')['sel'].get('id') == 110304)
     # a choice node: SetSelection with the available entry (the first is not available for this class)
     L.execute('N[110301][5] = 5')               # Well Rested full: its arrow opens Talented
     row(L, "talents", 6); row(L, "talents", 7)
@@ -475,15 +492,20 @@ def part_e():
     press(L, "PAD3", "PAD1")
     chk("E13. X then A = ONE CommitConfig", calls(L)[c0:] == ["CommitConfig"], calls(L)[c0:])
     L.execute('runTimers(NOW + 1)')
-    # the foot: Undo with nothing staged opens nothing; Reset
+    # the foot: Undo with nothing staged opens nothing; two stops, on the wire 1 and 3 as when Reset stood between them
     press(L, "PADDDOWN", "PADDDOWN")
     c = last(L, 'legacyctl')['c']
     chk("E14. Down past the last talent: the foot (Undo)", c.get('focus') == "foot" and c.get('foot') == 1, c)
     press(L, "PAD1")
     chk("E15. Undo with nothing staged: no box", last(L, 'legacyctl')['c'].get('box') is None)
     c0 = len(calls(L))
-    press(L, "PADDRIGHT", "PAD1")
-    chk("E16. Reset on the foot = ONE ResetTree", calls(L)[c0:] == ["ResetTree 1188"], calls(L)[c0:])
+    press(L, "PADDRIGHT")
+    f1 = last(L, 'legacyctl')['c'].get('foot')
+    press(L, "PADDRIGHT")
+    chk("E16. two foot stops: Right is Apply, and the end", f1 == 3 and last(L, 'legacyctl')['c'].get('foot') == 3
+        and L.eval('WowCompanion.legacyCtl.state().foot') == 2 and calls(L)[c0:] == [], (f1, last(L, 'legacyctl')['c']))
+    press(L, "PADDUP", "PAD1", "PADDDOWN")
+    c0 = len(calls(L))
     press(L, "PADDLEFT", "PAD1")
     chk("E17. Undo box (staged now)", last(L, 'legacyctl')['c'].get('box') == "undo")
     c0 = len(calls(L))
@@ -521,8 +543,8 @@ def part_f():
     chk("F1. a fight: Remove of a point not yet applied unstages it (ONE RefundRank)", got == ["RefundRank 110304"] and ack.get('ok') is True
         and pulse == 0, (got, ack, pulse))
     got, ack, pulse = step(3)
-    chk("F2. a fight: Remove of an APPLIED point is refused 'combat', no write, one red pulse", got == [] and ack.get('why') == "combat"
-        and pulse == 1, (got, ack, pulse))
+    chk("F2. a fight: Remove of an APPLIED point is refused 'applied', as ever, no write", got == [] and ack.get('why') == "applied"
+        and pulse == 0, (got, ack, pulse))
     got, ack, pulse = step(2)
     chk("F3. a fight: Add stages (ONE PurchaseRank)", got == ["PurchaseRank 110304"] and ack.get('ok') is True and pulse == 0, (got, ack, pulse))
     got, ack, pulse = step(5)
@@ -536,7 +558,7 @@ def part_f():
     chk("F6. a fight: Undo of the staged changes goes (ONE RollbackConfig)", got == ["RollbackConfig"] and ack.get('ok') is True and pulse == 0,
         (got, ack, pulse))
     got, ack, pulse = step(9)
-    chk("F7. a fight: Reset stages (ONE ResetTree)", got == ["ResetTree 1188"] and ack.get('ok') is True and pulse == 0, (got, ack, pulse))
+    chk("F7. a fight: column 9 is unknown there too", got == [] and ack.get('why') == "unknown column" and pulse == 0, (got, ack, pulse))
     c0 = len(calls(L))
     press(L, "PAD1")
     chk("F8. a fight: the controller's A on a talent stages it (ONE PurchaseRank)", calls(L)[c0:] == ["PurchaseRank 110304"], calls(L)[c0:])
@@ -620,7 +642,7 @@ def part_i():
     s0 = n(L)
     padtab(L, 39, 38, 0, 6, 14)
     lines = [d['w'] for d in docs(L, 'wcprobe', s0)]
-    chk("I2. a start line with the class and level, no name", lines and lines[0].startswith("WCPROBE LEGACY start v=l2 class=SHAMAN level=31")
+    chk("I2. a start line with the class and level, no name", lines and lines[0].startswith("WCPROBE LEGACY start v=l3 class=SHAMAN level=31")
         and all("Korvash" not in w for w in lines), lines[:1])
     cfg = [w for w in lines if w.startswith("WCPROBE LEGACY cfg ")]
     chk("I3. each tree's config id and its plain fields (no strings)", len(cfg) == 3 and all("cfg=8615040" in w and "ID=8615040" in w
