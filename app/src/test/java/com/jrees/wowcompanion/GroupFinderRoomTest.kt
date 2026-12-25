@@ -206,6 +206,9 @@ class GroupFinderRoomTest {
         assertEquals(null, place(v, fk("Line", "Group1")))
         pad(v, "PADDLEFT"); assertEquals("folded stays folded", setOf(false), f("folded").get(v))
         pad(v, "PADDRIGHT"); assertEquals(emptySet<Boolean>(), f("folded").get(v))
+        // open already: Right goes on, the heading stays as it is
+        pad(v, "PADDRIGHT"); assertEquals(emptySet<Boolean>(), f("folded").get(v))
+        cursor(v, fk("Heading", false))
         // A still folds it, as before
         pad(v, "PAD1"); assertEquals(setOf(false), f("folded").get(v))
     }
@@ -287,7 +290,9 @@ class GroupFinderRoomTest {
     /** a canvas that remembers the words and where they were drawn */
     private inner class Listener : Canvas(page) {
         val at = ArrayList<Pair<String, Float>>()
-        override fun drawText(text: String, x: Float, y: Float, paint: Paint) { at += text to x; super.drawText(text, x, y, paint) }
+        /** where the last words end */
+        var end = 0f
+        override fun drawText(text: String, x: Float, y: Float, paint: Paint) { at += text to x; end = x + paint.measureText(text); super.drawText(text, x, y, paint) }
     }
     private fun said(v: GroupFinderView): List<String> = Listener().also { v.draw(it) }.at.map { it.first }
 
@@ -300,6 +305,25 @@ class GroupFinderRoomTest {
             assertEquals(title, c.at[0].first)
             assertEquals(lang, 24f + UiKit.titlePaint(62f * 0.8f).measureText(title) + 22f, c.at[1].second, 0.5f)
         }
+    }
+
+    @Test fun aDropDownsTranslatedWordsStayClearOfItsArrow() {
+        for (lang in listOf("en", "es", "fr")) {
+            Tr.setChoice(app, lang)
+            val c = Listener()
+            UiKit.dropDown(c, RectF(0f, 0f, 300f, 92f), "Filter by activity")
+            assertTrue("$lang: ${c.at} ends at ${c.end}", c.end <= 300f - 64f)
+        }
+    }
+
+    @Test fun theWhoListIsNeverScrolledPastItsEnd() {
+        fun who(n: Int) = state().also { it.getJSONObject("g").put("who", obj("at" to n, "n" to n, "list" to JSONArray((1..n).map { i ->
+            obj("n" to "Seen$i", "lvl" to 30, "cls" to "MAGE", "cn" to "Mage") }))) }
+        val v = room(2, who(20))
+        drag(v, 300f, 700f, -4000f)
+        assertTrue(num(v, "whoScroll") > 600f)
+        v.onDoc(who(2)); draw(v)
+        assertEquals(0f, num(v, "whoScroll"), 0.5f)
     }
 
     @Test fun everyPageDrawsInEveryLanguage() {

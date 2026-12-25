@@ -1208,7 +1208,7 @@ object UiKit {
         val pt = titlePaint(height * 0.8f)
         c.drawText(Tr.t(title), 24f, height * 0.8f, pt)
         if (note != null)
-            c.drawText(Tr.t(note), 24f + pt.measureText(title) + 22f, height * 0.74f, bodyPaint(height * 0.4f, Theme.dim))
+            c.drawText(Tr.t(note), 24f + pt.measureText(Tr.t(title)) + 22f, height * 0.74f, bodyPaint(height * 0.4f, Theme.dim))
     }
 
     /**
@@ -7241,8 +7241,9 @@ object UiKit {
         }
         val p = bodyPaint(26f, if (enabled) Color.WHITE else Theme.dim)
         val room = r.width() - 64f - 40f
-        while (p.measureText(label) > room && p.textSize > 20f) p.textSize -= 1f
-        c.drawText(Tr.t(TextUtils.ellipsize(label, p, room, TextUtils.TruncateAt.END).toString()), r.left + 30f,
+        val said = Tr.t(label)                                   // the words that are drawn are the ones that must fit
+        while (p.measureText(said) > room && p.textSize > 20f) p.textSize -= 1f
+        c.drawText(TextUtils.ellipsize(said, p, room, TextUtils.TruncateAt.END).toString(), r.left + 30f,
             r.centerY() - 3f - (p.ascent() + p.descent()) / 2f, p)
     }
 
@@ -7294,8 +7295,9 @@ object UiKit {
         // the name in full: set smaller (32 down to 24 px) before it is cut
         val p = bodyPaint(32f, if (!enabled) Theme.dim else if (selected) Theme.gold else Theme.text)
         val room = r.right - (if (more) 66f else 16f) - (r.left + 100f)
-        while (p.measureText(label) > room && p.textSize > 24f) p.textSize -= 1f
-        c.drawText(Tr.t(TextUtils.ellipsize(label, p, room, TextUtils.TruncateAt.END).toString()), r.left + 100f,
+        val said = Tr.t(label)
+        while (p.measureText(said) > room && p.textSize > 24f) p.textSize -= 1f
+        c.drawText(TextUtils.ellipsize(said, p, room, TextUtils.TruncateAt.END).toString(), r.left + 100f,
             cy - 2f - (p.ascent() + p.descent()) / 2f, p)
         if (!mark) Unit
         else if (radio) {

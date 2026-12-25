@@ -116,6 +116,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private var menuScroll = 0f
     private var menuContent = 0f
     private var menuView = 0f
+    /** the controller was used in a menu: its row is brought into view once, on the next draw (a finger's scroll stays where it was left) */
+    private var menuFollow = false
     private var listBox = RectF()
     private val HOME_CLEAR = 40f
     // Create Listing
@@ -680,9 +682,19 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
 
     private fun lines(c: Canvas, list: RectF, s: GroupFinderModel.State) {
         val area = listBox
-        var y = area.top - listScroll
+        // how long the list is now: folded, or a shorter answer of the game, it is never left scrolled past its end
         var total = 0f
         var under: Boolean? = null
+        for (item in lineItems(s)) when (item) {
+            is Item.Head -> { under = item.solo; total += HEAD_H }
+            is Item.Line -> if (!hidden(under, item)) total += LINE_H
+        }
+        // Home rises 34 px over the room's foot (x 550 .. 690, KIT.md 3): the list may scroll that much further, so
+        // no line has to stay under it (seen on the emulator: the last line's roles sat under Home)
+        listContent = total + HOME_CLEAR
+        listScroll = listScroll.coerceIn(0f, maxOf(0f, listContent - area.height()))
+        var y = area.top - listScroll
+        under = null
         c.save(); c.clipRect(area)
         for (item in lineItems(s)) {
             when (item) {
@@ -695,25 +707,24 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
                     addClipped(Fk.Heading(solo), r, area, RectF(r.left + 16f, r.top + 7f, r.right - 17f, r.bottom - 7f)) {
                         if (!folded.remove(solo)) folded.add(solo); invalidate()
                     }
-                    y += HEAD_H; total += HEAD_H
+                    y += HEAD_H
                 }
                 is Item.Line -> {
-                    val res = item.res
-                    if (under != null && under in folded && !res.self) continue
+                    if (hidden(under, item)) continue
                     val r = RectF(12f, y, list.right - 12f, y + LINE_H)
                     if (r.bottom >= area.top && r.top <= area.bottom)
-                        FinderKit.card(c, r, item.card, Theme.classColourOf(res.leaderClass), toneColour(item.tone), chosen == item.name, item.tone == Tone.DIM)
+                        FinderKit.card(c, r, item.card, Theme.classColourOf(item.res.leaderClass), toneColour(item.tone), chosen == item.name, item.tone == Tone.DIM)
                     addClipped(item.key, r, area) { choose(item.name) }
-                    y += LINE_H; total += LINE_H
+                    y += LINE_H
                 }
             }
         }
         c.restore()
-        // Home rises 34 px over the room's foot (x 550 .. 690, KIT.md 3): the list may scroll that much further, so
-        // no line has to stay under it (seen on the emulator: the last line's roles sat under Home)
-        listContent = total + HOME_CLEAR
         sideBar(c, list, area, listScroll, total, listContent)
     }
+
+    /** a line under a folded heading ([solo] = which one; my own listing always shows) */
+    private fun hidden(solo: Boolean?, line: Item.Line): Boolean = solo != null && solo in folded && !line.res.self
 
     /** the scroll bar at a list's right edge, only when its lines ([shown] px) are longer than the box; the last ones fade while more follows */
     private fun sideBar(c: Canvas, list: RectF, area: RectF, scroll: Float, shown: Float, content: Float) {
@@ -997,29 +1008,33 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
     private fun categoryMenu(c: Canvas, split: Float, right: Float, h: Float) {
         menuCatcher()
         val rows = GroupFinderModel.categoryRows(catalogue, state)
-        val box = menuBox(c, split, right, h, "Category", 100f + maxOf(rows.size, 1) * 106f + 80f)
+        // six rows with "Your Listing" on top: a little closer, so the last one stands clear of the hints
+        val rowH = minOf(106f, (h - 78f - 180f) / maxOf(rows.size, 1))
+        val box = menuBox(c, split, right, h, "Category", 100f + maxOf(rows.size, 1) * rowH + 80f)
         var y = box.top + 100f
         for ((i, row) in rows.withIndex()) {
-            val r = RectF(box.left + 10f, y, box.right - 10f, y + 106f)
+            val r = RectF(box.left + 10f, y, box.right - 10f, y + rowH)
             val label = if (row.mine) "Your Listing" else row.category?.name ?: ""
             val on = if (row.mine) mineChosen else (!mineChosen && category == row.category?.id)
             UiKit.menuChoice(c, r, label, selected = focus == Fk.MenuRow(i), on = on, radio = true)
             add(Fk.MenuRow(i), r) { chooseCategory(row) }
-            y += 106f
+            y += rowH
         }
         UiKit.hints(c, box.right - 28f, box.bottom - 56f, "rev_a" to "Search", "rev_b" to "Back")
     }
 
-    /** a scrolled menu's area: the focused row kept in view */
+    /** a scrolled menu's area: the controller's row brought into view after its press, else left where the finger scrolled it */
     private fun menuArea(box: RectF, n: Int, rowH: Float): RectF {
         val area = RectF(box.left, box.top + 100f, box.right, box.bottom - 80f)
         menuContent = n * rowH
         menuView = area.height()
-        (focus as? Fk.MenuRow)?.let { f ->
+        if (menuFollow) (focus as? Fk.MenuRow)?.let { f ->
             val y0 = f.i * rowH - menuScroll
             if (y0 < 0f) menuScroll = f.i * rowH
             else if (y0 + rowH > menuView) menuScroll = (f.i + 1) * rowH - menuView
         }
+        menuFollow = false
+        menuScroll = menuScroll.coerceIn(0f, maxOf(0f, menuContent - menuView))
         return area
     }
 
@@ -1198,6 +1213,17 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         invalidate()
     }
 
+    /** the category's name over its activities, in the title type, set smaller to its [room]; measured once */
+    private class Title(val raw: String, val said: String, val room: Float, val face: Typeface, val colour: Int, val p: Paint) { val width = p.measureText(said) }
+    private var title: Title? = null
+    private fun titleOf(raw: String, room: Float): Title {
+        val said = Tr.t(raw); val face = UiKit.title; val colour = Theme.gold
+        title?.let { if (it.raw == raw && it.said == said && it.room == room && it.face === face && it.colour == colour) return it }
+        val p = UiKit.titlePaint(36f)
+        while (p.textSize > 26f && p.measureText(said) > room) p.textSize -= 1f
+        return Title(raw, said, room, face, colour, p).also { title = it }
+    }
+
     /** the activity view: the category's name (and that I am listed), how many are ticked, the list in two columns, a word on the description */
     private fun activities(c: Canvas, right: Float, s: GroupFinderModel.State) {
         val d = s.draft ?: return
@@ -1208,13 +1234,10 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         picked?.let { it.draw(c, end, 218f, Theme.textDim, Paint.Align.RIGHT); end -= it.width + 26f }
         // read, never written: the game's own switch
         if (catalogue?.noLevelFilter == true) UiKit.fitted("Show All Level Ranges", 23f, 20f, 400f).let { it.draw(c, end, 218f, Theme.textDim, Paint.Align.RIGHT); end -= it.width + 26f }
-        val pt = UiKit.titlePaint(36f)
-        val name = Tr.t(cat?.name ?: "")
-        val room = end - 28f - (if (s.listing.on) 260f else 0f)
-        while (pt.textSize > 26f && pt.measureText(name) > room) pt.textSize -= 1f
-        text(c, name, 28f, 217f, pt)
+        val title = titleOf(cat?.name ?: "", end - 28f - (if (s.listing.on) 260f else 0f))
+        c.drawText(title.said, 28f, 217f - (title.p.ascent() + title.p.descent()) / 2f, title.p)
         if (s.listing.on) {
-            val x = 28f + pt.measureText(name) + 26f
+            val x = 28f + title.width + 26f
             UiKit.tex("finder_eye")?.let { c.drawBitmap(it, null, RectF(x, 194f, x + 46f, 240f), bmp) }
             UiKit.fitted("Your Listing", 27f, 20f, maxOf(80f, end - x - 58f)).draw(c, x + 58f, 218f, Theme.finderMine)
         }
@@ -1376,6 +1399,8 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         UiKit.fitted(GroupFinderModel.whoTotals(who!!), 23f, 20f, list.width() - 40f).draw(c, list.centerX(), list.bottom - 30f, Theme.dim, Paint.Align.CENTER)
         if (who.players.isEmpty()) { empty(c, whoBox, "Nobody found.", "Change the filter and search again.", "tab_wholist"); return }
         val area = whoBox
+        whoContent = who.players.size * LINE_H
+        whoScroll = whoScroll.coerceIn(0f, maxOf(0f, whoContent - area.height()))
         var y = area.top - whoScroll
         c.save(); c.clipRect(area)
         for (p in who.players) {
@@ -1388,7 +1413,6 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             y += LINE_H
         }
         c.restore()
-        whoContent = who.players.size * LINE_H
         sideBar(c, list, area, whoScroll, whoContent, whoContent)
     }
 
@@ -1483,8 +1507,13 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         if (f is Fk.WhoLine && f.name == whoChosen) return
         if (f is Fk.Tab) return                                      // LATER 19: the tab draws its own cursor (sideTab cursor)
         val n = nav.firstOrNull { it.key == f } ?: return
-        areaOf(f)?.let { a -> if (n.r.bottom < a.top || n.r.top > a.bottom) return }
+        val a = areaOf(f)
+        if (a == null) { UiKit.focus(c, n.mark); return }
+        if (n.r.bottom < a.top || n.r.top > a.bottom) return
+        // a target half out of view (a finger scrolled the list): its cursor is cut where the list is
+        c.save(); c.clipRect(0f, a.top - 4f, width.toFloat(), a.bottom + 4f)
         UiKit.focus(c, n.mark)
+        c.restore()
     }
 
     // ---------------------------------------------------------------- touch
@@ -1575,6 +1604,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             "PAD3" -> if (open == null) { flash(Fk.Button(0)); nav.firstOrNull { it.key == Fk.Button(0) }?.act?.invoke() }   // X: the foot button / Post
             "PAD4" -> if (open == null) { flash(Fk.Button(1)); nav.firstOrNull { it.key == Fk.Button(1) }?.act?.invoke() }   // Y: the one over it / Back
         }
+        menuFollow = open != null
         invalidate()
     }
 
@@ -1634,7 +1664,23 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
         return nearest { it.key !is Fk.Tab && (if (it.key is Fk.Act) !inList && it.r.top >= actBox.top - 1f && it.r.bottom <= actBox.bottom + 1f else true) }
     }
 
-    /** the glow moves to the nearest target that way; in the activity list, right on a group opens its own list */
+    /**
+     * Left / Right on a heading that folds: Left shuts it, Right [opens] it (the app's alone, no tap). True = the press was the heading's; Right
+     * on an open heading of the browser goes on to the chosen entry's buttons, as from a line
+     */
+    private fun foldStep(f: Fk, opens: Boolean): Boolean {
+        if (f is Fk.Heading) {
+            if (opens) return folded.remove(f.solo)
+            folded.add(f.solo)
+            return true
+        }
+        val g = if (f is Fk.Act) placed.firstOrNull { it.key == f }?.group else null
+        if (g == null || !g.foldable) return false
+        if (g.open != opens) foldGroup(g.group.id)
+        return true
+    }
+
+    /** the glow moves to the nearest target that way; on a heading Left / Right fold it; in the activity list, right on a group opens its own list */
     private fun move(dx: Int, dy: Int) {
         val f = focus ?: return
         val cur = nav.firstOrNull { it.key == f } ?: return
@@ -1642,6 +1688,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             val g = GroupFinderModel.filterRows(currentCategory()).getOrNull(f.i) as? FilterRow.Group
             if (g != null) { openGroup(g); return }
         }
+        if (dx != 0 && open == null && foldStep(f, dx > 0)) return
         val cx = cur.r.centerX(); val cy = cur.r.centerY()
         var best: Nav? = null; var bestD = Float.MAX_VALUE
         if (tab == LISTING && open == null && f !is Fk.Tab) {
