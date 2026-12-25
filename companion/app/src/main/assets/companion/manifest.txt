@@ -59,6 +59,6 @@ f61d6a463e9d9555e0ca8da9d347abfd  WowCompanionSpells/PadTabCtl.lua
 762b1216b8a7fa6703bc590ec1e2b681  WowCompanionSpells/Radial.lua
 8cce533ccd7d05b960ca7cb312eba355  WowCompanionSpells/Spells.lua
 2892f583229b876a306ef76f6ce8d239  WowCompanionSpells/Talents.lua
-02db4c3688ff24ed35799282e9ba4f10  WowCompanionSpells/TalentsCtl.lua
+bc9f720daeb234f297641dffe2cacb47  WowCompanionSpells/TalentsCtl.lua
 7da94450c73b9de9e0cfbfd38573369e  WowCompanionSpells/WowCompanionSpells.toc
 d97d3c1b78e577c6fdb65c17544b07ba  WowCompanion/Media/home_red_swirl.tga

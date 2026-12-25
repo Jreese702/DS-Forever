@@ -289,9 +289,9 @@ def part_a():
     for k in ("book", "talents", "talentsctl"):
         e = comp(SRC[k], k)
         chk("A1. Lua 5.1 compiles " + os.path.basename(F[k]), e is None, e or "")
-    chk("A2. versions: Talents t11 + Legacy l3, TalentsCtl c8 + Legacy c7, Book b104",
-        'local TV = "t11"' in SRC["talents"] and 'local LV = "l3"' in SRC["talents"] and 'local CV = "c8"' in SRC["talentsctl"]
-        and 'local LCV = "c7"' in SRC["talentsctl"] and 'local BV = "b114"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
+    chk("A2. versions: Talents t11 + Legacy l3, TalentsCtl c9 + Legacy c8, Book b104",
+        'local TV = "t11"' in SRC["talents"] and 'local LV = "l3"' in SRC["talents"] and 'local CV = "c9"' in SRC["talentsctl"]
+        and 'local LCV = "c8"' in SRC["talentsctl"] and 'local BV = "b114"' in SRC["book"] and "b104 THE LEGACY PAGE" in SRC["book"])
     chk("A3. the old PET_TREES probe is gone (they are the Legacy trees)", "local PET_TREES" not in SRC["talents"]
         and "petCfg" not in SRC["talents"])
     chk("A4. the user's words quoted in the new blocks", "We need to develope the collection and legacy talent pages" in SRC["talents"]
@@ -521,6 +521,20 @@ def part_e():
     press(L, "PAD3")
     row(L, "talents", 5)
     chk("E20. Apply by touch closes the controller's box as well", last(L, 'legacyctl')['c'].get('box') is None)
+    # another tree by finger while the controller is on the talents: no talent is chosen, the first press only places the cursor
+    first = {1: 7, 2: 6, 3: 6}                                # (a tree tab beside the one asked for, so the tree really changes)
+    for key in ("PAD1", "PAD4", "PADDDOWN"):
+        for tree in (1, 2, 3):
+            row(L, "talents", first[tree]); press(L, "PADDDOWN")
+            L.execute('WowCompanion.legacyCtl.state().focus = "grid"')
+            row(L, "talents", 5 + tree)
+            none = last(L, 'legacysel')['sel']
+            c0 = len(calls(L))
+            press(L, key)
+            got = last(L, 'legacysel')['sel']
+            top = sorted((x['r'], x['c'], x['id']) for x in last(L, 'legacy')['l']['nodes'] if x['t'] == tree)[0][2]
+            chk("E22. tree %d by finger, then %s: the cursor stands on its first talent, no call" % (tree, key), none.get('none') is True
+                and calls(L)[c0:] == [] and got.get('id') == top and last(L, 'legacyctl')['c'].get('note') == "place", (none, calls(L)[c0:], got.get('id'), top))
     chk("E21. no trace, no error", L.eval('#SPY') == 0 and errs(L) == [], (L.eval('SPY[1]'), errs(L)[:2]))
 
 

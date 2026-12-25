@@ -28,7 +28,7 @@ local ADDON = ...
 local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.send) ~= "function" or type(WC.encode) ~= "function" then return end
 
-local CV = "c8"                 -- bump on every change (c8: the foot is Undo and Apply, no Reset; c7: back(), the page entered again after a loot or NPC window keeps its place; c6: the Legacy page stages in a fight, Apply refused; c5: the Legacy block at the end, feat/legacy-room)
+local CV = "c9"                 -- bump on every change (c9: a press with no talent chosen on the school on show only places the cursor; c8: the foot is Undo and Apply, no Reset; c7: back(), the page entered again after a loot or NPC window keeps its place; c6: the Legacy page stages in a fight, Apply refused; c5: the Legacy block at the end, feat/legacy-room)
 local PX, PY = 160, 116         -- the room's pitch (SPEC 2): the nearest talent is measured in the room's own pixels
 local FOOT = { "undo", "apply" }  -- on the wire Undo stays 1 and Apply 3, as before c8: an app of either age draws the cursor on the right one
 
@@ -103,14 +103,14 @@ local function nearest(cur, key)
     return best
 end
 
--- the cursor's talent; when there is none (a new school, a talent gone after a change), the school's first
+-- the cursor's talent; when there is none (a new school, a talent gone after a change), the school's first, and true: placed there just now
 local function cursorNode()
     local t = T()
     local n = t and byId(t.selected())
     if n and n.g == (t and t.school()) then return n end
     local first = firstOfSchool()
     if first and t then t.select(first.id) end
-    return first
+    return first, first ~= nil
 end
 
 local function canEditNow() local t = T(); return t and not inCombat() and not t.busy() end
@@ -147,7 +147,10 @@ end
 
 local function pressGrid(key)
     local t = T()
-    local cur = cursorNode()
+    local cur, placed = cursorNode()
+    -- c9: no talent chosen on the school on show (L / R or a finger changed it) and the app shows no cursor: the first press only places
+    -- it. A went on to put a point on a talent nobody had chosen.
+    if placed and (DIRS[key] or key == "PAD1" or key == "PAD4") then report("place") return true end
     if DIRS[key] then
         local nxt = nearest(cur, key)
         if nxt then t.select(nxt.id); report("move")
@@ -316,7 +319,7 @@ end
 -- "Allow staging, block Apply"): Add, Remove (a point not yet applied, never another) and Undo still go; Apply is refused there with
 -- the combat answer (Home's red pulse), so its box does not open.
 local function legacyCtlMain()
-    local LCV = "c7"                  -- c7: the foot is Undo and Apply, no Reset
+    local LCV = "c8"                  -- c8: the first press on a tree with no talent chosen only places the cursor; c7: the foot is Undo and Apply, no Reset
     local PX, PY = 160, 116
     local FOOT = { "undo", "apply" }          -- on the wire 1 and 3, as the Talents page's
     local lc = { focus = "sections", sec = 1, foot = 1, box = nil, from = nil, row = 1, item = 1, card = 1, tree = 1, note = nil }
@@ -372,7 +375,7 @@ local function legacyCtlMain()
         if n then return n end
         local f = first()
         if f and l then l.select(f.id) end
-        return f
+        return f, f ~= nil                      -- true: placed there just now
     end
     -- staging (Add, Remove, Undo) goes in a fight too; Apply does not
     local function canEditNow() local l = L(); return l and not l.busy() end
@@ -434,7 +437,9 @@ local function legacyCtlMain()
 
     local function pressGrid(key)
         local l = L()
-        local cur = cursorNode()
+        local cur, placed = cursorNode()
+        -- c8: another tree by finger leaves no talent chosen: the first press only places the cursor (as the Talents page's)
+        if placed and (DIRS[key] or key == "PAD1" or key == "PAD4") then report("place") return true end
         if DIRS[key] then
             local nxt = nearest(cur, key)
             if nxt then l.select(nxt.id); report("move")

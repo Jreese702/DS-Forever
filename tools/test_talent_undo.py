@@ -1,11 +1,12 @@
 """THE TALENTS ROOM TAKES BACK ONLY WHAT IS NOT APPLIED YET (the user, 2026-12-24: "you can only fully reset talents at a class trainer, so
 today when you hit that button they all clear, but only the available points should clear"; "honestly I dont really get the point of the undo
-and the reset, it seemes redundant"): Talents t11 / TalentsCtl c8.
+and the reset, it seemes redundant"): Talents t11 / TalentsCtl c9.
 
   1 Reset is gone: column 9 of the `talents` row answers "unknown column" and calls no C_Traits function; the foot is Undo and Apply.
   2 Remove takes a point not applied yet, never an applied one, also right after the last pending one came out (the document is 0.3 s old).
   3 Undo = ONE RollbackConfig, for points not applied yet only.
   4 After a school change Add Point and Remove never act on the talent of the school before.
+    The controller on the talents then: the first press only places the cursor on the new school (c9), the second one acts.
   5 A finger on the talent already chosen is echoed.
 
 The Legacy page's half is in test_legacy.py, whose world this reuses (its helpers only). Needs lupa. Exit code 1 on any failure."""
@@ -162,6 +163,19 @@ row(L, "talents", 6)
 c0 = len(calls(L))
 row(L, "talents", 2)
 chk("4b. back on its own school it is the chosen one again", last(L, 'talentsel')['sel'].get('id') == 1 and calls(L)[c0:] == ["PurchaseRank 1"], calls(L)[c0:])
+
+for key, call in (("PAD1", ["PurchaseRank 3"]), ("PAD4", []), ("PADDDOWN", [])):
+    L2 = world()
+    row(L2, "talentn", 0)
+    L2.execute('WowCompanion.talentsCtl.state().focus = "grid"')
+    row(L2, "talents", 7)                                   # R, or a finger on the second tab
+    c0 = len(calls(L2))
+    L2.execute('BK.press("%s")' % key)
+    c, s = last(L2, 'talentsctl')['c'], last(L2, 'talentsel')
+    chk("4c. another school, then %s: only the cursor is placed, on its first talent" % key, calls(L2)[c0:] == [] and s['sel'].get('id') == 3
+        and s.get('sch') == 2 and c.get('focus') == "grid" and c.get('note') == "place", (calls(L2)[c0:], s, c))
+    L2.execute('BK.press("%s")' % key)
+    chk("4d. %s again acts" % key, calls(L2)[c0:] == call and (key != "PADDDOWN" or last(L2, 'talentsctl')['c'].get('focus') == "foot"), calls(L2)[c0:])
 
 # 5. the echo
 k0 = len(docs(L, 'talentsel'))

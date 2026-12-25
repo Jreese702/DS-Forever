@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Sample `legacy` / `legacysel` / `legacyctl` documents as the add-on's Legacy block sends them (Talents.lua l3, TalentsCtl.lua c7). The
+ * Sample `legacy` / `legacysel` / `legacyctl` documents as the add-on's Legacy block sends them (Talents.lua l3, TalentsCtl.lua c8). The
  * names are placeholders written for the tests (the room itself draws only the game's words on a device).
  */
 object LegacyFixture {
@@ -80,6 +80,6 @@ object LegacyFixture {
             .put(JSONObject().put("t", "Spend 1 Legacy Point").put("met", true)))).toString()
 
     fun ctl(focus: String, sec: Int = 1, box: String? = null, foot: Int = 1, row: Int = 2, item: Int = 1, card: Int = 1): String =
-        JSONObject().put("type", "legacyctl").put("v", "c7").put("c", JSONObject().put("focus", focus).put("sec", sec).put("tree", 1)
+        JSONObject().put("type", "legacyctl").put("v", "c8").put("c", JSONObject().put("focus", focus).put("sec", sec).put("tree", 1)
             .put("foot", foot).put("row", row).put("item", item).put("card", card).apply { box?.let { put("box", it) } }).toString()
 }
