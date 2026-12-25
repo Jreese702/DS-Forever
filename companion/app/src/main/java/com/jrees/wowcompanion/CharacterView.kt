@@ -1035,7 +1035,10 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         tabCursors[f.key]?.let { it(c); return }
         c.save()
         f.pane?.let { c.clipRect(it) }
-        if (f.slot) UiKit.slotFocus(c, f.r) else UiKit.focus(c, f.r)
+        if (f.slot) UiKit.slotFocus(c, f.r)
+        else if (f.key.startsWith("head:") && f.r.height() < 90f)         // a plain heading: a low box, clear of the pane's edge and the entries
+            UiKit.focus(c, RectF(f.r.left + 6f, f.r.top + 14f, f.r.right - 12f, f.r.bottom - 14f))
+        else UiKit.focus(c, f.r)
         c.restore()
         if (f.key == LOOK && lookShown) figure?.lookGlyph(c, f.r, yGlyph())
     }
@@ -1387,7 +1390,7 @@ class CharacterView(context: Context) : View(context), BLeadsHome {
         var y = r.top - (scroll[key] ?: 0f)
         val start = y
         for (s in secs) {
-            UiKit.sectionTitle(c, RectF(r.left, y, r.right, y + 58f), s.title)
+            UiKit.sectionTitle(c, RectF(r.left, y, r.right - 18f, y + 58f), s.title)     // its line ends where the values do
             y += 62f
             for ((i, row) in s.rows.withIndex()) {
                 val icon = if (row.key in RESIST) UiKit.tex("resist_" + row.key) else null

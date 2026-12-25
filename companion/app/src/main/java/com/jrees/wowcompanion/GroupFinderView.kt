@@ -634,7 +634,7 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
                     under = row.solo
                     val r = RectF(12f, y, list.right - 12f, y + 56f)
                     val solo = row.solo
-                    UiKit.listHeading(c, r, if (solo) "Players" else "Groups", open = solo !in folded, signRight = true, plateHeight = 50f)
+                    UiKit.listHeading(c, r, if (solo) "Players" else "Groups", open = solo !in folded)
                     addClipped(Fk.Heading(solo), r, area) { if (!folded.remove(solo)) folded.add(solo); invalidate() }
                     y += 56f; total += 56f
                 }
@@ -1031,11 +1031,10 @@ class GroupFinderView(context: Context) : View(context), BLeadsHome, RoomKeep {
             when (row) {
                 is ListingRow.Group -> {
                     val gid = row.group.id
-                    if (visible) UiKit.activityRow(c, r, row.group.name, null, row.activities.any { it.id in on }, group = true, open = row.open,
-                        foldable = row.foldable)
+                    if (visible) UiKit.finderActivityGroup(c, r, row.group.name, row.activities.size, row.activities.any { it.id in on }, row.open, row.foldable)
                     addClipped(Fk.Act("g$gid"), r, area) { ltaps(groupCol[gid]) }
                     if (row.foldable) {
-                        // the game's minus / plus: folds the group (the app's alone); the finger's box over it wins over the tick
+                        // the fold arrow (the game's minus / plus): folds the group (the app's alone); the finger's box over it wins over the tick
                         val fold = RectF(r.left, r.top, r.left + 50f, r.bottom)
                         val vis = RectF(fold.left, maxOf(fold.top, area.top), fold.right, minOf(fold.bottom, area.bottom))
                         if (vis.bottom > vis.top) hits += Nav(Fk.Act("g$gid"), vis) {

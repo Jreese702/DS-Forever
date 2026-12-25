@@ -247,8 +247,8 @@ object ThemePresets {
      */
     private val METAL_PREFIXES = listOf("border_gold", "border_tooltip", "frame_", "dialog_", "tab_left", "tab_center", "tab_right",
         "tab_on_", "small_tab", "side_tab", "ring_square", "home_ring", "radial_ring", "radial_place", "focus_frame", "focus_gold",
-        "book_frame", "book_tab", "book_divider", "book_round", "list_heading", "list_line_on", "pane_divider", "pane_rule",
-        "section_title", "section_band", "loot_card_edge", "bar_border", "track_frame", "check_box", "menu_radio", "scroll_",
+        "book_frame", "book_tab", "book_divider", "book_round", "list_line_on", "pane_divider", "pane_rule",
+        "section_band", "loot_card_edge", "bar_border", "track_frame", "check_box", "menu_radio", "scroll_",
         "prof_frame", "skill_frame", "set_frame", "set_card_on", "recipe_head_left", "recipe_head_middle", "recipe_head_right",
         "search_left", "search_mid", "search_right", "chat_input_", "zone_band", "button_", "square_", "drop_button", "talent_tab",
         // the chrome's own small gold marks (review, 2026-11-12: left gold on Silver / Rose they were the loudest thing on the page):

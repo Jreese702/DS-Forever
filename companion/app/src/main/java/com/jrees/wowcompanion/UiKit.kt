@@ -446,10 +446,11 @@ object UiKit {
     /**
      * [button] with a controller glyph: what that button does on the pad. The glyph stands at
      * the left and the label is centred in what is left of the button, so the two never meet,
-     * however narrow the button. On a DISABLED button the glyph is faint.
+     * however narrow the button. On a DISABLED button the glyph is faint. [words] = the label's size ([wordSize]: the same on two
+     * buttons side by side; a label that needs it stands on two lines), 0 = as large as it fits. A [glyph] of "" keeps its room.
      */
-    fun button(c: Canvas, r: RectF, label: String, glyph: String, state: Button = Button.UP, waiting: Boolean = false) {
-        buttonG(c, r, Tr.t(label), glyph, state, waiting)
+    fun button(c: Canvas, r: RectF, label: String, glyph: String, state: Button = Button.UP, waiting: Boolean = false, words: Float = 0f) {
+        buttonG(c, r, Tr.t(label), glyph, state, waiting, words)
         if (waiting) waitOnButton(c, r)
     }
 
@@ -515,12 +516,41 @@ object UiKit {
         }
     }
 
-    private fun buttonG(c: Canvas, r: RectF, label: String, glyph: String, state: Button, waiting: Boolean) = pressed(c, r, state == Button.DOWN || waiting) {
+    /** where the words of a glyph button of height [h] start, from its left edge */
+    private fun buttonWords(h: Float) = 22f + minOf(70f, h * 0.64f) + 8f
+    /** the room kept free right of a [button]'s words when they have a size of their own */
+    private const val BUTTON_RIGHT = 34f
+
+    private class WordSize(val a: String, val b: String, val w: Float, val h: Float, val lang: String, val face: Typeface, val size: Float)
+    private val wordSizes = arrayOfNulls<WordSize>(16)
+
+    /** the ONE size at which both labels ([a], [b]) fit a glyph button as large as [r]: [button]'s words */
+    fun wordSize(r: RectF, a: String, b: String): Float {
+        val w = r.width(); val h = r.height(); val lang = Tr.lang(); val face = body
+        val slot = ((a.hashCode() * 31 + b.hashCode()) * 31 + w.toInt()) and 15
+        wordSizes[slot]?.let { if (it.a == a && it.b == b && it.w == w && it.h == h && it.lang == lang && it.face === face) return it.size }
+        val room = w - buttonWords(h) - BUTTON_RIGHT
+        val p = bodyPaint(h * 0.34f)
+        val said = listOf(Tr.t(a), Tr.t(b))
+        for (l in said) while (p.textSize > 18f && p.measureText(l) > room) p.textSize -= 0.5f
+        if (p.textSize < 19.5f) {                                       // a long translation: over two lines instead of small
+            p.textSize = 25f
+            for (l in said) for (part in l.split(' ')) while (p.textSize > 18f && p.measureText(part) > room) p.textSize -= 0.5f
+        }
+        wordSizes[slot] = WordSize(a, b, w, h, lang, face, p.textSize)
+        return p.textSize
+    }
+
+    private fun buttonG(c: Canvas, r: RectF, label: String, glyph: String, state: Button, waiting: Boolean, words: Float) = pressed(c, r, state == Button.DOWN || waiting) {
         buttonPlate(c, r, state)
         val g = minOf(70f, r.height() * 0.64f)
         val gx = r.left + 22f + g / 2f
         pad(c, glyph, gx, r.centerY() - 1f, g, if (state == Button.DISABLED) 90 else 255)
-        buttonLabel(c, r, label, state, r.height() * 0.34f, gx + g / 2f + 8f, if (waiting) r.right - r.height() * 0.9f else r.right - 26f)
+        if (words > 0f && !waiting) {
+            val x0 = r.left + buttonWords(r.height()); val x1 = r.right - BUTTON_RIGHT
+            fitted(label, words, words, x1 - x0, two = true).draw(c, (x0 + x1) / 2f, r.centerY() + if (state == Button.DOWN) r.height() * 0.03f else 0f,
+                if (state == Button.DISABLED) Theme.dim else Theme.btnLabel, Paint.Align.CENTER, 27f)
+        } else buttonLabel(c, r, label, state, r.height() * 0.34f, gx + g / 2f + 8f, if (waiting) r.right - r.height() * 0.9f else r.right - 26f)
     }
 
     private fun buttonPlate(c: Canvas, r: RectF, state: Button) {
@@ -684,6 +714,59 @@ object UiKit {
         if (p.measureText(text) <= maxW) return text
         val n = p.breakText(text, true, (maxW - p.measureText("…")).coerceAtLeast(0f), null)
         return text.take(n).trimEnd() + "…"
+    }
+
+    /** [text] on one line, or broken at a word onto two, the last one cut with an ellipsis ([fitEnd]); [text] is already translated */
+    fun fitTwo(text: String, p: Paint, maxW: Float): List<String> {
+        if (p.measureText(text) <= maxW) return listOf(text)
+        val n = p.breakText(text, true, maxW, null)
+        val at = text.lastIndexOf(' ', n).let { if (it > 0) it else n }
+        if (at <= 0) return listOf(fitEnd(text, p, maxW))
+        return listOf(text.take(at).trimEnd(), fitEnd(text.drop(at).trimStart(), p, maxW))
+    }
+
+    /** the lines of [fitTwo] at [x] (as [p] is aligned), the block's middle on [cy], [pitch] px from line to line */
+    fun drawLines(c: Canvas, lines: List<String>, p: Paint, x: Float, cy: Float, pitch: Float = p.textSize * 1.15f) {
+        var y = cy - (lines.size - 1) * pitch / 2f - (p.ascent() + p.descent()) / 2f
+        for (i in lines.indices) { c.drawText(lines[i], x, y, p); y += pitch }
+    }
+
+    /** words measured once for a place on the screen: [fitted] gives them */
+    class TextFit internal constructor(internal val raw: String, internal val size: Float, internal val min: Float, internal val room: Float,
+                                       internal val two: Boolean, internal val lang: String, internal val face: Typeface,
+                                       val lines: List<String>, internal val p: TextPaint) {
+        /** the longest line's width */
+        val width: Float = lines.maxOf { p.measureText(it) }
+        /** the size they came out at */
+        val textSize: Float get() = p.textSize
+
+        /** at [x] by [align], the block's middle on [cy], [pitch] px from line to line */
+        fun draw(c: Canvas, x: Float, cy: Float, colour: Int, align: Paint.Align = Paint.Align.LEFT, pitch: Float = p.textSize * 1.15f) {
+            p.color = colour; p.textAlign = align
+            drawLines(c, lines, p, x, cy, pitch)
+        }
+    }
+
+    private val fits = arrayOfNulls<TextFit>(256)
+
+    /**
+     * [text] TRANSLATED AND FITTED to [room] px in the body type: [size] px, smaller down to [min], then ([two]) on two lines, then cut with
+     * an ellipsis. The answer is kept until the words, the room, the language or the font change, so a room may ask on every draw: nothing
+     * is measured or made again (issue 752's rooms redraw often). UI thread, as all of the kit.
+     */
+    fun fitted(text: String, size: Float, min: Float, room: Float, two: Boolean = false): TextFit {
+        val lang = Tr.lang(); val face = body
+        var k = text.hashCode() * 31 + size.toRawBits()
+        k = (k * 31 + room.toRawBits()) * 31 + min.toRawBits()
+        val slot = (k xor (k ushr 8) xor (k ushr 16) xor (k ushr 24)) and 255
+        fits[slot]?.let {
+            if (it.size == size && it.room == room && it.min == min && it.two == two && it.face === face && it.lang == lang && it.raw == text) return it
+        }
+        val p = bodyPaint(size)
+        val said = Tr.t(text)
+        while (p.textSize > min && p.measureText(said) > room) p.textSize = maxOf(min, p.textSize - 1f)
+        val lines = if (two) fitTwo(said, p, room) else listOf(fitEnd(said, p, room))
+        return TextFit(text, size, min, room, two, lang, face, lines, p).also { fits[slot] = it }
     }
 
     /**
@@ -2086,9 +2169,10 @@ object UiKit {
 
     /**
      * The game's scroll bar down the right of a list, as a sign of where the list is: [from] and
-     * [to] are the shown part, 0..1. It is not a control; the list is dragged.
+     * [to] are the shown part, 0..1. It is not a control; the list is dragged. [bright] = the knob in light bronze: the kit's own is
+     * nearly black on a dark list.
      */
-    fun scrollBar(c: Canvas, r: RectF, from: Float, to: Float) {
+    fun scrollBar(c: Canvas, r: RectF, from: Float, to: Float, bright: Boolean = false) {
         val top = tex("scroll_top"); val mid = tex("scroll_mid"); val bot = tex("scroll_bottom")
         val kt = tex("scroll_knob_top"); val kb = tex("scroll_knob_bottom")
         if (top == null || mid == null || bot == null || kt == null || kb == null) {
@@ -2109,6 +2193,10 @@ object UiKit {
             c.drawBitmap(kt, Rect(0, kt.height - 4, kt.width, kt.height), RectF(kx, y0 + kh, kx + kw, y1 - kh), pBmp)
         c.drawBitmap(kt, null, RectF(kx, y0, kx + kw, y0 + kh), pBmp)
         c.drawBitmap(kb, null, RectF(kx, y1 - kh, kx + kw, y1), pBmp)
+        if (bright) {
+            pFlat.style = Paint.Style.FILL; pFlat.color = Theme.bronze
+            c.drawRoundRect(r.centerX() - 3f, y0 + 1f, r.centerX() + 3f, y1 - 1f, 3f, 3f, pFlat)
+        }
     }
 
     /**
@@ -4684,14 +4772,50 @@ object UiKit {
         if (b == null) divider(c, left, y + 6f, right, y + 6f) else c.drawBitmap(b, null, RectF(left, y, right, y + 14f), pBmp)
     }
 
-    /** the title plate of a section of stats ("Attributes"), [r] 58 px high */
-    fun sectionTitle(c: Canvas, r: RectF, label: String) {
-        val b = tex("section_title")
-        if (b != null) c.drawBitmap(b, null, r, pBmp)
-        else { pFlat.style = Paint.Style.FILL; pFlat.color = Theme.raised; c.drawRect(r, pFlat) }
-        val p = bodyPaint(27f, Color.WHITE).apply { textAlign = Paint.Align.CENTER }
-        c.drawText(Tr.t(label), r.centerX(), r.centerY() - 1f - (p.ascent() + p.descent()) / 2f, p)
+    // ---- THE ONE PLAIN HEADING (the user, 2026-12-24: "the collapsible tabs for the groups in LFG also look like fat bars, they neef to be
+    //      made consistent, not using that ugly art"): gold words, a dim count and a hairline, no plate. [sectionTitle], [listHeading] and
+    //      [finderActivityGroup] all draw it, so no room has a heading of its own
+
+    /** a heading that folds: its arrow's centre from the line's left edge, and where its words start */
+    private const val HEAD_ARROW = 28f
+    private const val HEAD_WORDS = 52f
+    private val headOpen = Path().apply { moveTo(-10f, -5f); lineTo(10f, -5f); lineTo(0f, 7f); close() }
+    private val headShut = Path().apply { moveTo(-5f, -10f); lineTo(-5f, 10f); lineTo(7f, 0f); close() }
+
+    /** the words, the count and the hairline of a heading from [x] to [right], centred on [cy] */
+    private fun plainHeading(c: Canvas, x: Float, right: Float, cy: Float, label: String, size: Float, count: String?, countColour: Int) {
+        val n = count?.let { fitted(it, size - 2f, size - 2f, right - x) }
+        val nw = if (n == null) 0f else n.width + 12f
+        val words = fitted(label, size, minOf(size, 22f), right - x - nw)
+        words.draw(c, x, cy, Theme.gold)
+        var end = x + words.width
+        if (n != null) {
+            // on the words' baseline: a smaller size centred alone would stand higher
+            n.p.color = countColour; n.p.textAlign = Paint.Align.LEFT
+            c.drawText(n.lines[0], end + 12f, cy - (words.p.ascent() + words.p.descent()) / 2f, n.p)
+            end += nw
+        }
+        end += 16f
+        if (right - end < 12f) return
+        pFlat.style = Paint.Style.FILL; pFlat.color = Theme.bronzeDim
+        c.drawRect(end, cy, right, cy + 2f, pFlat)
     }
+
+    /** the small gold arrow of a heading that folds, centred on [cx], [cy]: down = [open], right = shut */
+    private fun foldArrow(c: Canvas, cx: Float, cy: Float, open: Boolean) {
+        val arrow = if (open) headOpen else headShut
+        pFlat.style = Paint.Style.FILL
+        c.save(); c.translate(cx + 1.5f, cy + 1.5f)
+        pFlat.color = Color.argb(200, 0, 0, 0); c.drawPath(arrow, pFlat)
+        c.translate(-1.5f, -1.5f)
+        pFlat.color = Theme.gold; c.drawPath(arrow, pFlat)
+        c.restore()
+    }
+
+    /** the heading of a section ("Attributes"), flush with [r]'s left edge, centred in its height; a low one (under 50 px, the detail panes)
+     *  has smaller words. [count] = a short word right after the label ("4 / 5"), in [countColour] */
+    fun sectionTitle(c: Canvas, r: RectF, label: String, count: String? = null, countColour: Int = Theme.textDim) =
+        plainHeading(c, r.left, r.right, r.centerY(), label, if (r.height() >= 50f) 27f else 24f, count, countColour)
 
     /**
      * One line of stats, [r] 44 px high: the label in gold at the left, the value at the right,
@@ -4755,29 +4879,12 @@ object UiKit {
     }
 
     /**
-     * A HEADING OF A LIST that folds ("Alliance", "Armor"): the game's plate, its minus while it
-     * is [open] and its plus while it is shut, the name in gold. [r] is the whole line and the
-     * touch target; the plate is [plateHeight] (72 px) high in its middle. With [signRight] the
-     * name stands at the left and the sign at the right, as the group finder's headings have
-     * them (there the line is 56 px high and the plate 50).
+     * A HEADING OF A LIST that folds ("Alliance", "Armor"): its arrow at the left (down = [open], right = shut) and the plain heading.
+     * [r] is the whole line and the touch target. [count] (0 or more) stands dim after the name; [size] = the words' size.
      */
-    fun listHeading(c: Canvas, r: RectF, label: String, open: Boolean, signRight: Boolean = false, plateHeight: Float = 72f) {
-        val plate = RectF(r.left + 12f, r.centerY() - plateHeight / 2f, r.right - 12f, r.centerY() + plateHeight / 2f)
-        val b = tex("list_heading")
-        if (b != null) c.drawBitmap(b, null, plate, pBmp)
-        else { pFlat.style = Paint.Style.FILL; pFlat.color = Theme.raised; c.drawRect(plate, pFlat) }
-        // [signRight]: the group finder's headings carry the sign at the right and the name at the left
-        val sign = tex(if (open) "list_minus" else "list_plus")
-        val sx = if (signRight) r.right - 40f - 30f else r.left + 30f
-        if (sign != null) {
-            val w = 30f; val h = w * sign.height / sign.width
-            c.drawBitmap(sign, null, RectF(sx, r.centerY() - h / 2f, sx + w, r.centerY() + h / 2f), pBmp)
-        }
-        val p = bodyPaint(28f, Theme.gold)
-        val left = if (signRight) r.left + 36f else r.left + 76f
-        val room = (if (signRight) sx - 16f else plate.right - 20f) - left
-        c.drawText(Tr.t(TextUtils.ellipsize(label, p, room, TextUtils.TruncateAt.END).toString()),
-            left, r.centerY() - 2f - (p.ascent() + p.descent()) / 2f, p)
+    fun listHeading(c: Canvas, r: RectF, label: String, open: Boolean, count: Int = -1, size: Float = 27f) {
+        foldArrow(c, r.left + HEAD_ARROW, r.centerY(), open)
+        plainHeading(c, r.left + HEAD_WORDS, r.right - 18f, r.centerY(), label, size, if (count >= 0) count.toString() else null, Theme.textDim)
     }
 
     /** the ground of one entry of a list, [chosen] = the one a finger or the controller is on; draw its content over it */
@@ -6753,12 +6860,16 @@ object UiKit {
      * ([status] "online", "away", "dnd", "offline"; "" = none), the name in [colour] (the class's;
      * `Theme.offline` when offline; `Theme.battleNet` for a BattleTag), a second line, and at
      * the right either a word ([word]: the rank, the guild) or one of the kit's marks ([mark]:
-     * "role_tank", "mark_leader", "ready_yes" ...) or both (the mark left of the word's place).
+     * "role_tank", "mark_leader", "ready_yes" ...) or both (the mark left of the word's place). [picture] = a framed 68 px picture at
+     * the left INSTEAD of the status light, the words 30 px further right; [line2Colour] = the second line's colour (0 = `Theme.dim`).
      */
     fun playerLine(c: Canvas, r: RectF, status: String, name: String, colour: Int, line2: String, chosen: Boolean,
-                   word: String? = null, mark: String? = null, mark2: String? = null, nameMark: String? = null, classFile: String? = null) {
+                   word: String? = null, mark: String? = null, mark2: String? = null, nameMark: String? = null, classFile: String? = null,
+                   picture: Bitmap? = null, line2Colour: Int = 0) {
         listLine(c, r, chosen)
-        if (status.isNotEmpty()) tex("status_$status")?.let { c.drawBitmap(it, null, RectF(r.left + 22f, r.centerY() - 15f, r.left + 52f, r.centerY() + 15f), pixel) }
+        val tx = r.left + if (picture != null) 98f else 68f
+        if (picture != null) framed(c, picture, r.left + 16f, r.centerY() - 34f, 68f)
+        else if (status.isNotEmpty()) tex("status_$status")?.let { c.drawBitmap(it, null, RectF(r.left + 22f, r.centerY() - 15f, r.left + 52f, r.centerY() + 15f), pixel) }
         var right = r.right - 24f
         // the friends screens (2026-12-11, the user: "look like the game's window"): the class's picture at the right end of a player
         // who is in the game, as the game's friends list shows the character's class; the word and the marks stand left of it
@@ -6776,20 +6887,20 @@ object UiKit {
             c.drawBitmap(it, null, RectF(right - 40f, r.centerY() - 20f, right, r.centerY() + 20f), if (it.width < 40) pixel else pBmp)
             right -= 52f
         }
-        val room = right - (r.left + 68f)
+        val room = right - tx
         val pn = bodyPaint(29f, colour)
         // [nameMark] = a mark RIGHT AFTER THE NAME, where the game puts its favourite-friend star (FriendsFrame camelot: parentKey
         // Favorite, anchored to the name's right): 30 px (the game's 17 at our scale), 8 px after the name; the name gives up its room
         val nm = nameMark?.let { tex(it) }
         val shown = TextUtils.ellipsize(Tr.t(name), pn, if (nm != null) room - 38f else room, TextUtils.TruncateAt.END).toString()
         val y1 = r.centerY() - 16f; val y2 = r.centerY() + 18f        // a 100 px row: 34 / 68 from its top, as before
-        c.drawText(Tr.t(shown), r.left + 68f, y1 - (pn.ascent() + pn.descent()) / 2f, pn)
+        c.drawText(Tr.t(shown), tx, y1 - (pn.ascent() + pn.descent()) / 2f, pn)
         if (nm != null) {
-            val x = r.left + 68f + pn.measureText(shown) + 8f
+            val x = tx + pn.measureText(shown) + 8f
             c.drawBitmap(nm, null, RectF(x, y1 - 15f, x + 30f, y1 + 15f), pBmp)
         }
-        val p2 = bodyPaint(22f, Theme.dim)
-        c.drawText(Tr.t(TextUtils.ellipsize(line2, p2, room, TextUtils.TruncateAt.END).toString()), r.left + 68f,
+        val p2 = bodyPaint(22f, if (line2Colour != 0) line2Colour else Theme.dim)
+        c.drawText(Tr.t(TextUtils.ellipsize(line2, p2, room, TextUtils.TruncateAt.END).toString()), tx,
             y2 - (p2.ascent() + p2.descent()) / 2f, p2)
     }
 
@@ -6933,6 +7044,106 @@ object UiKit {
         else { pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 3f; pFlat.color = Theme.bronze; c.drawRect(x + 4f, y + 4f, x + size - 4f, y + size - 4f, pFlat) }
     }
 
+    // ---------------------------------------------------------------- the detail panes' shared parts (issue 752: the nicer rooms)
+
+    private val fitBox = RectF()
+
+    /** [framed], but [size] = what SHOWS of the frame (its art is 77 of 96 px, the rest its shadow), the picture inside its cut corners */
+    fun framedFit(c: Canvas, icon: Bitmap?, x: Float, y: Float, size: Float, dim: Boolean = false) {
+        val i = size * 0.055f
+        if (icon != null) { fitBox.set(x + i, y + i, x + size - i, y + size - i); c.drawBitmap(icon, null, fitBox, if (dim) pDim else pBmp) }
+        val f = tex("prof_frame"); val k = size / 77f
+        if (f != null) { fitBox.set(x - 10f * k, y - 8.5f * k, x + 86f * k, y + 87.5f * k); c.drawBitmap(f, null, fitBox, pBmp) }
+        else { pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 3f; pFlat.color = Theme.bronze; c.drawRect(x + 1f, y + 1f, x + size - 1f, y + size - 1f, pFlat) }
+    }
+
+    /** from a detail head's top to the content under it */
+    const val DETAIL_HEAD = 120f
+
+    /**
+     * THE CHOSEN THING'S HEAD in a detail pane, [top] = its top, [left]..[right] the pane's content: its [picture] 96 px in the
+     * professions' frame, the [name] beside it (32 px down to 28, then two lines), [second] under the name, the rule. [steady] = the
+     * second line at one height whether the name takes one line or two, the rule 8 px lower (the content too).
+     * Returns the second line's centre, for a room that draws its own there from [left] + [DETAIL_WORDS] ([second] null); the content
+     * starts at [top] + [DETAIL_HEAD].
+     */
+    fun detailHead(c: Canvas, left: Float, top: Float, right: Float, picture: Bitmap?, name: String, colour: Int = Theme.text,
+                   second: String? = null, steady: Boolean = false): Float {
+        framedFit(c, picture, left, top, 96f)
+        val x = left + DETAIL_WORDS; val room = right - x
+        val title = fitted(name, 32f, 28f, room, two = true)
+        val over = title.lines.size > 1
+        title.draw(c, x, top + if (over) 35f else if (steady) 40f else 34f, colour, pitch = 34f)
+        val y2 = top + if (steady) 85f else if (over) 84f else 72f
+        if (second != null) fitted(second, 22f, 22f, room).draw(c, x, y2, Theme.textDim)
+        paneRule(c, left, top + if (steady) 108f else 100f, right)
+        return y2
+    }
+
+    /** from a detail head's left edge to its words */
+    const val DETAIL_WORDS = 116f
+
+    private const val MORE_H = 40f
+    private val pMore = Paint()
+    private val moreShades = android.util.SparseArray<Shader>()
+
+    /** MORE BELOW, as the quest details show it: the last 40 px above [bottom] fade into [ground] and the kit's gold arrow stands in them */
+    fun moreBelow(c: Canvas, left: Float, right: Float, bottom: Float, ground: Int = Theme.ink) {
+        pMore.shader = moreShades[ground] ?: LinearGradient(0f, 0f, 0f, MORE_H, ground and 0xFFFFFF, ground, Shader.TileMode.CLAMP)
+            .also { if (moreShades.size() > 8) moreShades.clear(); moreShades.put(ground, it) }
+        c.save(); c.translate(0f, bottom - MORE_H)
+        c.drawRect(left, 0f, right, MORE_H, pMore)
+        c.restore()
+        // [moveArrowsUpDown] puts the arrow 5 px + 0.35 of its size under its box: its middle 9 px over [bottom]
+        fitBox.set(left, bottom - 200f, right, bottom - 9f - 5f - 18f * 0.35f)
+        moveArrowsUpDown(c, fitBox, up = false, down = true, size = 18f, width = 26f, around = true)
+    }
+
+    private class EmptyWords(val raw: String, val room: Int, val colour: Int, val lang: String, val face: Typeface, val l: StaticLayout)
+    private val emptyWords = arrayOfNulls<EmptyWords>(4)           // a list and a detail pane may both be empty
+
+    private fun emptyLayout(text: String, room: Int): StaticLayout {
+        val lang = Tr.lang(); val face = body; val colour = Theme.textDim
+        val slot = (text.hashCode() * 31 + room) and 3
+        emptyWords[slot]?.let { if (it.room == room && it.colour == colour && it.face === face && it.lang == lang && it.raw == text) return it.l }
+        val s = Tr.span(text)
+        val l = StaticLayout.Builder.obtain(s, 0, s.length, bodyPaint(25f, colour), room)
+            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER).setLineSpacing(4f, 1f).build()
+        emptyWords[slot] = EmptyWords(text, room, colour, lang, face, l)
+        return l
+    }
+
+    /**
+     * AN EMPTY PAGE, centred in [area]: a [picture] 114 px, the [first] sentence in gold, the [second] under it, 560 px wide at most.
+     * Returns the y under the last line (a button's place).
+     */
+    fun emptyState(c: Canvas, area: RectF, picture: Bitmap?, first: String, second: String? = null): Float {
+        val cx = area.centerX(); val cy = area.centerY()
+        val room = minOf(560f, area.width() - 40f).coerceAtLeast(1f)
+        if (picture != null) {
+            val k = 57f / maxOf(picture.width, picture.height)              // the lock is not square
+            val w = picture.width * k; val h = picture.height * k
+            fitBox.set(cx - w, cy - 120f - h, cx + w, cy - 120f + h)
+            c.drawBitmap(picture, null, fitBox, pBmp)
+        }
+        val title = fitted(first, 30f, 30f, room, two = true)
+        // a second line of the title goes down, never up into the picture
+        val push = (title.lines.size - 1) * 36f
+        title.draw(c, cx, cy - 20f + push / 2f, Theme.gold, Paint.Align.CENTER, 36f)
+        val y = cy + 10f + push
+        if (second == null) return y
+        val l = emptyLayout(second, room.toInt())
+        c.save(); c.translate(cx - room.toInt() / 2f, y); l.draw(c); c.restore()
+        return y + l.height
+    }
+
+    /**
+     * WHY A BUTTON IS GREY (or what is still open), 22 px beside or under it, centred on [cy]: red when the player [lacks] something, else
+     * dim; [x] is its left end, middle or right end by [align]. Smaller down to 19 px, then two lines within [maxW].
+     */
+    fun reason(c: Canvas, text: String, x: Float, cy: Float, maxW: Float, lacks: Boolean = false, align: Paint.Align = Paint.Align.LEFT,
+               colour: Int = if (lacks) Theme.unusable else Theme.dim) = fitted(text, 22f, 19f, maxW, two = true).draw(c, x, cy, colour, align)
+
     /**
      * A PROFESSION'S SPELL BUTTON on a book card (the game's ProfessionButtonTemplate: the spell's icon, its name beside it in
      * gold, two lines at most). [r] = its touch box, 111 px high or more; the icon, 88 px in the professions' frame, stands at
@@ -7001,7 +7212,7 @@ object UiKit {
     // Classic board; read from blizzard_groupfinder_vanillastyle/mainline/*.xml and
     // blizzard_lfgvanilla_browse.lua): side tabs ([sideTab] with "tab_listing", "tab_browse",
     // "tab_wholist"), two drop-downs and Search Again over a list of players and groups under two
-    // headings that fold ([listHeading] with signRight). User picks 2026-09-28: "A, list and
+    // headings that fold ([listHeading]). User picks 2026-09-28: "A, list and
     // chosen entry side by side", "1, the game's two drop-downs", "Two tabs until it is built",
     // "Only what can be done".
 
@@ -7581,24 +7792,11 @@ object UiKit {
     }
 
     /**
-     * ONE LINE OF THE ACTIVITY LIST over [r] (64 px tall): a [group] (its - / + on the left as [open], one tick for all its activities,
-     * the name in gold) or an activity (its tick, the name, [level] on the right as the game writes it, "(15 - 25)", and after the
-     * name the game's warning mark (kit `finder_saved`) when the character is [saved] to it). [on] = ticked (the row's warm ground).
+     * ONE ACTIVITY OF THE LIST over [r] (64 px tall; its group is [finderActivityGroup]): its tick, the name, [level] on the right as the
+     * game writes it, "(15 - 25)", and after the name the game's warning mark (kit `finder_saved`) when the character is [saved] to it. [on] = ticked (the row's warm ground).
      */
-    fun activityRow(c: Canvas, r: RectF, name: String, level: String?, on: Boolean, group: Boolean = false, open: Boolean = true,
-                    saved: Boolean = false, foldable: Boolean = true) {
+    fun activityRow(c: Canvas, r: RectF, name: String, level: String?, on: Boolean, saved: Boolean = false) {
         val cy = r.centerY()
-        if (group) {
-            // [foldable] false: the game hides the - / + when the category has ONE group (isMultiActivityGroup); the rest stays put
-            if (foldable) tex(if (open) "list_minus" else "list_plus")?.let {             // the minus is a bar: its shape kept
-                val sh = 30f * it.height / it.width
-                c.drawBitmap(it, null, RectF(r.left + 8f, cy - sh / 2f, r.left + 38f, cy + sh / 2f), pBmp)
-            }
-            check(c, r.left + 71f, cy, 46f, on)
-            val p = bodyPaint(27f, Theme.gold)
-            c.drawText(Tr.t(name), r.left + 108f, cy - (p.ascent() + p.descent()) / 2f, p)
-            return
-        }
         if (on) { pFlat.style = Paint.Style.FILL; pFlat.color = Theme.selected; c.drawRect(r.left + 40f, r.top + 4f, r.right, r.bottom - 4f, pFlat) }
         check(c, r.left + 81f, cy, 46f, on)
         val pl = bodyPaint(23f, if (on) Theme.gold else Theme.dim).apply { textAlign = Paint.Align.RIGHT }
@@ -7612,6 +7810,26 @@ object UiKit {
             val x = r.left + 118f + pn.measureText(shown) + 10f
             c.drawBitmap(it, null, RectF(x, cy - 11f, x + 22f, cy + 11f), pBmp)
         }
+    }
+
+    /**
+     * A GROUP OF ACTIVITIES of the listing over [r] (64 px tall): the plain heading with one tick for all its activities, its name and how
+     * many they are ([count]), their [levels] at the right. [foldable] false: the game hides the fold sign when the category has ONE group
+     * (isMultiActivityGroup), and the tick stands at the left.
+     */
+    fun finderActivityGroup(c: Canvas, r: RectF, name: String, count: Int, on: Boolean, open: Boolean, foldable: Boolean, levels: String? = null) {
+        val cy = r.centerY()
+        if (foldable) foldArrow(c, r.left + HEAD_ARROW, cy, open)
+        val x = r.left + if (foldable) 78f else 46f
+        check(c, x, cy, 46f, on)
+        var right = r.right - 18f
+        if (levels != null) {
+            val l = fitted(levels, 23f, 23f, r.width())
+            right = r.right - 30f                                         // where the activities' levels end
+            l.draw(c, right, cy, Theme.textDim, Paint.Align.RIGHT)
+            right -= l.width + 16f
+        }
+        plainHeading(c, x + 34f, right, cy, name, 27f, count.toString(), Theme.textDim)
     }
 
     /**

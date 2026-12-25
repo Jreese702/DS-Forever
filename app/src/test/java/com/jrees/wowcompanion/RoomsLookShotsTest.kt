@@ -281,9 +281,12 @@ class RoomsLookShotsTest {
         obj("n" to n, "lvl" to lvl, "cls" to cls, "cn" to cn, "role" to role, "lead" to lead)
     private fun group(id: Int, acts: List<Int>, npf: Boolean, age: Int, vararg m: JSONObject): JSONObject {
         val l = m.first(); fun n(r: String) = m.count { it.optString("role") == r }
+        // the places left by role: a party's 1 / 1 / 3, a raid's of 40 taken as 4 / 10 / 26
+        val (t, h, d) = if (acts.any { it >= 1140 }) Triple(4, 10, 26) else Triple(1, 1, 3)
         return obj("id" to id, "leader" to l.optString("n"), "n" to m.size, "acts" to JSONArray(acts), "npf" to npf, "note" to true, "age" to age,
             "lvl" to l.optInt("lvl"), "cls" to l.optString("cls"), "cn" to l.optString("cn"), "mem" to arr(*m),
-            "have" to obj("t" to n("TANK"), "h" to n("HEALER"), "d" to n("DAMAGER")))
+            "have" to obj("t" to n("TANK"), "h" to n("HEALER"), "d" to n("DAMAGER")),
+            "need" to obj("t" to (t - n("TANK")), "h" to (h - n("HEALER")), "d" to (d - n("DAMAGER"))))
     }
     private fun solo(id: Int, n: String, lvl: Int, cls: String, cn: String, acts: List<Int>, roles: String, npf: Boolean = false) =
         obj("id" to id, "leader" to n, "n" to 1, "acts" to JSONArray(acts), "lvl" to lvl, "cls" to cls, "cn" to cn, "npf" to npf, "inv" to true, "slot" to id,
@@ -299,6 +302,12 @@ class RoomsLookShotsTest {
         solo(5, "Liriel", 31, "DRUID", "Druid", listOf(16), "th"),
         solo(6, "Tobrin", 27, "ROGUE", "Rogue", listOf(12, 13, 14, 15), "d"),
         solo(7, "Hestia", 30, "PRIEST", "Priest", listOf(15), "h"))
+
+    /** the long ones: a player with six activities; [raid]: a group of eight */
+    private fun soloLong() = arr(solo(4, "Korvash", 29, "SHAMAN", "Shaman", listOf(12, 13, 14, 15, 16, 17), "hd", true), solo(5, "Liriel", 31, "DRUID", "Druid", listOf(16), "th"))
+    private fun raid() = arr(group(1, listOf(1140), true, 300, mem("Brannock", 60, "WARRIOR", "Warrior", "TANK", true), mem("Mirelle", 60, "PRIEST", "Priest", "HEALER"),
+        mem("Ysolde", 60, "MAGE", "Mage", "DAMAGER"), mem("Fennick", 59, "ROGUE", "Rogue", "DAMAGER"), mem("Oswin", 60, "PALADIN", "Paladin", "HEALER"),
+        mem("Kethra", 60, "HUNTER", "Hunter", "DAMAGER"), mem("Darrowe", 58, "WARLOCK", "Warlock", "DAMAGER"), mem("Sennah", 60, "DRUID", "Druid", "TANK")))
 
     private val classNames = listOf("WARRIOR" to "Warrior", "PALADIN" to "Paladin", "HUNTER" to "Hunter", "ROGUE" to "Rogue", "PRIEST" to "Priest",
         "SHAMAN" to "Shaman", "MAGE" to "Mage", "WARLOCK" to "Warlock", "DRUID" to "Druid")
@@ -345,7 +354,7 @@ class RoomsLookShotsTest {
         return v
     }
     private fun gfCursor(v: GroupFinderView, name: String, arg: Any? = null) { set(v, "pendingFocus", null); set(v, "focus", fk("GroupFinderView", name, arg)) }
-    private fun found(res: JSONArray) = obj("st" to "done", "cat" to 2, "total" to res.length(), "res" to res)
+    private fun found(res: JSONArray, cat: Int = 2) = obj("st" to "done", "cat" to cat, "total" to res.length(), "res" to res)
 
     @Test fun groupFinderShots() {
         shot("groupfinder_1_listing_categories", finder(0, gfState()).also { gfCursor(it, "Cat", 2) })
@@ -363,6 +372,23 @@ class RoomsLookShotsTest {
         shot("groupfinder_12_empty_level_too_low", finder(0, gfState { it.put("can", false).put("cannot", "LEVEL_TOO_LOW") }))
         Theme.use("oled_bronze")
         shot("groupfinder_4_browse_group_selected_oled_bronze", browse().also { set(it, "chosen", "Brannock"); gfCursor(it, "Line", "Brannock") })
+    }
+
+    @Test fun groupFinderLongShots() {
+        fun browse(res: JSONArray, cat: Int, who: String) = finder(1, gfState(search = found(res, cat))).also { set(it, "chosen", who); gfCursor(it, "Line", who) }
+        // a category of several groups: their headings fold, the ones that do not suit the level start shut
+        shot("groupfinder_2b_listing_groups_fold", finder(0, gfState(2, listOf(20))).also {
+            val cat = gfCatalogue(); val d = cat.getJSONObject("c").getJSONArray("cats").getJSONObject(0); val acts = d.getJSONArray("acts")
+            for (i in 0 until 8) acts.getJSONObject(i).put("g", if (i < 3) 2 else 3)
+            d.put("grp", arr(obj("id" to 1, "n" to "Scarlet Monastery", "o" to 1), obj("id" to 2, "n" to "Low Level Dungeons", "o" to 2), obj("id" to 3, "n" to "Classic Dungeons", "o" to 3)))
+            it.onDoc(cat); set(it, "foldedFor", null); gfCursor(it, "Act", "g2") })
+        // the game's counts of the roles still wanted were never checked against a live list: without them the free places stay plain
+        shot("groupfinder_4c_browse_wanted_roles_unknown", browse(results().also { a -> for (i in 0 until a.length()) a.getJSONObject(i).remove("need") }, 2, "Brannock"))
+        shot("groupfinder_4b_browse_group_of_eight", browse(raid(), 114, "Brannock"))
+        // Players folded by a tap: the cursor stays on its heading
+        shot("groupfinder_4d_players_folded", browse(results(), 2, "Brannock").also {
+            @Suppress("UNCHECKED_CAST") (f(it, "folded").get(it) as MutableSet<Boolean>).add(true); gfCursor(it, "Heading", true) })
+        shot("groupfinder_5b_browse_player_six_activities", browse(soloLong(), 2, "Korvash"))
     }
 
     // ---------------------------------------------------------------- Talents: a level 42 warrior (33 points: 27 Arms, 5 Fury, 1 left)
@@ -393,21 +419,21 @@ class RoomsLookShotsTest {
         T(313, 0, 4, 0, 2, "Improved Shield Wall", 132362), T(314, 1, 4, 0, 1, "Concussion Blow", 132325, 317), T(315, 2, 4, 0, 2, "Improved Shield Bash", 132357),
         T(316, 2, 5, 0, 5, "One-Handed Weapon Specialization", 135321), T(317, 1, 6, 0, 1, "Shield Slam", 134951))
 
-    /** the document of that build; [staged] = points put on and not applied yet; [low] = level 6, nothing learnt */
-    private fun talentDoc(staged: Map<Int, Int> = emptyMap(), low: Boolean = false): TalentsModel.Tree {
+    /** the document of that build; [staged] = points put on (or, below 0, taken out) and not applied yet; [low] = level 6, nothing learnt */
+    private fun talentDoc(staged: Map<Int, Int> = emptyMap(), low: Boolean = false, named: Map<String, String> = emptyMap()): TalentsModel.Tree {
         val nodes = JSONArray(); val groups = JSONArray()
         val have = if (low) 0 else 1 + 2 - staged.values.sum()
         for ((g, s) in listOf(Triple("Arms", 132292, arms), Triple("Fury", 132347, fury), Triple("Protection", 134952, protection)).withIndex()) {
             val all = s.third
             fun rank(t: T) = if (low) 0 else t.rk + (staged[t.id] ?: 0)
             val spent = all.sumOf { rank(it) }
-            groups.put(obj("id" to 500 + g, "n" to s.first, "i" to s.second, "spent" to spent))
+            groups.put(obj("id" to 500 + g, "n" to (named[s.first] ?: s.first), "i" to s.second, "spent" to spent))
             for (t in all) {
                 val rk = rank(t); val from = all.firstOrNull { it.to == t.id }
                 val open = !low && t.r * 5 <= spent && (from == null || rank(from) == from.max)
                 val st = when { rk == t.max -> "full"; rk > 0 -> "part"; open && have > 0 -> "open"; else -> "locked" }
                 nodes.put(obj("id" to t.id, "g" to g + 1, "c" to t.c, "r" to t.r, "rk" to rk, "a" to (if (low) 0 else t.rk), "max" to t.max, "st" to st,
-                    "cp" to (open && have > 0 && rk < t.max), "cr" to (t.id in staged), "n" to t.n, "i" to t.icon, "pend" to (if (t.id in staged) "+" else null),
+                    "cp" to (open && have > 0 && rk < t.max), "cr" to ((staged[t.id] ?: 0) > 0), "n" to (named[t.n] ?: t.n), "i" to t.icon, "pend" to staged[t.id]?.let { if (it > 0) "+" else "-" },
                     "to" to if (t.to != 0) arr(t.to) else null, "lit" to if (t.to != 0) arr(rk == t.max) else null))
             }
         }
@@ -416,11 +442,12 @@ class RoomsLookShotsTest {
             "staged" to staged.isNotEmpty(), "pool" to obj("have" to have, "max" to 51, "spent" to if (low) 0 else 32), "groups" to groups, "nodes" to nodes)))!!
     }
 
-    private fun talents(school: Int, sel: JSONObject?, staged: Map<Int, Int> = emptyMap(), ctl: JSONObject = obj("focus" to "grid", "tab" to school)): TalentsView {
+    private fun talents(school: Int, sel: JSONObject?, staged: Map<Int, Int> = emptyMap(), ctl: JSONObject = obj("focus" to "grid", "tab" to school),
+                        named: Map<String, String> = emptyMap()): TalentsView {
         val v = TalentsView(app) { _, _ -> }
         frame(v)
         v.held = true
-        val tree = talentDoc(staged)
+        val tree = talentDoc(staged, named = named)
         v.update(tree)
         val msg = obj("type" to "talentsel", "sch" to school, "sel" to (sel ?: JSONObject()))
         if (sel != null) TalentsModel.find(tree, sel.optInt("id"))!!.let { n ->
@@ -453,6 +480,28 @@ class RoomsLookShotsTest {
         Theme.use("oled_bronze")
         shot("talents_1_arms_selected_oled_bronze", talents(1, twoHanded))
     }
+
+    /** a talent at its last rank: no next one */
+    private val impale get() = obj("id" to 111, "d" to "Increases the critical strike damage bonus of your abilities in Battle, Defensive, and Berserker stance by 20%.",
+        "req" to arr(obj("t" to "Requires 3 points in Deep Wounds", "met" to true)), "from" to arr(obj("id" to 109, "n" to "Deep Wounds", "met" to true)))
+
+    @Test fun talentsLongShots() {
+        shot("talents_1b_arms_full_rank", talents(1, impale))
+        shot("talents_7_cursor_on_undo", talents(1, twoHandedFull, mapOf(110 to 2), obj("focus" to "foot", "foot" to 1)))
+        shot("talents_8_undo_box", talents(1, twoHandedFull, mapOf(110 to 2), obj("focus" to "foot", "foot" to 1, "box" to "undo")))
+        Tr.setChoice(app, "es")
+        shot("talents_9_spanish_points_staged", talents(1, twoHandedFull, mapOf(110 to 2)))
+        Tr.setChoice(app, "fr")                                                    // long words (sample texts, not the game's own)
+        shot("talents_5_french_long_words", talents(1, twoHandedFr, named = frenchNames))
+        shot("talents_5b_french_points_staged", talents(1, twoHandedFr, mapOf(110 to 1), named = frenchNames))
+        Tr.setChoice(app, System.getenv("ROOMS_LANG") ?: "en")
+    }
+
+    /** the two staged points in: the text of the rank on show, no next one */
+    private val twoHandedFull get() = obj("id" to 110, "d" to "Increases the damage you deal with two-handed melee weapons by 5%.")
+    private val twoHandedFr get() = obj("id" to 110, "d" to "Augmente de 3% les points de dégâts que vous infligez avec les armes de mêlée à deux mains.",
+        "dn" to "Augmente de 4% les points de dégâts que vous infligez avec les armes de mêlée à deux mains.")
+    private val frenchNames = mapOf("Arms" to "Armes", "Fury" to "Fureur", "Two-Handed Weapon Specialization" to "Spécialisation Arme à deux mains")
 
     // ---------------------------------------------------------------- the reference rooms: Character, Spellbook, Quests
 
@@ -538,6 +587,15 @@ class RoomsLookShotsTest {
             q(301, "Dungeon: Into the Keep", "Shadowfang Keep", 30, 6, o("Book of Ur", 0, 1)))
         return QuestsView(app, { null }, { }).also { v -> v.update(obj("list" to a, "plv" to 30, "maxQ" to 25, "rwMode" to "id",
             "pad" to obj("rows" to obj("qpick" to 1, "qact" to 2)))) }
+    }
+
+    /** the plain heading under the controller's cursor */
+    @Test fun headingShots() {
+        character().let { v ->
+            v.model.tab = CharTab.REPUTATION; v.invalidate(); frame(v)
+            set(v, "focusKey", "head:" + v.model.reputation.entries.first { it.header }.key)
+            shot("reference_character_4_cursor_on_heading", v)
+        }
     }
 
     @Test fun referenceShots() {
