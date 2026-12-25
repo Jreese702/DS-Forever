@@ -51,7 +51,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local PV = "p32"          -- bump on every change; p32 A COMPANION ADD-ON'S BUTTONS (LevelSmith's Guide tab: another recipe, another trainer, its shopping list): WC.professionKeys(owner, keys, fn), one action-less cell per key on the "profopen" row (TRK.gk), published as `gkeys`, answered with the ack `guide`; p31 REAGENT TOOLTIPS (a player's report on 1.0.60, "profession tooltips dont appear"; the user's pick 2026-12-19 "732 profession tooltips"): the room shows the game's tooltip of a reagent (and of the made item) in a card when it is tapped or the cursor is on it, as Bags does; so the book now also sends `rtip`, the reagents' own tooltip lines by item id (C_TooltipInfo.GetItemByID, read once per item and kept for the session, in the same queue and per-tick budget as the made items' lines, retried the same way while the item loads), and `tipw` (how many tooltips are still being read), so the app's WCPROF line can say whether they arrived; tipTick sends the book again whenever its queue empties after ANY new tooltip was read (before: only when the last tick read one, so lines read earlier could wait for the next event); the app taps `kbd` while that card is up too, so B closes the card (B the room's, as for the keyboard) and never the game's window; p30 NO TOP-SCREEN FLASH (fix/professions-1610, the user on test 1609 2026-12-08: "The leather working button works but it opens it on the top screen for like 3 seconds first"): a profession the game opens that the room will show (the player's own, listed: what the app follows) asks the capture (v24 preHide) to keep the game's window dark from its first frame, at TRADE_SKILL_SHOW and in the window's OnShow, until the room's take holds it (PRE below). p29 also FAVORITES (the user, 2026-12-07, on the list's new category rail: "a but also let me mark favorites"): ctl `fav` marks / unmarks the selected recipe, kept per character (name-realm) and per profession in WowCompanionDB.profFav[who][profession] (the per-character stores' way, no new SavedVariables); the book sends `fav` (its marked recipes); Select (PADBACK) is relayed while held (spec.extra) as the room's favorite press. p29 FULL BAGS BEFORE A CRAFT (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made"): Create / Create All first look for room for what the recipe makes (SPACE.room: free general slots, room on a stack of the same item, a special bag that holds it); no room = NO CraftRecipe, the ack says "bags full" and Interact's Make Space opens over the room (capture v23 space; the room suspended under it); when it ends the room is told (spec.resumed "craft") and the ack op "space" says why: "room" (the app shows the recipe with Create ready: the craft itself is the player's next A, one hardware press per protected cast), "back", "de" (Make Space's Disenchant button: the Disenchant grid, then ctl space asks again), "fight". THE BREAKAGE: CraftRecipe with full bags returns without a Lua error, so `busy` was set though the game refused ("Inventory is full.") and no cast came: the room drew its crafting bar, refused every Create "already crafting" and B was the craft's cancel for up to BUSY_GRACE + 6 s per item; now the game's refusal of a craft that never started (any red text in its first seconds) or "Inventory is full." ends `busy` at once; p28 the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
+local PV = "p33"          -- bump on every change; p33 B IN THE ROOM'S LEVELS (issue 752; the user, 2026-12-24, on B while crafting in an open category or recipe: "Cancel the craft"): the app also taps `kbd` while a category or a recipe is open, so B goes back a level there and never closes the game's window; while a craft runs that B is the craft's cancel, as on the first page (the same secure button), and the room's again when the craft ends; no new key, and an older app sees no difference; p32 A COMPANION ADD-ON'S BUTTONS (LevelSmith's Guide tab: another recipe, another trainer, its shopping list): WC.professionKeys(owner, keys, fn), one action-less cell per key on the "profopen" row (TRK.gk), published as `gkeys`, answered with the ack `guide`; p31 REAGENT TOOLTIPS (a player's report on 1.0.60, "profession tooltips dont appear"; the user's pick 2026-12-19 "732 profession tooltips"): the room shows the game's tooltip of a reagent (and of the made item) in a card when it is tapped or the cursor is on it, as Bags does; so the book now also sends `rtip`, the reagents' own tooltip lines by item id (C_TooltipInfo.GetItemByID, read once per item and kept for the session, in the same queue and per-tick budget as the made items' lines, retried the same way while the item loads), and `tipw` (how many tooltips are still being read), so the app's WCPROF line can say whether they arrived; tipTick sends the book again whenever its queue empties after ANY new tooltip was read (before: only when the last tick read one, so lines read earlier could wait for the next event); the app taps `kbd` while that card is up too, so B closes the card (B the room's, as for the keyboard) and never the game's window; p30 NO TOP-SCREEN FLASH (fix/professions-1610, the user on test 1609 2026-12-08: "The leather working button works but it opens it on the top screen for like 3 seconds first"): a profession the game opens that the room will show (the player's own, listed: what the app follows) asks the capture (v24 preHide) to keep the game's window dark from its first frame, at TRADE_SKILL_SHOW and in the window's OnShow, until the room's take holds it (PRE below). p29 also FAVORITES (the user, 2026-12-07, on the list's new category rail: "a but also let me mark favorites"): ctl `fav` marks / unmarks the selected recipe, kept per character (name-realm) and per profession in WowCompanionDB.profFav[who][profession] (the per-character stores' way, no new SavedVariables); the book sends `fav` (its marked recipes); Select (PADBACK) is relayed while held (spec.extra) as the room's favorite press. p29 FULL BAGS BEFORE A CRAFT (feat/professions-pass, the user 2026-12-07: "when inventory is full it breaks the menu a bit, we need to make a smare inventory management for if I go to craft and there isnt enough space ton then prompt the make inventory space screen and then go on to craft after the space it made"): Create / Create All first look for room for what the recipe makes (SPACE.room: free general slots, room on a stack of the same item, a special bag that holds it); no room = NO CraftRecipe, the ack says "bags full" and Interact's Make Space opens over the room (capture v23 space; the room suspended under it); when it ends the room is told (spec.resumed "craft") and the ack op "space" says why: "room" (the app shows the recipe with Create ready: the craft itself is the player's next A, one hardware press per protected cast), "back", "de" (Make Space's Disenchant button: the Disenchant grid, then ctl space asks again), "fight". THE BREAKAGE: CraftRecipe with full bags returns without a Lua error, so `busy` was set though the game refused ("Inventory is full.") and no cast came: the room drew its crafting bar, refused every Create "already crafting" and B was the craft's cancel for up to BUSY_GRACE + 6 s per item; now the game's refusal of a craft that never started (any red text in its first seconds) or "Inventory is full." ends `busy` at once; p28 the app shows it, so a stale build is visible; p28 GATHERING TRACKING FROM THE CARDS (issue 87's follow-up, the player 2026-11-23: "is there any to enable herb/ore tracking? Option seems greyed out in my professions tab"; the developer: "Yeah I can turn that back on"): a card button whose spell is one of the game's minimap tracking types (Find Herbs, Find Minerals, any other the character knows) is live again: two cells per tracking on the secure open row, ON and OFF, with no secure action; the tap's own click calls the game's C_Minimap.SetTracking (the call the game's minimap tracking menu makes), on the PRESS (the open row's onPress), out of a fight only; the button carries trk (1 on / 0 off) and its ton / toff columns; MINIMAP_UPDATE_TRACKING re-sends the document; p27 ENCHANTING FROM THE ROOM (#541, "cant enchant": every Enchanting recipe was refused, "needs an item to enchant"): ctl ench casts the selected enchant once (the game's own CraftRecipe, as Create) and the game asks for its item; the ack says pick = true and the app opens the Bags room's "Choose an item" (Bags.lua's pick: what the enchant can go on, worn first; its Replace question answered there); p26 NO PARTIAL CHARACTER KEY (the 11-20 hunter, test build 1513: an empty GetRealmName() keyed the books under "Name-?"): who() is Safety k6's WC.charKey(), nil until the realm is known; p25 (voice1 review, the user 2026-11-16: voice to text must be "intuitive and slick", "A opens the keyboard, X opens our own voice prompt"): while the app's search keyboard (or its voice page) is up, Start is held from the game too (the keyboard's Search key, as Bags' search holds it), so the game's own Start never opens its wheel over it; p24 (voice1, the user 2026-11-16: voice to text in ALL search boxes, "A opens the keyboard, X opens our own voice prompt"; the pick: "Professions search (which gets controller A and X)"): ctl kbd / nokbd - while the app's keyboard (or its voice page) types the room's search, B is the ROOM's (no back button, nothing passed to the game), so B closes the keyboard and never the game's window; refused in a fight (bindings cannot change); p23: FORGET a main profession (ctl forget:1 / forget:2)
 local MAKE_MAX = 26      -- make:1 .. make:26 on the control row; more than that is Create All
 local SEL_COLS = 40      -- columns of the "profsel" row (TapPad's COLS)
 local BASIC = 1          -- Enum.CraftingReagentType.Basic (profession constants documentation)
@@ -106,7 +106,7 @@ end
 local padFull = nil     -- the pad rows that did not register (the pad was full), set at load
 -- the controller (see "the controller" below): held = we are the capture's guest now; want = the room asked for it
 local ctlr = { held = false, want = false, n = 0, why = nil, mode = "book", backOn = false, stopOn = false, waiting = false,
-               awaitWin = false, kbd = false }
+               awaitWin = false, kbd = false, typing = false, noStop = false }
 local retake            -- defined with the controller half; the event handler calls it after a fight
 local padWindow         -- the controller half's answer to the game's window opening / closing (defined there)
 local fightRefused      -- capture v8: the room refused a protected action because of the fight (defined there)
@@ -1234,9 +1234,12 @@ local function takePad()
     local spec = { hide = CAP_SPEC.hide, press = CAP_SPEC.press, lost = CAP_SPEC.lost, extra = extraKeys(c), resumed = CAP_SPEC.resumed }
     -- p24: the app's keyboard types the search: B is the room's (no back button, nothing passed), so it closes the keyboard; and Start
     -- is held from the game meanwhile (the keyboard's Search key, as Bags' search holds it: the game's own Start would open its wheel)
-    if ctlr.kbd and spec.extra then spec.extra[#spec.extra + 1] = "PADFORWARD" end
-    local back = wantBack(c) and not ctlr.kbd
-    if back then spec.back = wantStop() and STOP_BUTTON or (closeVisible() and CLOSE_BUTTON or nil) end
+    -- p33: `kbd` also holds B for an open category or recipe. While a craft runs B is its cancel there too, as on the first page; only a
+    -- `kbd` that came DURING the craft (the keyboard went up over it: ctlr.typing) keeps B the room's, or B could not close the keyboard
+    local stopping = wantBack(c) and wantStop() and not ctlr.typing and not ctlr.noStop
+    if ctlr.kbd and spec.extra and not stopping then spec.extra[#spec.extra + 1] = "PADFORWARD" end
+    local back = wantBack(c) and (not ctlr.kbd or stopping)
+    if back then spec.back = (stopping or (wantStop() and not ctlr.kbd)) and STOP_BUTTON or (closeVisible() and CLOSE_BUTTON or nil) end
     -- p21: no back button to name (the game hid it): B is the GAME's own (its navigation closes the window); `back` stays on, so
     -- the window's hide lets the controller go with "B"
     if back and spec.back == nil then
@@ -1256,7 +1259,8 @@ local function takePad()
         ok, why = c.take(GUEST, spec)
     end
     if not ok and spec.back == STOP_BUTTON and V(why) == "bad spec" then  -- a capture that refuses the cancel: B closes, as before
-        spec.back = CLOSE_BUTTON
+        ctlr.noStop = true
+        if ctlr.kbd then spec.back, back = nil, false else spec.back = CLOSE_BUTTON end    -- p33: never the close in an open category
         ok, why = c.take(GUEST, spec)
     end
     if not ok and spec.pass and V(why) == "bad spec" then                -- p21: a capture without `pass`: B the room's (p20)
@@ -1329,7 +1333,9 @@ end
 -- A craft began or ended while the room holds the controller: B becomes the cancel, or the close again (the holder's re-take
 -- replaces `back`; bindings cannot change in combat, so it waits for the fight to end).
 local function stopTick()
-    if not ctlr.want or not ctlr.held or not ctlr.backOn or InCombatLockdown() then return end
+    if ctlr.typing and not crafting() then ctlr.typing = false end                  -- p33: that craft is over; the next one is B's again
+    if not ctlr.want or not ctlr.held or InCombatLockdown() then return end
+    if ctlr.typing or ctlr.noStop or not (ctlr.backOn or ctlr.kbd) then return end  -- p33: an open category or recipe (kbd) too
     if wantStop() == (ctlr.stopOn or false) then return end
     takePad()
     sayNext()
@@ -1433,6 +1439,7 @@ local function craft(op, rid, count)
     SPACE.want = nil
     local ok = CALL(C_TradeSkillUI.CraftRecipe, rid, count)
     if ok then st.busy, st.made = { id = rid, n = count, at = GetTime() }, 0 end
+    if ok then stopTick() end                              -- p33: B is the cancel from here on, not from the next tick
     ack(op, rid, ok, (not ok) and "the game refused" or nil, { n = count, name = nameOf(rid) })
 end
 
@@ -1663,10 +1670,12 @@ end
 -- bindings cannot change in one: the app keeps its keyboard closed then). Down: B the game's close again (as the window says)
 -- p31: the app taps these too while a reagent's (or the made item's) tooltip card is up, so B closes the card, not the game's window
 -- (the control row's 40 columns are all used: the same B-the-room's take, no new key); never in a fight (the app does not ask then)
+-- p33: and while a category or a recipe is open (B goes back a level); a craft begun there makes B its cancel until it ends (stopTick)
 CTL.kbd = function()
     if InCombatLockdown() then fightRefused(); return ack("kbd", nil, false, "combat") end
     if not ctlr.held then return ack("kbd", nil, false, "not held") end
     ctlr.kbd = true
+    ctlr.typing = crafting()                               -- p33: only the keyboard asks during a craft (an open category waits for its end)
     local ok, why = takePad()
     sayNext()
     ack("kbd", nil, ok, why)
@@ -1674,7 +1683,7 @@ CTL.kbd = function()
 end
 CTL.nokbd = function()
     local was = ctlr.kbd
-    ctlr.kbd = false
+    ctlr.kbd, ctlr.typing = false, false
     if was and ctlr.held and not InCombatLockdown() then takePad(); sayNext() end
     ack("nokbd", nil, true)
     soon()
@@ -1682,7 +1691,7 @@ end
 CTL.book = function() hold("book") end
 CTL.page = function() hold("page") end
 CTL.free = function()
-    ctlr.want, ctlr.awaitWin, ctlr.kbd = false, false, false
+    ctlr.want, ctlr.awaitWin, ctlr.kbd, ctlr.typing = false, false, false, false
     freePad()
     ack("free", nil, true)
 end
