@@ -1140,7 +1140,7 @@ class InteractView(context: Context) : View(context) {
      * [pick] > 0 (i172, the auction house's star on a result row) sends the count cell pick-1 first ALWAYS (row 1 too): the row it names.
      */
     /** the tap for [cmd]; true when it went out (fix/hold-delete-anim: a hold's end plays only for a tap that went; a dry run counts) */
-    private fun send(cmd: String, slot: Int, count: Int = 1, pick: Int = 0): Boolean {
+    private fun send(cmd: String, slot: Int, count: Int = 1, pick: Int = 0, row: String = rowOf(cmd)): Boolean {
         // Interact i174: an AH listing with no cell of its own is pressed on the one listing cell, its row number first (AhList)
         if (kind == Kind.AUCTION && cmd.startsWith("ahrow ")) {
             val au = doc?.optJSONObject("auction")
@@ -1172,7 +1172,7 @@ class InteractView(context: Context) : View(context) {
             if (!sent) { note("The game cannot take a quantity yet: reload the game UI", false); return false }
         }
         askedQty = count
-        val ok = TapBridge.tap(context, doc?.optJSONObject("pad"), rowOf(cmd), slot) { why ->
+        val ok = TapBridge.tap(context, doc?.optJSONObject("pad"), row, slot) { why ->
             post { pendingCmd = null; note(why, false); holdTapFailed(cmd) }
         }
         if (!ok) { note("The game has not published its tap pad", false); return false }
@@ -1339,6 +1339,11 @@ class InteractView(context: Context) : View(context) {
                 // a fixed action of the window: accept, decline, continue, repair, junk
                 val parts = hit.substring(4).split('|')
                 send(parts[0], parts[1].toInt())
+            }
+            hit.startsWith("bag2:") -> {
+                // Interact i209 (issue 763): a bag item past the ibuy row's 40 columns, on the row the add-on named ("bag2:<row>|<col>|<cmd>")
+                val parts = hit.substring(5).split('|', limit = 3)
+                send(parts[2], parts[1].toInt(), row = parts[0])
             }
             hit.startsWith("why:") -> note(hit.substring(4), false)
             hit.startsWith("fav:") -> {
@@ -2888,7 +2893,8 @@ class InteractView(context: Context) : View(context) {
             if (locked) { pFill.style = Paint.Style.FILL; pFill.color = Color.argb(140, 0, 0, 0); c.drawRect(sr, pFill) }
             val rr = RectF(x, max(y, view.top), x + bsz, min(y + bsz, view.bottom))
             val sl = slotOf(b)
-            hits.add(rr to when { locked -> "why:That item is locked"; sl >= 0 -> "act:$cmd|$sl"; else -> "why:The game gave this no tap cell" })
+            hits.add(rr to when { locked -> "why:That item is locked"; sl >= 0 -> "act:$cmd|$sl"
+                else -> InteractRows.second(b)?.let { "bag2:${it.first}|${it.second}|$cmd" } ?: "why:The game gave this no tap cell" })
             if (cur == cmd) { UiKit.focus(c, sr); curBox = sr }
         }
         c.restore()
@@ -3488,7 +3494,7 @@ class InteractView(context: Context) : View(context) {
             val rr = RectF(x, max(y, view.top), x + sz, min(y + sz, view.bottom))
             val sl = slotOf(b)
             hits.add(rr to when { b.optBoolean("bound") -> "why:Soulbound items cannot be mailed"; b.optBoolean("locked") -> "why:That item is locked"
-                sl >= 0 -> "act:$cmd|$sl"; else -> "why:The game gave this no tap cell" })
+                sl >= 0 -> "act:$cmd|$sl"; else -> InteractRows.second(b)?.let { "bag2:${it.first}|${it.second}|$cmd" } ?: "why:The game gave this no tap cell" })
             if (cur == cmd) UiKit.focus(c, RectF(x, y, x + sz, y + sz))
         }
         c.restore()

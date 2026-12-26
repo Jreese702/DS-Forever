@@ -24,4 +24,10 @@ object InteractRows {
         SpokenAloud.PAGE -> SpokenAloud.ROW                // Read aloud on the NPC's page: Quests' pfocus column (Interact i207)
         else -> "iact"
     }
+
+    /** Interact i209 (issue 763): a bag item whose cell is on a second row (`xr` the row, `xc` its column): null = none, or not a row we know */
+    fun second(b: org.json.JSONObject): Pair<String, Int>? {
+        val row = b.optString("xr", ""); val col = b.optInt("xc", -1)
+        return if ((row == "ipick" || row == "isell") && col in 0..39) row to col else null
+    }
 }
