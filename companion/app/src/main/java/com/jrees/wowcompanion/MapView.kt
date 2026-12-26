@@ -9313,6 +9313,12 @@ class MapView(context: Context) : View(context) {
             pSmall.color = cDim
             val lift = if (hintsOn()) HINT_BAND else 0f
             c.drawText(Tr.t(zlabel), left + 10f, top + fh - 12f - lift, pSmall)
+            // issue 761: where the character stands, beside the yards (the header that carried it went at the user's word; the Map room says
+            // it in the same corner)
+            if (!header && !morphOn) MapCoords.words(px.toFloat(), py.toFloat())?.let {
+                val p = UiKit.numberPaint(24f, Theme.text)
+                c.drawText(it, left + 10f + pSmall.measureText(Tr.t(zlabel)) + 20f, top + fh - 12f - lift, p)
+            }
             if (!followPlayer && !controls) c.drawText(Tr.t(if (recentreFrom != null) "recentring" else "panned - walk to recentre"),
                 left + 10f, top + fh - 34f - lift, pSmall)
             if (hintsOn()) drawPadHints(c, left, top, fw, fh)

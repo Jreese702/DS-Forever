@@ -296,20 +296,30 @@ class HomeInfoBlockTest {
     }
 
     /** nothing grown stands on a button or under the bottom (the cast bar's strip): the chip's box and every cell's box clear */
-    @Test fun grownBlockClearsButtonsAndCastBar() {
+    @Test fun grownBlockClearsButtonsAndCastBar() = try { grownClears() } finally { HomeSettings.init(app); HomeSettings.clockLarge = false; ItemCd.reset() }
+
+    private fun grownClears() {
         artRoot()
-        for (ammo in listOf(0, 264)) for (gold in listOf(true, false)) {
-            val p = page(); HomeSettings.clockGold = gold; feed(p, ammo); settle()
+        // issue 762: Large clears them too, and is never smaller than Normal
+        val normal = HashMap<String, Float>()
+        for (large in listOf(false, true)) for (ammo in listOf(0, 264)) for (gold in listOf(true, false)) {
+            val p = page(); HomeSettings.clockGold = gold; HomeSettings.clockLarge = large; feed(p, ammo); settle()
             val s = spot(p); val b = bars(p)
             val items = bandItemsOf(p)
             assertEquals(4, items.size)
             val g = UiKit.clockGrown(s, b.top + ClockBand.CHIP_TOP, "10:42 AM", 76, if (gold) 1_234_567L else null, items)
             assertNotNull("ammo=$ammo gold=$gold: a grown layout", g)
-            val cs = UiKit.clockChipSize("10:42 AM", 76, if (gold) 1_234_567L else null)
+            val cs = UiKit.clockChipSize("10:42 AM", 76, if (gold) 1_234_567L else null, large)
             val chip = RectF(s[4] - cs[0] * g!!.chip / 2f, b.top + ClockBand.CHIP_TOP, s[4] + cs[0] * g.chip / 2f,
                 b.top + ClockBand.CHIP_TOP + cs[1] * g.chip)
             assertTrue("the chip grows: ${g.chip}", g.chip > 1.1f)
-            assertTrue("the row grows: ${g.rowScale}", g.rowScale > 1.1f)
+            // (Large: one cell more, its figures 23 px for 18, so the figures still come out bigger than Normal's)
+            assertTrue("the row grows: ${g.rowScale}", if (large) g.rowScale * 23f > 1.1f * 18f else g.rowScale > 1.1f)
+            println("INFO size large=$large ammo=$ammo gold=$gold chip ${g.chip} row ${g.rowScale}")
+            if (!large) normal["$ammo$gold"] = g.chip
+            else assertTrue("Large is larger: ${g.chip} over ${normal["$ammo$gold"]}", g.chip > normal["$ammo$gold"]!! * 1.25f)
+            assertEquals("Large: the battery is one more cell", items.size + (if (large) 1 else 0), g.lefts.size)
+            out?.let { d -> draw(p).compress(Bitmap.CompressFormat.PNG, 100, File(d, "size_${large}_${ammo}_$gold.png").outputStream()) }
             val boxes = ArrayList<RectF>(); boxes += chip
             for ((i, it) in items.withIndex()) boxes += RectF(g.lefts[i], g.rowTop, g.lefts[i] + UiKit.clockCellGrown(it) * g.rowScale,
                 g.rowTop + ClockBand.CELL_H * g.rowScale)
@@ -326,7 +336,6 @@ class HomeInfoBlockTest {
             for (i in 1 until boxes.size) for (j in i + 1 until boxes.size) assertFalse(RectF.intersects(boxes[i], boxes[j]))
             for (i in 1 until boxes.size) assertTrue(boxes[i].top >= chip.bottom)
         }
-        ItemCd.reset()
     }
 
     @Suppress("UNCHECKED_CAST")

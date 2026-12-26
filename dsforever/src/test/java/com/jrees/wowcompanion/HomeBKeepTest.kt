@@ -63,6 +63,9 @@ class HomeBKeepTest {
         assertEquals("the game's fight: Home's B as always", HomeBKeep.Edge.NONE, HomeBKeep.edge(true, false, true, false, false))
         assertEquals("a current fight word", HomeBKeep.Edge.NONE, HomeBKeep.edge(true, false, false, true, false))
         assertEquals("Top screen has its own sync", HomeBKeep.Edge.NONE, HomeBKeep.edge(true, false, false, false, true))
+        // issue 765: re-armed IN a fight (an enemy targeted again): back up
+        assertEquals("in a fight, up", HomeBKeep.Edge.REARM, HomeBKeep.edge(false, true, true, true, false))
+        assertEquals("Top screen's own, up", HomeBKeep.Edge.NONE, HomeBKeep.edge(false, true, true, true, true))
     }
 
     @Test fun theGrowComesDownAndBackWithTheEdges() {

@@ -74,8 +74,12 @@ object ClockBand {
     const val GOLD_H = 24f
     const val GOLD_Y = 87f
 
+    /** issue 762, Clock size Large: the battery stands in the row below, so the chip is the time alone (and the gold line), and grows more */
+    const val CHIP_H_LARGE = 40f
+    const val GOLD_Y_LARGE = 51f
+
     /** the chip's bottom from the band's top: the time + battery, and the gold line while it shows */
-    fun chipBottom(gold: Boolean): Float = CHIP_TOP + CHIP_H + (if (gold) GOLD_H else 0f)
+    fun chipBottom(gold: Boolean, large: Boolean = false): Float = CHIP_TOP + (if (large) CHIP_H_LARGE else CHIP_H) + (if (gold) GOLD_H else 0f)
 
     /** the widest and narrowest gap between two items (px at 1240 wide); under the narrowest the whole row scales down to fit */
     const val GAP_MAX = 40f
@@ -194,6 +198,8 @@ object ClockBand {
      */
     const val CHIP_GROW_MAX = 1.5f
     const val ROW_GROW_MAX = 1.6f
+    /** issue 762: Clock size Large: the clock and the row each as big as there is room for, up to this */
+    const val LARGE_GROW_MAX = 2.4f
     /** the gap between grown cells at least [GROWN_GAP] (unscaled px, x the row's scale) */
     const val GROWN_GAP = 14f
     /** the search's step (scale units) */
@@ -232,7 +238,7 @@ object ClockBand {
      * One scale for both (each capped: [CHIP_GROW_MAX], [ROW_GROW_MAX]), the biggest that fits: the row bottom-aligned on the spot's
      * bottom (over the cast bar's strip), the chip over it. null = not even today's sizes fit that way: stay small.
      */
-    fun grow(spot: FloatArray, chipTop: Float, chipW: Float, chipH: Float, cells: FloatArray): Grown? {
+    fun grow(spot: FloatArray, chipTop: Float, chipW: Float, chipH: Float, cells: FloatArray, large: Boolean = false): Grown? {
         val cx = spot[4]; val bottom = spot[3]
         // feat/extras-polish: the even-pitch row's box (symmetric round cx), at least GROWN_GAP between the widest neighbours
         val pair = pairWidth(cells); val edge = edgeHalf(cells)
@@ -240,17 +246,26 @@ object ClockBand {
         // ONE scale for both (each capped at its own most), the biggest that fits: the row bottom-aligned on the spot's bottom, the chip
         // over it with the clearance between, neither on a button
         var q = 0f; var chip = 0f; var rowTop = bottom
-        var t = maxOf(CHIP_GROW_MAX, ROW_GROW_MAX)
-        while (t >= 1f - 1e-4f) {
-            val s = minOf(t, CHIP_GROW_MAX); val r = minOf(t, ROW_GROW_MAX)
+        fun top(r: Float) = if (cells.isEmpty()) bottom else bottom - CELL_H * r
+        fun ok(s: Float, r: Float): Boolean {
             val cb = chipTop + chipH * s
-            val top = if (cells.isEmpty()) bottom else bottom - CELL_H * r
-            val ok = cb + (if (cells.isEmpty()) 0f else CHIP_PAD) <= top && fits(room(spot, chipTop, cb), cx, chipW * s) &&
-                (cells.isEmpty() || fits(room(spot, top, bottom), cx, rowW(r)))
-            if (ok) { chip = s; q = r; rowTop = top; break }
+            return cb + (if (cells.isEmpty()) 0f else CHIP_PAD) <= top(r) && fits(room(spot, chipTop, cb), cx, chipW * s) &&
+                (cells.isEmpty() || fits(room(spot, top(r), bottom), cx, rowW(r)))
+        }
+        val chipMost = if (large) LARGE_GROW_MAX else CHIP_GROW_MAX; val rowMost = if (large) LARGE_GROW_MAX else ROW_GROW_MAX
+        var t = maxOf(chipMost, rowMost)
+        while (t >= 1f - 1e-4f) {
+            val s = minOf(t, chipMost); val r = minOf(t, rowMost)
+            if (ok(s, r)) { chip = s; q = r; rowTop = top(r); break }
             t -= STEP
         }
         if (chip == 0f) return null
+        // issue 762, Large: the one that still has room of its own goes on alone (the clock first: it is what is read most)
+        if (large) {
+            while (chip + STEP <= chipMost && ok(chip + STEP, q)) chip += STEP
+            while (cells.isNotEmpty() && q + STEP <= rowMost && ok(chip, q + STEP)) q += STEP
+            rowTop = top(q)
+        }
         var lefts = FloatArray(cells.size)
         if (cells.isNotEmpty()) {
             // feat/extras-polish: the EVEN PITCH ([place]'s rule) across the bottom's free span, the gap between the widest neighbours as

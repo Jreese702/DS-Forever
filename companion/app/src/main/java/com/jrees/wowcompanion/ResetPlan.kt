@@ -52,7 +52,7 @@ package com.jrees.wowcompanion
  *  cast         SETTINGS buttonLayout, abxyLocation
  *  home         SETTINGS pauseOverGame, rankBadges   LAYOUTS (app-wide: Home has no per-character store) rest, questMin, questSize, questOverMap, combatGrow,
  *                        swingTimer, castBarSide, castStrip, castBarCombat, castBarPartyShow (Bar in Party mode), clockHearth,
- *                        clockTeleport, clockGold, clockBags, clockAmmo, clockPet, meterMin (the damage meter's fold; its presence is the record's: HomeLayout.mods),
+ *                        clockTeleport, clockGold, clockBags, clockAmmo, clockPet, clockLarge, meterMin (the damage meter's fold; its presence is the record's: HomeLayout.mods),
  *                        and the wheels' open / pick: radialTap, radialPickA, spellTap, spellPickA, classTapL, classPickAL, classTapR,
  *                        classPickAR, pauseTap, pausePickA; movable Home (SPEC section 9): per char homeLayout.<who> (a reset = Classic
  *                        WRITTEN under that key: the default stays), and ONLY with "All characters" (fix round 3: they belong to no one
@@ -211,7 +211,7 @@ object ResetPlan {
         exact("home", Kind.SETTINGS, "pauseOverGame", "rankBadges", "petBuffs"),
         exact("home", Kind.LAYOUTS, "rest", HomeSettings.KEY_QUEST_MIN, HomeSettings.KEY_QUEST_SIZE, "questOverMap", "combatGrow", "swingTimer", "castBarSide", "castStrip", "castBarCombat",
             "castBarPartyShow",
-            "clockHearth", "clockTeleport", "clockGold", "clockBags", "clockAmmo", "clockPet", "radialTap", "radialPickA", "spellTap", "spellPickA",
+            "clockHearth", "clockTeleport", "clockGold", "clockBags", "clockAmmo", "clockPet", "clockLarge", "radialTap", "radialPickA", "spellTap", "spellPickA",
             "classTapL", "classPickAL", "classTapR", "classPickAR", "pauseTap", "pausePickA",
             HomeSettings.KEY_METER_MIN),                                         // the damage meter's fold (a player, 2026-11-08): Home's, as the swing timer
         // fix round 3: the first-login seed and 1517's unread "Mine" slots are the device's, never one character's ("This character" keeps them)

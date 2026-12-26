@@ -130,6 +130,21 @@ class SocialFriendsShotsTest {
     private fun focusLabel(v: SocialView): String? = field<Any?>(v, "focus")?.let { f ->
         runCatching { f.javaClass.getDeclaredField("label").apply { isAccessible = true }.get(f) as String }.getOrNull() }
 
+    /** issue 764: a friend request says that the game hides its sender's name, and where to see it */
+    @Test fun aRequestSaysWhereItsNameStands() {
+        val v = room()
+        v.onDoc(doc("requests", JSONObject().put("n", 1).put("sb", 0).put("sn", 1)
+            .put("list", JSONArray().put(JSONObject().put("rk", 1).put("days", 0).put("slot", 0)))))
+        val sub = SocialView::class.java.getDeclaredField("sub").apply { isAccessible = true }
+        sub.set(v, sub.type.enumConstants.first { it.toString() == "REQUESTS" })
+        val said = ArrayList<String>()
+        v.draw(object : Canvas(Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)) {
+            override fun drawText(text: String, x: Float, y: Float, paint: android.graphics.Paint) { said += text; super.drawText(text, x, y, paint) }
+        })
+        shot(v, "friend_request")
+        assertTrue("$said", said.any { it.contains("hides the sender's name") } && said.any { it.contains("own friends list") })
+    }
+
     private fun shot(v: View, name: String) {
         val d = out ?: return
         d.mkdirs()

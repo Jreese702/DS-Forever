@@ -112,6 +112,9 @@ object BottomTiles {
         Triple("gold", "Gold", 133784), Triple("bags", "Free bag slots", 133633), Triple("ammo", "Ammo", 132382),
         // feat/extras-polish: the pet's happiness (its picture is the kit's face, UiKit.petMood; this icon stands in for the tile's line)
         Triple("pet", "Pet happiness", PET_ICON))
+    /** issue 762: the clock block's size line, in the Clock tile and Settings */
+    const val CLOCK_SIZE = "clocksize"
+    val CLOCK_SIZE_WORDS = listOf("Normal", "Large")
     /** the pet happiness line's icon (the game's Ability_Hunter_BeastTaming) */
     const val PET_ICON = 132164
 
@@ -151,7 +154,8 @@ object BottomTiles {
         PARTY -> HomeWidgetMenus.partySizingRows(HomeSettings.layout).zip(listOf(HomeWidgetMenus.PARTY_GROW_TILE, HomeWidgetMenus.PARTY_SIZE_TILE))
             .map { (r, words) -> Line(r.key, r.label, words, r.picked, off = r.off) }
         QUEST -> listOf(Line(QUEST, null, CARD_WORDS, CARD_DOCKS.indexOf(HomeSettings.layout.card)))
-        CLOCK -> CLOCK_LINES.map { (k, label, icon) -> onOff(k, clockOn(k), label, icon) }
+        CLOCK -> CLOCK_LINES.map { (k, label, icon) -> onOff(k, clockOn(k), label, icon) } +
+            Line(CLOCK_SIZE, "Clock size", CLOCK_SIZE_WORDS, if (HomeSettings.clockLarge) 1 else 0)
         TOOLBAR -> listOf(onOff(TOOLBAR, env.dpad?.want == true, enabled = env.dpad?.colOn != null))
         TALK -> {
             val on = HomeSettings.holdTalk(env.who)
@@ -301,6 +305,7 @@ object BottomTiles {
             "bags" -> HomeSettings.clockBags = k == 0
             "ammo" -> HomeSettings.clockAmmo = k == 0
             "pet" -> HomeSettings.clockPet = k == 0
+            CLOCK_SIZE -> HomeSettings.clockLarge = k == 1
             TOOLBAR -> env.dpad?.let { d -> if (d.colOn != null) { val on = k == 0; if ((d.want == true) != on) onDpad(on) } }
             TALK -> env.who?.let { HomeSettings.setHoldTalk(it, k == 0) }
             "release" -> env.who?.let { HomeSettings.setTalkSendNow(it, k == 1) }

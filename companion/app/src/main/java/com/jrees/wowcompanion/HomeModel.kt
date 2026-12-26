@@ -339,10 +339,12 @@ object HomeBKeep {
      * layout only (Top screen has its own sync, HomeView.topFightSync): the switch off (B's give-back, a hold or a double tap on a bound B,
      * or the add-on letting a stale attack go - PadMap m249) brings the big controller down; the switch on again (m21's re-arm: X or a
      * layer press on a living enemy) brings it back up, as at a new start. Nothing is sent: the app follows the add-on
+     * issue 765 (the user's pick 2026-12-26 "Bring them back on a new target"): the way UP counts in a fight too - PadMap m254 re-arms when
+     * a living enemy is targeted again, and the big controller comes back with the buttons (nothing to do when B had not shrunk it)
      */
     fun edge(was: Boolean, isNow: Boolean, combat: Boolean, fighting: Boolean, topLive: Boolean): Edge = when {
-        topLive || combat || fighting || was == isNow -> Edge.NONE
-        was -> Edge.MINIMIZE
+        topLive || was == isNow -> Edge.NONE
+        was -> if (combat || fighting) Edge.NONE else Edge.MINIMIZE
         else -> Edge.REARM
     }
 

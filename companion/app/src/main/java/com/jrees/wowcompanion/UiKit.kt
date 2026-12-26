@@ -3168,7 +3168,8 @@ object UiKit {
      * chip exactly as before (the time + battery never move).
      */
     fun clockChip(c: Canvas, cx: Float, top: Float, time: String, battery: Int, charging: Boolean = false, alpha: Int = 255,
-                  gold: Long? = null, pose: CellPose? = null): RectF {
+                  gold: Long? = null, pose: CellPose? = null, large: Boolean = false): RectF {
+        if (large) return clockChipLarge(c, cx, top, time, alpha, gold, pose)
         val pt = numberPaint(32f, Theme.text).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
         val pp = numberPaint(21f, Theme.textDim).apply { this.alpha = alpha }
         val label = "$battery%"
@@ -3179,6 +3180,22 @@ object UiKit {
         c.drawText(Tr.t(time), cx, top + 31f - (pt.ascent() + pt.descent()) / 2f, pt)
         val bx = cx - row / 2f; val by = top + 62f - bh / 2f
         val case = RectF(bx, by, bx + bw, by + bh)
+        batteryCase(c, case, battery, charging, alpha)
+        c.drawText(Tr.t(label), case.right + 12f, case.centerY() - (pp.ascent() + pp.descent()) / 2f, pp)
+        if (gold == null) return r
+        val pg = goldPaint(alpha)
+        val gw = coinsWidth(gold, pg, CHIP_COIN, CHIP_COIN_GAP)
+        // edit mode (P2): the gold line wiggles as its own app ([pose] -1, about its own middle); null = exactly as always
+        val ps = if (pose != null) c.save() else -1
+        pose?.apply(c, -1, cx, top + ClockBand.GOLD_Y)
+        coins(c, cx - gw / 2f, top + ClockBand.GOLD_Y - (pg.ascent() + pg.descent()) / 2f, gold, pg, CHIP_COIN, CHIP_COIN_GAP, alpha)
+        if (ps >= 0) c.restoreToCount(ps)
+        return RectF(minOf(r.left, cx - gw / 2f - 20f), top, maxOf(r.right, cx + gw / 2f + 20f), top + ClockBand.CHIP_H + ClockBand.GOLD_H)
+    }
+
+    /** the battery's picture in [case]: its bronze case, the charge in it (red under 20 %), the bolt while [charging] */
+    private fun batteryCase(c: Canvas, case: RectF, battery: Int, charging: Boolean, alpha: Int) {
+        val bw = case.width()
         pFlat.style = Paint.Style.STROKE; pFlat.strokeWidth = 2f; pFlat.color = Theme.bronze; pFlat.alpha = alpha
         c.drawRoundRect(case, 2f, 2f, pFlat)
         pFlat.style = Paint.Style.FILL
@@ -3194,16 +3211,21 @@ object UiKit {
             pFlat.color = Theme.gold; pFlat.alpha = alpha; c.drawPath(bolt, pFlat)
         }
         pFlat.alpha = 255
-        c.drawText(Tr.t(label), case.right + 12f, case.centerY() - (pp.ascent() + pp.descent()) / 2f, pp)
-        if (gold == null) return r
-        val pg = goldPaint(alpha)
-        val gw = coinsWidth(gold, pg, CHIP_COIN, CHIP_COIN_GAP)
-        // edit mode (P2): the gold line wiggles as its own app ([pose] -1, about its own middle); null = exactly as always
-        val ps = if (pose != null) c.save() else -1
-        pose?.apply(c, -1, cx, top + ClockBand.GOLD_Y)
-        coins(c, cx - gw / 2f, top + ClockBand.GOLD_Y - (pg.ascent() + pg.descent()) / 2f, gold, pg, CHIP_COIN, CHIP_COIN_GAP, alpha)
-        if (ps >= 0) c.restoreToCount(ps)
-        return RectF(minOf(r.left, cx - gw / 2f - 20f), top, maxOf(r.right, cx + gw / 2f + 20f), top + ClockBand.CHIP_H + ClockBand.GOLD_H)
+    }
+
+    /** issue 762, Clock size Large: the time alone (the battery stands in the row: [BandItem.Battery]) and the gold line under it */
+    private fun clockChipLarge(c: Canvas, cx: Float, top: Float, time: String, alpha: Int, gold: Long?, pose: CellPose?): RectF {
+        val pt = numberPaint(32f, Theme.text).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
+        c.drawText(Tr.t(time), cx, top + 21f - (pt.ascent() + pt.descent()) / 2f, pt)
+        var w = pt.measureText(time)
+        if (gold != null) {
+            val pg = goldPaint(alpha); val gw = coinsWidth(gold, pg); w = maxOf(w, gw)
+            val ps = if (pose != null) c.save() else -1
+            pose?.apply(c, -1, cx, top + ClockBand.GOLD_Y_LARGE)
+            coins(c, cx - gw / 2f, top + ClockBand.GOLD_Y_LARGE - (pg.ascent() + pg.descent()) / 2f, gold, pg, CHIP_COIN, CHIP_COIN_GAP, alpha)
+            if (ps >= 0) c.restoreToCount(ps)
+        }
+        return RectF(cx - w / 2f, top, cx + w / 2f, top + ClockBand.CHIP_H_LARGE + (if (gold != null) ClockBand.GOLD_H else 0f))
     }
 
     /** the gold line's coins and the gap between two units (px) */
@@ -3245,26 +3267,59 @@ object UiKit {
     interface CellPose { fun apply(c: Canvas, i: Int, cx: Float, cy: Float) }
 
     /** where [clockChip]'s gold line stands (scale 1, the chip's top at [top]) for [gold] copper: its coins' box, a hair round them */
-    fun clockGoldBox(cx: Float, top: Float, gold: Long): RectF {
-        val gw = coinsWidth(gold, goldPaint())
-        return RectF(cx - gw / 2f - 4f, top + ClockBand.GOLD_Y - 13f, cx + gw / 2f + 4f, top + ClockBand.GOLD_Y + 13f)
+    fun clockGoldBox(cx: Float, top: Float, gold: Long, large: Boolean = false): RectF {
+        val gw = coinsWidth(gold, goldPaint()); val y = if (large) ClockBand.GOLD_Y_LARGE else ClockBand.GOLD_Y
+        return RectF(cx - gw / 2f - 4f, top + y - 13f, cx + gw / 2f + 4f, top + y + 13f)
     }
 
     /** one item of THE EXTRAS ROW (ClockBand; feat/clock-extras-v2): an icon over its value (the clock and the gold line stay clockChip) */
     sealed class BandItem {
         /** an icon over its short value ("" = the icon alone); [cooling] = the icon dimmed; [glow] = the soft ready halo (the Hearthstone) */
         class Icon(val icon: Bitmap?, val value: String, val cooling: Boolean = false, val glow: Boolean = false, val out: Boolean = false) : BandItem()
+        /** issue 762, Clock size Large: the battery, last in the row (put there by [largeRow] alone) */
+        class Battery(val pct: Int, val charging: Boolean) : BandItem()
+    }
+
+    /** the block is Large now (read once a call by the block's three doors below; the row's helpers follow it) */
+    private var bandLarge = false
+    private inline fun <T> sized(spot: FloatArray?, block: (Boolean) -> T): T {
+        val was = bandLarge
+        bandLarge = HomeSettings.clockLarge && spot != null
+        try { return block(bandLarge) } finally { bandLarge = was }
+    }
+    private fun largeRow(items: List<BandItem>, battery: Int, charging: Boolean = false): List<BandItem> =
+        if (bandLarge && items.none { it is BandItem.Battery }) items + BandItem.Battery(battery, charging) else items
+    /** Large: the figures under the icons bigger, the icons a little smaller (the cell's height stays) */
+    private const val BAND_VALUE_LARGE = 23f
+    private const val BAND_ICON_LARGE = 24f
+
+    /** one cell of the row, its top left at 0, 0 at scale 1, [w] wide */
+    private fun bandCell(c: Canvas, it: BandItem, w: Float, pv: Paint, alpha: Int) {
+        val k = if (bandLarge) BAND_ICON_LARGE / ClockBand.ICON else 1f
+        when (it) {
+            is BandItem.Icon -> {
+                if (k != 1f) { c.save(); c.scale(k, k, w / 2f, 0f) }
+                bandIcon(c, w / 2f, it.icon, it.cooling, it.glow, alpha)
+                if (k != 1f) c.restore()
+                if (it.value.isNotEmpty()) c.drawText(Tr.t(it.value), w / 2f, BAND_BASE, if (it.out) bandOut(pv) else pv)
+            }
+            is BandItem.Battery -> {
+                batteryCase(c, RectF(w / 2f - 16f, 5f, w / 2f + 14f, 20f), it.pct, it.charging, alpha)
+                c.drawText("${it.pct}%", w / 2f, BAND_BASE, pv)
+            }
+        }
     }
 
     private const val BAND_VALUE = 18f
     /** the value line's baseline in the cell ([ClockBand.CELL_H] high: the icon 0..[ClockBand.ICON], the value under it) */
     private const val BAND_BASE = 45f
 
-    private fun bandPaint(alpha: Int): Paint = numberPaint(BAND_VALUE, Theme.text).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
+    private fun bandPaint(alpha: Int): Paint = numberPaint(if (bandLarge) BAND_VALUE_LARGE else BAND_VALUE, Theme.text).apply { textAlign = Paint.Align.CENTER; this.alpha = alpha }
 
     /** an item's width in the band (unscaled px) */
     private fun bandWidth(it: BandItem, pv: Paint): Float = when (it) {
         is BandItem.Icon -> maxOf(ClockBand.ICON, if (it.value.isEmpty()) 0f else pv.measureText(it.value))
+        is BandItem.Battery -> maxOf(34f, pv.measureText("${it.pct}%"))
     }
 
     private val COIN_UI = arrayOf("ui-goldicon", "ui-silvericon", "ui-coppericon")
@@ -3288,14 +3343,9 @@ object UiKit {
         for ((i, it) in items.withIndex()) {
             val w = widths[i] / fit
             c.save()
-            pose?.apply(c, i, pl.lefts[i] + w * k / 2f, top + ClockBand.CELL_H * k / 2f)
+            if (it !is BandItem.Battery) pose?.apply(c, i, pl.lefts[i] + w * k / 2f, top + ClockBand.CELL_H * k / 2f)
             c.translate(pl.lefts[i], top); c.scale(k, k)
-            when (it) {
-                is BandItem.Icon -> {
-                    bandIcon(c, w / 2f, it.icon, it.cooling, it.glow, alpha)
-                    if (it.value.isNotEmpty()) c.drawText(Tr.t(it.value), w / 2f, BAND_BASE, if (it.out) bandOut(pv) else pv)
-                }
-            }
+            bandCell(c, it, w, pv, alpha)
             c.restore()
         }
     }
@@ -3305,7 +3355,9 @@ object UiKit {
     private fun bandOut(pv: Paint): Paint = Paint(pv).apply { color = OUT_RED; alpha = pv.alpha }
 
     /** the clock chip's size at scale 1 (as [clockChip] covers it): (width, height from its top) */
-    fun clockChipSize(time: String, battery: Int, gold: Long?): FloatArray {
+    fun clockChipSize(time: String, battery: Int, gold: Long?, large: Boolean = false): FloatArray {
+        if (large) return floatArrayOf(maxOf(numberPaint(32f, Theme.text).measureText(time), gold?.let { coinsWidth(it, goldPaint()) } ?: 0f) + 12f,
+            ClockBand.chipBottom(gold != null, true) - ClockBand.CHIP_TOP)
         val pt = numberPaint(32f, Theme.text); val pp = numberPaint(21f, Theme.textDim)
         val row = 28f + 3f + 9f + pp.measureText("$battery%")
         var w = maxOf(pt.measureText(time), row) + 2f * 20f
@@ -3314,7 +3366,8 @@ object UiKit {
     }
 
     /** an extras cell's width at scale 1 (the icon over its value: the wider of the two), as the grown row scales it */
-    fun clockCellGrown(it: BandItem): Float = bandWidth(it, bandPaint(255))
+    fun clockCellGrown(item: BandItem): Float = sized(NO_SPOT) { _ -> bandWidth(item, bandPaint(255)) }
+    private val NO_SPOT = FloatArray(0)
 
     /**
      * THE CENTRE INFO BLOCK (feat/home-info-block; the user, 2026-11-19: "these (block, battery gold and menu choices) need to fill out
@@ -3324,8 +3377,14 @@ object UiKit {
      */
     fun clockBlock(c: Canvas, cx: Float, chipTop: Float, time: String, battery: Int, charging: Boolean, gold: Long?, spot: FloatArray?,
                    items: List<BandItem>, g: Float, rowAlpha: Int = 255, chipAlpha: Int = 255, pose: CellPose? = null,
-                   keep: Float = Float.NaN, lift: Float = 0f, clip: RectF? = null) {
-        val floor = chipTop - ClockBand.CHIP_TOP + ClockBand.chipBottom(gold != null) + ClockBand.CHIP_PAD
+                   keep: Float = Float.NaN, lift: Float = 0f, clip: RectF? = null) = sized(spot) { large ->
+        clockBlockAt(c, cx, chipTop, time, battery, charging, gold, spot, largeRow(items, battery, charging), g, rowAlpha, chipAlpha, pose, keep, lift, clip, large)
+    }
+
+    private fun clockBlockAt(c: Canvas, cx: Float, chipTop: Float, time: String, battery: Int, charging: Boolean, gold: Long?, spot: FloatArray?,
+                   items: List<BandItem>, g: Float, rowAlpha: Int, chipAlpha: Int, pose: CellPose?,
+                   keep: Float, lift: Float, clip: RectF?, large: Boolean) {
+        val floor = chipTop - ClockBand.CHIP_TOP + ClockBand.chipBottom(gold != null, large) + ClockBand.CHIP_PAD
         val grown = if (g > 0.001f && spot != null) clockGrown(spot, chipTop, time, battery, gold, items) else null
         val e = if (grown == null) 0f else g.coerceIn(0f, 1f)
         // fix/badges-cast: never drawn into a cast name's lane ([clip]) while the cast may show
@@ -3333,7 +3392,7 @@ object UiKit {
         if (chipAlpha > 0) {
             val s = 1f + (grown?.let { it.chip - 1f } ?: 0f) * e
             c.save(); c.scale(s, s, cx, chipTop)
-            clockChip(c, cx, chipTop, time, battery, charging, chipAlpha, gold, pose)
+            clockChip(c, cx, chipTop, time, battery, charging, chipAlpha, gold, pose, large)
             c.restore()
         }
         val lk = if (keep.isNaN()) 0f else lift.coerceIn(0f, 1f)
@@ -3349,14 +3408,9 @@ object UiKit {
                     cellBetween(small[i], w, grown, i, e, lk, cellAt)
                     val left = cellAt[0]; val top = cellAt[1]; val k = cellAt[2]
                     c.save()
-                    pose?.apply(c, i, left + w * k / 2f, top + ClockBand.CELL_H * k / 2f)
+                    if (it !is BandItem.Battery) pose?.apply(c, i, left + w * k / 2f, top + ClockBand.CELL_H * k / 2f)
                     c.translate(left, top); c.scale(k, k)
-                    when (it) {
-                        is BandItem.Icon -> {
-                            bandIcon(c, w / 2f, it.icon, it.cooling, it.glow, rowAlpha)
-                            if (it.value.isNotEmpty()) c.drawText(Tr.t(it.value), w / 2f, BAND_BASE, if (it.out) bandOut(pv) else pv)
-                        }
-                    }
+                    bandCell(c, it, w, pv, rowAlpha)
                     c.restore()
                 }
             }
@@ -3417,14 +3471,21 @@ object UiKit {
      * box (null = no gold) and each row cell's box, in the caller's px
      */
     fun clockBlockBoxes(cx: Float, chipTop: Float, time: String, battery: Int, gold: Long?, spot: FloatArray?, items: List<BandItem>,
-                        g: Float, keep: Float = Float.NaN, lift: Float = 0f): Triple<RectF, RectF?, List<RectF>> {
-        val floor = chipTop - ClockBand.CHIP_TOP + ClockBand.chipBottom(gold != null) + ClockBand.CHIP_PAD
+                        g: Float, keep: Float = Float.NaN, lift: Float = 0f): Triple<RectF, RectF?, List<RectF>> = sized(spot) { large ->
+        // (Large's battery cell is no item of the caller's: its box is not told)
+        clockBlockBoxesAt(cx, chipTop, time, battery, gold, spot, largeRow(items, battery), g, keep, lift, large)
+            .let { Triple(it.first, it.second, it.third.take(items.size)) }
+    }
+
+    private fun clockBlockBoxesAt(cx: Float, chipTop: Float, time: String, battery: Int, gold: Long?, spot: FloatArray?, items: List<BandItem>,
+                        g: Float, keep: Float, lift: Float, large: Boolean): Triple<RectF, RectF?, List<RectF>> {
+        val floor = chipTop - ClockBand.CHIP_TOP + ClockBand.chipBottom(gold != null, large) + ClockBand.CHIP_PAD
         val grown = if (g > 0.001f && spot != null) clockGrown(spot, chipTop, time, battery, gold, items) else null
         val e = if (grown == null) 0f else g.coerceIn(0f, 1f)
         val s = 1f + (grown?.let { it.chip - 1f } ?: 0f) * e
         fun scaled(r: RectF) = r.also { it.set(cx + (it.left - cx) * s, chipTop + (it.top - chipTop) * s, cx + (it.right - cx) * s, chipTop + (it.bottom - chipTop) * s) }
-        val goldBox = gold?.let { gd -> scaled(clockGoldBox(cx, chipTop, gd)) }
-        val cs = clockChipSize(time, battery, gold)
+        val goldBox = gold?.let { gd -> scaled(clockGoldBox(cx, chipTop, gd, large)) }
+        val cs = clockChipSize(time, battery, gold, large)
         val chip = scaled(RectF(cx - cs[0] / 2f, chipTop, cx + cs[0] / 2f, chipTop + cs[1]))
         if (spot == null || items.isEmpty()) return Triple(chip, goldBox, emptyList())
         val lk = if (keep.isNaN()) 0f else lift.coerceIn(0f, 1f)
@@ -3441,9 +3502,10 @@ object UiKit {
     }
 
     /** the grown layout for these pieces ([ClockBand.grow] with their measured sizes) */
-    fun clockGrown(spot: FloatArray, chipTop: Float, time: String, battery: Int, gold: Long?, items: List<BandItem>): ClockBand.Grown? {
-        val cs = clockChipSize(time, battery, gold)
-        return ClockBand.grow(spot, chipTop, cs[0], cs[1], FloatArray(items.size) { clockCellGrown(items[it]) })
+    fun clockGrown(spot: FloatArray, chipTop: Float, time: String, battery: Int, gold: Long?, items: List<BandItem>): ClockBand.Grown? = sized(spot) { large ->
+        val row = largeRow(items, battery)
+        val cs = clockChipSize(time, battery, gold, large)
+        ClockBand.grow(spot, chipTop, cs[0], cs[1], FloatArray(row.size) { clockCellGrown(row[it]) }, large)
     }
 
     /** the extras row's placement, its fit to the band's height and its top (shared by [clockBand] and [clockBandBoxes]) */

@@ -674,6 +674,12 @@ class SocialView(context: Context) : View(context), BLeadsHome, RoomKeep {
             t == Tab.ALLIES && rows.isEmpty() -> message(c, r, "No recent allies")
         }
         lines(c, t.part, r, r.top + 76f, rows, word = { if (it.pinned) "Pinned" else null })
+        // issue 764 (a player: "Got friend request, but cannot see the name"): the game hides the sender from add-ons; say where it stands
+        if (t == Tab.REQUESTS && rows.size in 1..3) {
+            val p = UiKit.bodyPaint(24f, Theme.dim)
+            centred(c, "The game hides the sender's name from add-ons.", r.centerX(), r.bottom - 78f, p)
+            centred(c, "Its own friends list on the top screen shows it.", r.centerX(), r.bottom - 46f, p)
+        }
     }
 
     private fun guild(c: Canvas, r: RectF) {

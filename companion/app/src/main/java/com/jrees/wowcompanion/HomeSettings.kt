@@ -443,6 +443,11 @@ object HomeSettings {
     var clockPet: Boolean
         get() = prefs?.getBoolean(KEY_CLOCK_PET, true) ?: true
         set(v) { if (v != clockPet) { prefs?.edit()?.putBoolean(KEY_CLOCK_PET, v)?.apply(); for (l in listeners) l() } }
+    /** issue 762 (a player: the clock, gold and bags "quite small and would be easier on the eyes if enlarged"): Large = the block at rest
+     *  takes all the room there is (ClockBand.grow's large); false = Normal, the default, as before */
+    var clockLarge: Boolean
+        get() = prefs?.getBoolean(KEY_CLOCK_LARGE, false) ?: false
+        set(v) { if (v != clockLarge) { prefs?.edit()?.putBoolean(KEY_CLOCK_LARGE, v)?.apply(); for (l in listeners) l() } }
 
     fun onChange(l: () -> Unit): () -> Unit { listeners.add(l); return { listeners.remove(l) } }   // its removal: HostEnds
     /** a reset (ResetRun) removed saved values: every listener reads them again */
@@ -462,6 +467,7 @@ object HomeSettings {
     private const val KEY_CLOCK_BAGS = "clockBags"
     private const val KEY_CLOCK_AMMO = "clockAmmo"
     private const val KEY_CLOCK_PET = "clockPet"
+    private const val KEY_CLOCK_LARGE = "clockLarge"
     private const val KEY_COMBAT_GROW = "combatGrow"
     private const val KEY_SWING = "swingTimer"
     private const val KEY_WINGS_BY = "wingsBy"
@@ -842,6 +848,9 @@ class HomeSettingsSection(context: Context,
             // the user 2026-10-09: "Above Chat" first; the default stays Above Minimap
             listOf("Above Chat", "Above Minimap"), if (HomeSettings.questOverMap) 1 else 0,
             listOf({ HomeSettings.questOverMap = false }, { HomeSettings.questOverMap = true }))
+        // issue 762: the clock block's size
+        y = row(c, y + GAP, "Clock size", listOf("The clock, gold and the row under it."), BottomTiles.CLOCK_SIZE_WORDS, if (HomeSettings.clockLarge) 1 else 0,
+            listOf({ HomeSettings.clockLarge = false }, { HomeSettings.clockLarge = true }))
         // THE CLOCK EXTRAS (the user's picks 2026-11-13): one On / Off row each, in the row under the clock on Home (the ZL / ZR spot)
         y = row(c, y + GAP, "Hearthstone", listOf("In the row under the clock."), listOf("On", "Off"), if (HomeSettings.clockHearth) 0 else 1,
             listOf({ HomeSettings.clockHearth = true }, { HomeSettings.clockHearth = false }))

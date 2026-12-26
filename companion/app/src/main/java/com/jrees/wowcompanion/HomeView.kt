@@ -1341,7 +1341,7 @@ class HomeView(
                 if (flow.combat(false)) { changed(); tick() }
             }
             HomeBKeep.Edge.REARM -> if (grow.rearm()) {
-                Log.i("WCLOG", "home: re-armed by the game out of a fight (padmap fight 1): the controller grows again")
+                Log.i("WCLOG", "home: re-armed by the game (padmap fight 1): the controller grows again")
                 if (flow.combat(takeoverWanted(t))) { grewAt = t; changed() }
             }
             HomeBKeep.Edge.NONE -> {}

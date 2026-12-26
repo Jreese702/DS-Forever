@@ -28,7 +28,7 @@ exec(compile(_src[:_cut], 'test_hold_cast_preamble', 'exec'))
 pm, ptc = SRC['padmap'], SRC['padtabctl']
 
 # ---------------------------------------------------------------- (0) the tags
-check('local PV = "m253"' in pm and 'm232 B BOUND' in pm and 'OV.hold.MARK_CTL = { PAD1 = 0, PAD3 = 1, PAD4 = 2, PADDUP = 3, PADDRIGHT = 4, PADDDOWN = 5, PADDLEFT = 6, PAD2 = 7 }' in pm,
+check('local PV = "m254"' in pm and 'm232 B BOUND' in pm and 'OV.hold.MARK_CTL = { PAD1 = 0, PAD3 = 1, PAD4 = 2, PADDUP = 3, PADDRIGHT = 4, PADDDOWN = 5, PADDLEFT = 6, PAD2 = 7 }' in pm,
       '0. PadMap m232: B BOUND; B is control 7 (its fire code 13)')
 check('local CV = "p82"' in ptc and 'p72 B BOUND' in ptc, '0. PadTabCtl p72')
 
@@ -113,6 +113,27 @@ check(d['kind'] == 'bstop' and a(L, 'HB("WowCompanionCombatFace8").a["wc-given"]
 edge(L, 'PAD2', False)
 L.execute('COMBAT = false; driveStates(); fire("PLAYER_REGEN_ENABLED"); advance(1)')
 L.execute('for _, n in ipairs({ "WowCompanionCombatFace5", "WowCompanionCombatFace6", "WowCompanionCombatFace8" }) do local b = HB(n); if b then b.a["wc-given"] = nil end end')
+
+# ---------------------------------------------------------------- (4b) A NEW TARGET BRINGS THE BUTTONS BACK (m254, issue 765)
+GIVEN = 'HB("WowCompanionCombatFace8").a["wc-given"]'
+L.execute('UNITS.target = { name = "Boar", foe = true, alive = true }; fire("PLAYER_REGEN_DISABLED"); COMBAT = true; driveStates(); advance(1)')
+L.execute('for _, n in ipairs({ "WowCompanionCombatFace5", "WowCompanionCombatFace6", "WowCompanionCombatFace8", "WowCompanionFaceB" }) do local b = HB(n); if b then b.a["wc-state"] = "fight" end end')
+edge(L, 'PAD2', True); edge(L, 'PAD2', False)
+L.execute('driveStates(); advance(0.3)')
+check(a(L, GIVEN) is True, "4b. the first B gives back and stays so, its target kept")
+L.execute('UNITS.target = nil; driveStates(); advance(0.3)')
+check(a(L, GIVEN) is True, "4b. no target: still given back")
+L.execute('UNITS.target = { name = "Friend", foe = false, alive = true }; driveStates(); advance(0.3)')
+check(a(L, GIVEN) is True, "4b. a friend targeted: still given back")
+L.execute('UNITS.target = { name = "Wolf", foe = true, alive = false }; driveStates(); advance(0.3)')
+check(a(L, GIVEN) is True, "4b. a dead enemy: still given back")
+nb = nsent(L)
+L.execute('UNITS.target = { name = "Bear", foe = true, alive = true }; driveStates(); fire("PLAYER_TARGET_CHANGED"); advance(0.6)')
+pmd = docs(L, nb, 'padmap')
+check(len(pmd) > 0 and (pmd[-1].get('m') or {}).get('fight') is True, "4b. ... and the app is told at once (padmap fight)", [(x.get('m') or {}).get('fight') for x in pmd])
+check(a(L, GIVEN) is None and a(L, 'HB("WowCompanionCombatFace5").a["wc-given"]') is None, "4b. a living enemy targeted in the fight: the buttons are back")
+check(not clean(L), "4b. nothing blocked, the snippets clean", clean(L))
+L.execute('UNITS.target = nil; COMBAT = false; driveStates(); fire("PLAYER_REGEN_ENABLED"); advance(1)')
 
 # ---------------------------------------------------------------- (5) PARTY MODE
 p = a(L, 'WowCompanion.padMap.party')
