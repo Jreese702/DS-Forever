@@ -184,7 +184,8 @@ namespace DsfDesktop.Tests
                         A.False(p.HasExited, "the stand-in is running");
                         bool renamed = true;
                         try { Directory.Move(app, app + ".old"); Directory.Move(app + ".old", app); } catch (IOException) { renamed = false; } catch (UnauthorizedAccessException) { renamed = false; }
-                        A.False(renamed, "Windows won't rename a folder with a running exe in it (why 0.2.26 never went in)");
+                        // most Windows versions refuse (why 0.2.26 never went in); 10.0.26300 allows it. The swap below must work either way
+                        Console.WriteLine("  whole-folder rename with a running exe in it: " + (renamed ? "allowed" : "refused"));
 
                         var ops = SwapPlan.Make(SwapPlan.Files(next), SwapPlan.Files(app), SwapPlan.ReadManifest(app));
                         A.Null(SwapPlan.Execute(next, app, ops));
