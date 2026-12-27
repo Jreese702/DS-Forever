@@ -112,6 +112,16 @@ def fight_end(L):
     L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1); NOW = NOW + 2; tick(0.1); tick(0.5); tick(1); advance(1)')
 
 
+# m255 (issue 765; the user's pick 2026-12-26 "Short pause"): for 2 s after B left a room in a fight a further B does nothing at all; the
+# hold clock's looks (0.2 s each, the "wchold" driver alone) end the pause
+def paused_b(L, tag):
+    r = press(L, "PAD2")
+    check(r['acts'] == [] and r['game'] == [] and r['pads'] == [], "%s B right after the room: nothing at all (the pause)" % tag, r)
+    L.execute("""for i = 1, 12 do NOW = NOW + 0.2; for _, d in ipairs(DRIVERS) do if d.st == "wchold" and d.f.a["state-wchold"] ~= "idle" then
+        d.f.a["state-wchold"] = "idle"; runSecure(compileSnippet(d.f.a["_onstate-wchold"], "self, stateid, newstate"), d.f, d.st, "idle") end end end""")
+    check(L.eval('WowCompanionFaceB.a["wc-bq"]') is None, "%s ... over after 2 s" % tag)
+
+
 def press(L, key, lt=False, rt=False):
     a0, g0, n0 = int(L.eval('#ACTIONS')), int(L.eval('#GAMEKEYS')), nsent(L)
     how, log = L.eval('hwPress')(key, lt, rt)
@@ -346,6 +356,7 @@ for order in ('loaded', 'reversed'):
     check(holder(W) is None and modes(W) == [None] * 8 and W.eval('WorldMapFrame._shown') is False,
           "S1[%s] the leave: the room lets go, the router back to the fight, the game's map CLOSED (its own close button)" % order,
           (holder(W), modes(W)[:2], W.eval('WorldMapFrame._shown')))
+    paused_b(W, "S1[%s]" % order)
     r = press(W, "PAD2")
     check(stopattack(r), "S1[%s] then B is the fight's (stop attack): \"then start fighting\"" % order, r['acts'])
     check(clean(W) == {}, "S1[%s] no lockdown breach, no spied call, no handle / snippet error" % order, clean(W))
@@ -490,6 +501,7 @@ for combat in (False, True):
             tap(W2, idoc(W2).get('fightLeave'))
         check(holder(W2) is None and modes(W2) == [None] * 8, "S3[%s] Home: the leave gives the fight back (router modes cleared)" % tag,
               (holder(W2), modes(W2)[:2]))
+        paused_b(W2, "S3[%s]" % tag)
         r = press(W2, "PAD2")
         check(stopattack(r) and r['clicks'] == ['WowCompanionFaceB+', 'WowCompanionFaceB-'],
               "S3[%s] then B is the fight's again (the bars given back already: stop attack + clear target)" % tag, r)
@@ -930,6 +942,7 @@ for rname, who, opener, sub, appdoc in ROOMS:
         d = idoc(W)
         check(holder(W) is None and modes(W) == [None] * 8 and d.get('fightMode') == 'game',
               "%s Home's LEAVE gives the fight back (fightMode game)" % tag, (holder(W), d.get('fightMode')))
+        paused_b(W, tag)
         r = press(W, "PAD2")
         check(stopattack(r), "%s then the next B on Home works: the fight's own stop attack" % tag, r['acts'])
         check(clean(W) == {}, "%s #VIOL == 0, no spied call, no handle / snippet error" % tag, clean(W))
@@ -1023,6 +1036,7 @@ for how, out in (('door, before the pull', ('bag0', 38)), ('door, before the pul
         # lockdown): it is hidden by alpha off the top screen for the rest of the fight (5a), never closed from our code
         check(bagwin_shown(W) and bagwin_alpha(W) == 0, "%s ... the bag window opened in the fight is hidden by alpha (5a), not closed" % tag,
               (bagwin_shown(W), bagwin_alpha(W)))
+    paused_b(W, tag)
     r = press(W, "PAD2")
     check(stopattack(r), "%s then the next B on Home works: the fight's own stop attack" % tag, r['acts'])
     check(clean(W) == {}, "%s #VIOL == 0, no spied call, no handle / snippet error" % tag, clean(W))
@@ -1091,6 +1105,7 @@ d = idoc(W)
 check((d.get('fightHome') or {}).get('who') == 'bags' and holder(W) == 'bags' and not stopattack(r),
       "%s the next B at the grid's top level asks Home (doc.fightHome who=bags)" % tag, (d.get('fightHome'), holder(W)))
 tap(W, d.get('fightLeave'))
+paused_b(W, tag)
 r = press(W, "PAD2")
 check(holder(W) is None and idoc(W).get('fightMode') == 'game' and stopattack(r) and clean(W) == {},
       "%s Home's LEAVE gives the fight back; the next B is the stop attack; #VIOL == 0" % tag, (holder(W), clean(W)))
