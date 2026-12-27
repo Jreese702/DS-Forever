@@ -331,6 +331,14 @@ object HomeBKeep {
     fun kept(map: PadMapModel.Map?): Boolean = map != null && map.fight && map.faceCc != false && map.dpad?.aside == null &&
         (map.combat || map.faceArmed.isNotEmpty()) && PadMapModel.slot(map, 1, HomeFightFace.B_POS)?.fight != null
 
+    /**
+     * issue 765, B AFTER A ROOM (the user's pick 2026-12-26 "Short pause"; PadMap m255): B closed a room in a fight at [leftAt]. For
+     * [FOLLOW_MS] Home's own B leaves the big controller alone and follows the add-on's switch, which ignores B for 2 s: the picture and
+     * the buttons never disagree
+     */
+    const val FOLLOW_MS = 4_000L
+    fun follows(leftAt: Long, now: Long): Boolean = leftAt > 0L && now - leftAt in 0L until FOLLOW_MS
+
     /** what Home's grow does at a change of the add-on's switch ([was] -> [isNow]) */
     enum class Edge { NONE, MINIMIZE, REARM }
 

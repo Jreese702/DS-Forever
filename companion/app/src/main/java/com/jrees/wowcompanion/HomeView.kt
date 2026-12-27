@@ -1147,6 +1147,8 @@ class HomeView(
         if (onBGameWindow?.invoke() == true) return
         if (flow.takeover) {
             val now = System.currentTimeMillis()
+            // issue 765: just after a room closed in this fight the add-on ignores B for 2 s; Home follows its switch ([roomFollow])
+            if (fightNow && grow.fighting(now) && HomeBKeep.follows(roomLeftAt, now)) return
             // THE B RULE (the user, 2026-11-23: "our combat ruls where we press B and it grows back downwards"): In fights = Top screen
             // follows Grow's rules - B brings the band back down in a fight too (TopCombatBar.bShrinks), the add-on's secure B hands the
             // Wings back at the same press
@@ -1245,6 +1247,7 @@ class HomeView(
         if (grow.noteStart(map.fightStart == "combat", map.fight, System.currentTimeMillis())) tick()
         applyDpad()                                                      // Track C: the D-pad's In-combat spells, in fights only
         topFightSync(fightWas, map.fight, map.combat)                    // the 11-23 B rule: the band follows the add-on's give-back / re-arm
+        roomFollow(fightWas, map.fight)
         growFightSync(fightWas, map.fight, map.combat)                   // issue 725: Grow follows them too, out of a fight
         castView.commands = HomeFightFace.commandIcons(map)             // Track C: the companion's commands (overlays: the game's slot is empty)
         castView.commandSpells = HomeFightFace.commandSpells(map)       // q9: a spell radial's command wears its picked spell (state, cooldown, rank)
@@ -1287,6 +1290,7 @@ class HomeView(
         if (fight == fightNow) return
         val was = fightNow
         fightNow = fight; applyDpad(); holdApply()
+        roomFollow(was, fight)
         topFightSync(was, fight, null)                                   // (facewatch carries no combat word: its re-arm edge only)
     }
 
@@ -1332,6 +1336,22 @@ class HomeView(
      * controller comes down as at Home's own B; on again (m21's re-arm on a living enemy) = it grows back, as at a new start. So a tap on
      * a bound B is the binding's alone everywhere, and the bar and Home never disagree. Nothing is sent: the app follows the add-on
      */
+    /** issue 765: B closed a room in a fight (the host's word), wall clock */
+    private var roomLeftAt = 0L
+    fun leftRoomInFight() { roomLeftAt = System.currentTimeMillis() }
+
+    /** issue 765: after that, the add-on gave the buttons back in the fight: the big controller comes down with them (Grow; Top screen has
+     *  its own sync) */
+    private fun roomFollow(was: Boolean, isNow: Boolean) {
+        if (!was || isNow || partyOnHere() || editLive() || TopCombatBar.live(HomeSettings.layout, padMap?.dpad?.ct)) return
+        val t = System.currentTimeMillis()
+        if (!grow.fighting(t) || !HomeBKeep.follows(roomLeftAt, t)) return
+        if (flow.takeover && grow.minimize(t)) {
+            Log.i("WCLOG", "home: given back by the game after a room in the fight (padmap fight 0): the controller comes down")
+            if (flow.combat(false)) { changed(); tick() }
+        }
+    }
+
     private fun growFightSync(was: Boolean, isNow: Boolean, combat: Boolean) {
         if (partyOnHere() || editLive()) return
         val t = System.currentTimeMillis()

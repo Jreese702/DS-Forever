@@ -2454,6 +2454,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         padOwner.homeAsked()?.let { who ->
             if (PadOwnerSync.fightHomeGoes(who, room.name)) {
                 Log.i("WCHOME", "pad owner: B in ${room.name} let $who go in the fight -> Home (the LEAVE follows)")
+                homeView.leftRoomInFight()                                  // issue 765: B's pause after a room
                 show(Room.HOME)
                 return
             }

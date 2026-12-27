@@ -65,6 +65,9 @@ class HomeBKeepTest {
         assertEquals("Top screen has its own sync", HomeBKeep.Edge.NONE, HomeBKeep.edge(true, false, false, false, true))
         // issue 765: re-armed IN a fight (an enemy targeted again): back up
         assertEquals("in a fight, up", HomeBKeep.Edge.REARM, HomeBKeep.edge(false, true, true, true, false))
+        // B after a room: 4 s of following the add-on, from the leave on
+        assertTrue(HomeBKeep.follows(1_000L, 1_000L)); assertTrue(HomeBKeep.follows(1_000L, 4_999L))
+        assertFalse(HomeBKeep.follows(1_000L, 5_000L)); assertFalse("never left", HomeBKeep.follows(0L, 10L))
         assertEquals("Top screen's own, up", HomeBKeep.Edge.NONE, HomeBKeep.edge(false, true, true, true, true))
     }
 

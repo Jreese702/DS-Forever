@@ -28,7 +28,7 @@ exec(compile(_src[:_cut], 'test_hold_cast_preamble', 'exec'))
 pm, ptc = SRC['padmap'], SRC['padtabctl']
 
 # ---------------------------------------------------------------- (0) the tags
-check('local PV = "m254"' in pm and 'm232 B BOUND' in pm and 'OV.hold.MARK_CTL = { PAD1 = 0, PAD3 = 1, PAD4 = 2, PADDUP = 3, PADDRIGHT = 4, PADDDOWN = 5, PADDLEFT = 6, PAD2 = 7 }' in pm,
+check('local PV = "m255"' in pm and 'm232 B BOUND' in pm and 'OV.hold.MARK_CTL = { PAD1 = 0, PAD3 = 1, PAD4 = 2, PADDUP = 3, PADDRIGHT = 4, PADDDOWN = 5, PADDLEFT = 6, PAD2 = 7 }' in pm,
       '0. PadMap m232: B BOUND; B is control 7 (its fire code 13)')
 check('local CV = "p82"' in ptc and 'p72 B BOUND' in ptc, '0. PadTabCtl p72')
 
@@ -134,6 +134,34 @@ check(len(pmd) > 0 and (pmd[-1].get('m') or {}).get('fight') is True, "4b. ... a
 check(a(L, GIVEN) is None and a(L, 'HB("WowCompanionCombatFace5").a["wc-given"]') is None, "4b. a living enemy targeted in the fight: the buttons are back")
 check(not clean(L), "4b. nothing blocked, the snippets clean", clean(L))
 L.execute('UNITS.target = nil; COMBAT = false; driveStates(); fire("PLAYER_REGEN_ENABLED"); advance(1)')
+
+# ---------------------------------------------------------------- (4c) B'S PAUSE AFTER A ROOM (m255, issue 765)
+FB = 'HB("WowCompanionFaceB")'
+L.execute('UNITS.target = { name = "Boar", foe = true, alive = true }; fire("PLAYER_REGEN_DISABLED"); COMBAT = true; driveStates(); advance(1)')
+L.execute('for _, n in ipairs({ "WowCompanionCombatFace5", "WowCompanionCombatFace6", "WowCompanionCombatFace8", "WowCompanionFaceB" }) do local b = HB(n); if b then b.a["wc-state"] = "fight"; b.a["wc-given"] = nil end end')
+ROOM = FB + '.a["wc-mode"] = "room"; ' + FB + '.a["wc-room-dest"] = "GPTop7"'
+OUT = FB + '.a["wc-mode"] = nil; ' + FB + '.a["wc-room-dest"] = nil'
+L.execute(ROOM)
+d = edge(L, 'PAD2', True); edge(L, 'PAD2', False)
+check(d['kind'] == 'native' and a(L, GIVEN) is None, "4c. a room open in a fight: B is the room's", d)
+L.execute(OUT + '; LOOK(7)')
+d = edge(L, 'PAD2', True); u = edge(L, 'PAD2', False)
+check(d['kind'] == 'bquiet' and not d['acts'] and not u['acts'] and a(L, GIVEN) is None, "4c. B again 1.4 s later: nothing at all, the combat buttons stay", (d, u))
+d = edge(L, 'PAD2', True, lt=True); edge(L, 'PAD2', False, lt=True)
+check(d['kind'] != 'bquiet' and a(L, GIVEN) is None, "4c. LT + B in the pause: its own ability, as ever", d)
+L.execute('LOOK(5)')
+check(a(L, FB + '.a["wc-bq"]') is None, "4c. the pause shuts by itself (2 s)")
+d = edge(L, 'PAD2', True); edge(L, 'PAD2', False)
+check(d['kind'] == 'bstop' and a(L, GIVEN) is True, "4c. after it B is the fight's Back as today", d)
+L.execute('for _, n in ipairs({ "WowCompanionCombatFace5", "WowCompanionCombatFace6", "WowCompanionCombatFace8" }) do local b = HB(n); if b then b.a["wc-given"] = nil end end')
+L.execute(ROOM); edge(L, 'PAD2', True); edge(L, 'PAD2', False)
+L.execute(OUT + '; UNITS.target = nil; COMBAT = false; driveStates(); fire("PLAYER_REGEN_ENABLED"); advance(1)')
+d = edge(L, 'PAD2', True); edge(L, 'PAD2', False)
+check(d['kind'] != 'bquiet', "4c. the fight over: no pause", d)
+L.execute(ROOM); edge(L, 'PAD2', True); edge(L, 'PAD2', False); L.execute(OUT)
+d = edge(L, 'PAD2', True); edge(L, 'PAD2', False)
+check(d['kind'] != 'bquiet', "4c. a room closed out of a fight: no pause", d)
+check(not clean(L), "4c. nothing blocked, the snippets clean", clean(L))
 
 # ---------------------------------------------------------------- (5) PARTY MODE
 p = a(L, 'WowCompanion.padMap.party')
