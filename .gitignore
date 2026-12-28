@@ -75,6 +75,8 @@ app/src/main/cpp/third_party/SDL2/
 
 # Large runtime components, fetched by tools/fetch_components.sh
 app/src/main/assets/bundled_components/
+# feat/ntsync-test: the Stutter lab's GameNative Wine (test builds only), made by tools/fetch_lab_wine.sh
+app/src/labwine/assets/bundled_components/
 
 # Blizzard client files never belong in this repo
 WowB-ARM64/

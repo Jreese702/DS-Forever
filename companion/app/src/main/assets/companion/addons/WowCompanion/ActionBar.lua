@@ -2269,6 +2269,15 @@ local function tcInit(btn, col)
     btn:SetAttribute("type", w and w.type or nil)
     btn:SetAttribute("action", w and w.action or nil)
     TC.frozen[col] = w and w.sig or nil
+    -- issue 758: a slot holding an item that is put down: at the player's feet (TapPad's WC.place)
+    if type(WC.place) == "table" then
+        WC.place.hook(btn, function()
+            local x = TC.want[col]
+            if not x or x.type ~= "action" then return nil end
+            local k, id = GetActionInfo(x.action)
+            return k == "item" and id or nil
+        end)
+    end
 end
 local function tcSync(layers)
     local want, parts = {}, {}

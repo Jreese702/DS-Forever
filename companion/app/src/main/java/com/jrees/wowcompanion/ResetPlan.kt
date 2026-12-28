@@ -186,6 +186,7 @@ object ResetPlan {
             "voiceTyping", "voiceLanguage", "minimapYd", "minimapIndoorYd", "worldMapFog", "avoidDanger", "chatDefaultInput", "theme",
             // 2026-11-23: an opt-in test graphics driver goes back to Recommended with the other settings
             GraphicsDriver.KEY,
+            LabWine.KEY, LabWine.KEY_TRIES, LabDxvk.KEY, LabDxvk.KEY_TRIES,               // the new Proton (test): back to our own
             // 1561: and the Duo default's record, so a reset tries DD-Turnip again
             GraphicsDriver.KEY_DEFAULT_STATE,
             // 2026-11-27: the render size goes back to its default (720p) with the other settings

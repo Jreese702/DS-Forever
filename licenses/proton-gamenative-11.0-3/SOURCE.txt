@@ -1,0 +1,15 @@
+GameNative Proton 11.0-3 arm64ec (proton-11.0-3-arm64ec.wcp) - the "Proton: New (test)" switch, TEST BUILDS ONLY
+
+Binary: https://github.com/GameNative/proton-wine/releases/tag/proton-11.0-3-20261226
+        asset proton-11.0-3-arm64ec.wcp, 118,642,731 bytes,
+        SHA-256 10891c3fd67ee563871c6533da59c091fcbf4245f59dfc4702354949fc37a4e6 (GitHub's asset digest)
+Source: https://github.com/GameNative/proton-wine at the release's tag (commit c5be294; Valve's proton_11.0 Wine plus GameNative's
+        android/patches and build-scripts). Userspace ntsync: https://github.com/GameNative/ntsync-android tag v0.2.0.
+Licences: Wine - GNU LGPL 2.1 or later (WINE-COPYING.LIB); ntsync-android - GNU LGPL 3.0 (ntsync-android-LGPL-3.0.txt), which
+          supplements the GNU GPL 3.0 (LICENSE-GPL-3.0.txt).
+
+DS Forever's changes: the 32-bit Windows files removed (tools/trim_proton_i386.py); shipped bytes 77,681,823, SHA-256
+100e62abaaa40feea4e29904985ef0249be8d5bdae866aeafd5f0e3afbb9d19f (tools/components-lab-wine.sha256). When it is unpacked, one
+instruction of lib/wine/aarch64-unix/winex11.so is changed (LabWine.fixMouse; after ForeverGo's ProtonMouseFix, GPL-3.0,
+https://github.com/racha/ForeverGo commit d8afaca).
+Reproduce: tools/fetch_lab_wine.sh.

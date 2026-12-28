@@ -584,6 +584,7 @@ function WC.bagsPadRows(bagList)
                     btn:SetAttribute("type", "item")
                     btn:SetAttribute("item", bag .. " " .. (col + 1))
                     emptyGuard(btn, "b" .. bag .. ":" .. (col + 1), bagSlotEmpty(bag, col + 1))
+                    if WC.place then WC.place.hook(btn, function() return C_Container.GetContainerItemID(bag, col + 1) end) end   -- issue 758
                 elseif col == DOOR_OPEN then doors.open = btn
                 elseif col == DOOR_CLOSE then
                     doors.close = btn
@@ -1668,6 +1669,7 @@ function BB.button(chord)
     pcall(function() b:SetSize(1, 1); b:SetPoint("TOPLEFT", UIParent, "TOPLEFT", -50, 50); b:EnableMouse(false) end)
     pcall(b.RegisterForClicks, b, "AnyUp", "AnyDown")
     b:SetAttribute("type", "item")
+    if WC.place then WC.place.hook(b, function() return BB.binds[chord] end) end      -- issue 758: put down at the feet
     BB.buttons[chord] = b
     return b
 end

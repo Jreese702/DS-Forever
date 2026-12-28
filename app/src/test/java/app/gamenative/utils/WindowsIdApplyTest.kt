@@ -139,4 +139,21 @@ class WindowsIdApplyTest {
         assertFalse(reg(upper).contains("Cryptography"))
         assertEquals(noCrypto, reg(upper))
     }
+
+    // feat/ntsync-test: the Stutter lab's W container (GameNative's Wine, its own prefix) is a game container too, and its Original is
+    // OUR prefix pack's values (SHIPPED: the main container's Original), never GameNative's base prefix's own MachineGuid / ProductId
+    @Test fun theLabWineContainerGetsTheSameIdentity() {
+        assertTrue(MachineIdentityApply.isGameContainer("wow_forever"))
+        assertTrue(MachineIdentityApply.isGameContainer(com.jrees.wowcompanion.LabWine.CONTAINER_ID))
+        assertFalse(MachineIdentityApply.isGameContainer("CUSTOM_GAME_1"))
+        assertFalse(MachineIdentityApply.isGameContainer(null))
+        val gnBase = prefix("gn-base", excerpt().replace("87447f37-0be9-4ca4-8034-20645c186c64", "00000000-1111-2222-3333-444444444444"))
+        assertEquals("main container: its own base", gnBase, MachineIdentityApply.originalBase("wow_forever", gnBase))
+        assertNull("W container: no base, the shipped values", MachineIdentityApply.originalBase(com.jrees.wowcompanion.LabWine.CONTAINER_ID, gnBase))
+        val upper = prefix("w-upper")
+        MachineIdentityApply.applyToPrefix(upper, id(7))
+        MachineIdentityApply.applyOriginal(upper, MachineIdentityApply.originalBase(com.jrees.wowcompanion.LabWine.CONTAINER_ID, gnBase))
+        assertTrue(reg(upper).contains("\"87447f37-0be9-4ca4-8034-20645c186c64\""))
+        assertFalse(reg(upper).contains("00000000-1111-2222-3333-444444444444"))
+    }
 }

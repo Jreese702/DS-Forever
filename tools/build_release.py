@@ -26,6 +26,10 @@ BUNDLED = COMPONENT_NAMES + TEST_DRIVERS
 # The Proton package ships trimmed of its unused 32-bit Windows files (tools/trim_proton_i386.py, after WoW Forever for Android
 # v2.4.4 55b0bd23): tools/components.sha256 still pins the original download, tools/components-trimmed.sha256 the shipped file.
 TRIMMED = ("proton-11.0-90624-arm64ec.wcp",)
+# feat/ntsync-test: the new Proton switch's GameNative Proton (LabWine.kt), TEST builds only (app/build.gradle.kts packs
+# app/src/labwine/assets with -PdsfTestBuild=true), pinned in tools/components-lab-wine.sha256 (made by tools/fetch_lab_wine.sh).
+# A release APK must not carry it; a test APK carries it only when the file was there (else the lab has no W switch).
+LAB_WINE = ("proton-11.0-3-arm64ec.wcp", "dxvk-3.2.1-gn2-dsf.wcp")
 
 
 def digest(stream):
@@ -113,11 +117,43 @@ def verify_addon_manifest(companion):
         raise ValueError("Add-on manifest.txt is stale; regenerate it and bump the set: " + ", ".join(p for p, _ in changed[:8]))
 
 
-def verify_packaged_components(archive, components):
+def verified_lab_wine(launcher):
+    """The opt-in test components' entries (LabWine, LabDxvk) when their files are there (a test build), else none; a wrong file stops."""
+    pins = {}
+    for line in (launcher / "tools/components-lab-wine.sha256").read_text(encoding="ascii").splitlines():
+        if not line.strip():
+            continue
+        match = re.fullmatch(r"([0-9a-fA-F]{64}) [ *]([^/\\\s]+)", line)
+        if not match:
+            raise ValueError("components-lab-wine.sha256: bad line")
+        pins[match[2]] = match[1].lower()
+    if set(pins) != set(LAB_WINE):
+        raise ValueError("components-lab-wine.sha256 must pin exactly the opt-in test components")
+    folder = launcher / "app/src/labwine/assets/bundled_components"
+    if folder.is_dir() and {path.name for path in folder.iterdir()} - set(LAB_WINE):
+        raise ValueError("Unexpected files beside the opt-in test components in " + folder.as_posix())
+    found = []
+    for name in LAB_WINE:
+        source = folder / name
+        if not source.is_file():
+            continue
+        with source.open("rb") as stream:
+            actual = digest(stream)
+        if actual != pins[name]:
+            raise ValueError("Pinned opt-in test component hash mismatch: " + name)
+        found.append({"file": name, "bytes": source.stat().st_size, "sha256": actual})
+    return found
+
+
+def verify_packaged_components(archive, components, lab=None):
     names = [name for name in archive.namelist() if name.startswith(COMPONENT_PREFIX)]
     expected = {COMPONENT_PREFIX + name for name in BUNDLED}
+    lab = lab or []
+    expected |= {COMPONENT_PREFIX + item["file"] for item in lab}
+    components = list(components) + list(lab)
     if set(names) != expected or len(names) != len(expected):
-        raise ValueError("APK must contain exactly the four bundled runtime files and the test drivers")
+        raise ValueError("APK must contain exactly the four bundled runtime files and the test drivers"
+                         + (" and the opt-in test components" if lab else " (a release never an opt-in test component)"))
     for component in components:
         entry = COMPONENT_PREFIX + component["file"]
         with archive.open(entry) as stream:
@@ -141,7 +177,8 @@ def source_stamp(launcher, companion):
                                                   "dsforever/build.gradle.kts", "gradle.properties", "local.properties",
                                                   "tools/components.sha256", "tools/fetch_components.sh",
                                                   "tools/components-trimmed.sha256", "tools/trim_proton_i386.py",
-                                                  "tools/components-test-drivers.sha256")
+                                                  "tools/components-test-drivers.sha256",
+                                                  "tools/components-lab-wine.sha256")
                          if (root / name).is_file())
         for path in sorted(files):
             with path.open("rb") as source:
@@ -171,6 +208,9 @@ def main():
             continue
         raise ValueError("Frozen APK output must be outside the source checkouts")
     components = verified_components(launcher)
+    lab = verified_lab_wine(launcher) if args.test_build else []
+    if args.test_build and len(lab) < len(LAB_WINE):
+        print("Note: an opt-in test component is missing (tools/fetch_lab_wine.sh): its switch is not offered", flush=True)
     verify_addon_manifest(companion)
     wanted = {"WC_KEYSTORE", "WC_KEYSTORE_PASS", "WC_KEY_ALIAS", "WC_KEY_PASS"}
     settings = {key: os.environ[key] for key in wanted if os.environ.get(key)}
@@ -210,7 +250,7 @@ def main():
     apk = out / ('DS-Forever-' + token + '.apk')
     shutil.copy2(candidates[0], apk)
     with zipfile.ZipFile(apk) as archive:
-        verify_packaged_components(archive, components)
+        verify_packaged_components(archive, components, lab)
         for name in ("libcasc.so", "libinteriors.so", "libfigure.so", "libfiguredraw.so"):
             if "lib/arm64-v8a/" + name not in archive.namelist():
                 raise ValueError("Missing native integration library: " + name)

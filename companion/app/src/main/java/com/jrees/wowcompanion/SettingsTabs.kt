@@ -101,6 +101,10 @@ object SettingsTabs {
         // 2026-11-23: Recommended (today's driver, the default) / the test drivers this APK carries, from the next Play (GraphicsDriver);
         // the same "Restart the game" row under it while the running game started with the other one
         GRAPHICS_DRIVER(Group.GRAPHICS, GraphicsDriver.ROW_ID, listOf(GraphicsDriver.ROW_ID)),
+        // 2026-12-28: Standard / New (test): GameNative's Proton in its own container (LabWine), a test build that carries it only
+        PROTON(Group.GRAPHICS, LabWine.ROW_ID, listOf(LabWine.ROW_ID)),
+        // Standard / 3.2.1 (test) (LabDxvk), the same
+        DXVK(Group.GRAPHICS, LabDxvk.ROW_ID, listOf(LabDxvk.ROW_ID)),
         // issue 715's follow-up (12-18): Clear deletes the per-driver shader cache folders (ShaderCache), inside the launcher only
         SHADER_CACHE(Group.GRAPHICS, ShaderCache.ROW_ID, listOf(ShaderCache.ROW_ID)),
         HELP(Group.HELP, "Help", listOf("Problem report", "Reload game UI")),
@@ -250,6 +254,8 @@ object SettingsTabs {
         b == Block.ADDON_VOICE -> VoiceModels.offered()
         // only in the launcher, on a GPU profile that takes test drivers, with one in this APK
         b == Block.GRAPHICS_DRIVER -> GraphicsDriver.rowShown()
+        b == Block.PROTON -> LabWine.offered(null)
+        b == Block.DXVK -> LabDxvk.offered(null)
         b == Block.SHADER_CACHE -> ShaderCache.rowShown()
         // Forever Smart Graphics (the user, 2026-12-03, for release builds: "show the card"): offered in every build with its Install;
         // installed by default only in a test build (ThirdPartyAddons.testDefault), a release player's own Install otherwise

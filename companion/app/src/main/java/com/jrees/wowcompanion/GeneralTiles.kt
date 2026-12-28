@@ -84,6 +84,10 @@ object GeneralTiles {
         PAGE_SIGN_OUT(BattleNetPageSignOut.ROW_ID),
         // 2026-11-23: Recommended / the test drivers this APK carries (GraphicsDriver), from the next Play
         GRAPHICS_DRIVER(GraphicsDriver.ROW_ID),
+        // 2026-12-28: Standard / New (test) (LabWine), from the next Play
+        PROTON(LabWine.ROW_ID),
+        // Standard / 3.2.1 (test) (LabDxvk), from the next Play
+        DXVK(LabDxvk.ROW_ID),
         // issue 715's follow-up (12-18): Clear (Tap again) deletes the per-driver shader cache folders, never while the game runs
         SHADER_CACHE(ShaderCache.ROW_ID),
         WINDOWS_RESTART("Restart the game"), REPORT("Problem report"), RELOAD("Reload game UI"), STATUS("Status"),
@@ -99,11 +103,15 @@ object GeneralTiles {
      *  ([ShaderCache.rowShown]); Split screen only on a near-square screen with no other screen ([SplitScreen.offered]) */
     fun rows(g: SettingsTabs.Group, loginRow: Boolean, winIdRestart: Boolean, driverRestart: Boolean = false,
              driverRow: Boolean = GraphicsDriver.rowShown(), pageSignOut: Boolean = false,
-             shaderRow: Boolean = ShaderCache.rowShown(), splitRow: Boolean = SplitScreen.offered): List<Row> = when (g) {
+             shaderRow: Boolean = ShaderCache.rowShown(), splitRow: Boolean = SplitScreen.offered,
+             protonRow: Boolean = LabWine.offered(null), protonRestart: Boolean = false,
+             dxvkRow: Boolean = LabDxvk.offered(null)): List<Row> = when (g) {
         SettingsTabs.Group.LOOK -> listOfNotNull(Row.LANGUAGE, if (splitRow) Row.SPLIT_SCREEN else null)
         SettingsTabs.Group.ACCOUNT -> listOfNotNull(if (loginRow) Row.LOGIN else null, Row.GAME_ACCOUNT, Row.WINDOWS_ID,
             Row.BROWSER_LOGIN, if (pageSignOut) Row.PAGE_SIGN_OUT else null, if (winIdRestart) Row.WINDOWS_RESTART else null)
         SettingsTabs.Group.GRAPHICS -> (if (!driverRow) emptyList() else listOfNotNull(Row.GRAPHICS_DRIVER, if (driverRestart) Row.WINDOWS_RESTART else null)) +
+            (if (protonRow) listOf(Row.PROTON) else emptyList()) + (if (dxvkRow) listOf(Row.DXVK) else emptyList()) +
+            (if ((protonRow || dxvkRow) && protonRestart && !(driverRow && driverRestart)) listOf(Row.WINDOWS_RESTART) else emptyList()) +
             (if (shaderRow) listOf(Row.SHADER_CACHE) else emptyList())
         SettingsTabs.Group.HELP -> listOf(Row.REPORT, Row.RELOAD, Row.STATUS)
         SettingsTabs.Group.RESET -> listOf(Row.RESET_SETTINGS, Row.RESET_LAYOUTS, Row.RESET_SKILLS, Row.RESET_ALL)
@@ -303,7 +311,9 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
 
     private fun slots(): List<GeneralTiles.Slot> = if (group == SettingsTabs.Group.LOOK) GeneralTiles.slots(ScreenSwap.offered) else emptyList()
     private fun rows(): List<GeneralTiles.Row> = GeneralTiles.rows(group, host.loginRow, winIdRestart(), driverRestart(),
-        pageSignOut = Settings.browserLogin)
+        pageSignOut = Settings.browserLogin, protonRow = LabWine.offered(context), protonRestart = LabWine.showRestart(host.gameRunning(),
+            SetupBridge.restarting, LabWine.launched, Settings.labWine) ||
+            LabWine.showRestart(host.gameRunning(), SetupBridge.restarting, LabDxvk.launched, Settings.labDxvk), dxvkRow = LabDxvk.offered(context))
     private fun driverRestart(): Boolean =
         GraphicsDriver.showRestart(host.gameRunning(), SetupBridge.restarting, GraphicsDriver.launched?.choice, Settings.graphicsDriver)
 
@@ -434,6 +444,16 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                             Settings.graphicsDriver = list[k]
                             DiagLog.event("app", "Graphics driver set ${list[k].id} (from the next Play)")
                         }) } }
+                GeneralTiles.Row.PROTON -> segs(room, LabWine.SEGMENTS).forEachIndexed { k, b ->
+                    out += Control(r, b, {
+                        Settings.labWine = k == 1
+                        DiagLog.event("app", "Proton set ${LabWine.SEGMENTS[k]} (from the next Play)")
+                    }) }
+                GeneralTiles.Row.DXVK -> segs(room, LabDxvk.SEGMENTS).forEachIndexed { k, b ->
+                    out += Control(r, b, {
+                        Settings.labDxvk = k == 1
+                        DiagLog.event("app", "DXVK set ${LabDxvk.SEGMENTS[k]} (from the next Play)")
+                    }) }
                 GeneralTiles.Row.PAGE_SIGN_OUT -> out += Control(r, GeneralTiles.button(room).rect(), { signOutPress() })
                 GeneralTiles.Row.SHADER_CACHE -> out += Control(r, GeneralTiles.button(room).rect(), { shaderPress() })
                 GeneralTiles.Row.WINDOWS_RESTART -> out += Control(r, GeneralTiles.button(room).rect(), { host.onRestart() })
@@ -723,6 +743,8 @@ class GeneralTilesView(context: Context, private val host: SettingsView, val gro
                 seg(c, cs, list.map { GraphicsDriver.words(it) }, GraphicsDriver.segment(Settings.graphicsDriver, list))
                 // the generic Adreno 7xx profile (the owner, 2026-12-01): the test driver is an experiment there, said beside the row
                 GraphicsDriver.warning()?.let { valueWord(c, it, cs[0].left - 20f, box.cy) } }
+            GeneralTiles.Row.PROTON -> seg(c, cs, LabWine.SEGMENTS, if (Settings.labWine) 1 else 0)
+            GeneralTiles.Row.DXVK -> seg(c, cs, LabDxvk.SEGMENTS, if (Settings.labDxvk) 1 else 0)
             GeneralTiles.Row.PAGE_SIGN_OUT -> {
                 val now = SystemClock.elapsedRealtime()
                 val armed = signOutArmedAt != 0L && now - signOutArmedAt < ARM_MS

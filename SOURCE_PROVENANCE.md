@@ -271,3 +271,12 @@ aarch64-linux-android target, not installed here. The plugin's source is https:/
 GameNative's PR names the payload revision `7b3af448`, not in the public history, whose described change ("PCM capture defaults to
 off") is master commit fae5e10ab9ca3983d982de4d0f89fe451577049e. Matching the binary to that revision (rebuild + `--check`) is a
 release-preparation item (RELEASE_NOTICES.md). Licence texts: licenses/gnaudio/ (COPYING and NOTICE at fae5e10).
+
+## Opt-in new Proton (proton-11.0-3-arm64ec.wcp), 2026-12-28, TEST BUILDS ONLY
+
+GameNative's Proton 11.0-3 (release proton-11.0-3-20261226), trimmed by tools/trim_proton_i386.py: see
+licenses/proton-gamenative-11.0-3/SOURCE.txt. With it dxvk-3.2.1-gn2-dsf.wcp: system32's d3d11.dll and dxgi.dll (ARM64X) of GameNative's
+https://downloads.gamenative.app/dxwrapper/dxvk-3.2.1-gn2-arm64ec.wcp (SHA-256
+3d04ee1cc0eaf17278ffa7a60649cfe2651a7810eee8f77fdbb49ddd96e51760; source github.com/GameNative/dxvk; zlib/libpng licence, in the
+archive), repacked by DS Forever. Both packed only with -PdsfTestBuild=true (app/src/labwine/assets); tools/build_release.py
+refuses a release APK that carries it.

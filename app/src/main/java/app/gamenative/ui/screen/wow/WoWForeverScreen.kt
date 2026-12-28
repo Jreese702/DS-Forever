@@ -77,6 +77,7 @@ object WoWLauncherState {
 }
 
 private const val CONTAINER_ID = "wow_forever"
+private const val CONTAINER_NAME = "WoW Forever"
 private const val READY_STATUS = "Ready to launch"
 // how long the auto-launch waits for the app's own update check before it goes on without its answer
 private const val APP_CHECK_WAIT_MS = 5_000L
@@ -1507,24 +1508,37 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
     // issue 715: this driver build's own shader cache folder (MESA_SHADER_CACHE_DIR), the old shared one cleared once, a folder a Mesa
     // disk-cache abort marked cleared now (ShaderCache)
     val shaderDir = shaderCacheDir(context, gpu)
-    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx, shaderDir)
-    val container = containerManager.getContainerById(CONTAINER_ID)
+    // THE NEW PROTON (LabWine, test builds, Off by default): GameNative's Proton in its OWN container, unpacked from this APK on its first
+    // start; it cannot be unpacked, or its last starts never reached the world = this start runs our own Proton and container, as always
+    val W = com.jrees.wowcompanion.LabWine
+    val lab = W.begin(context) && installLabWine(context, onStatus)
+    val wine = W.pick(lab, CONTAINER_ID, CONTAINER_NAME, "$PROTON_VERSION-1", PROTON_VERSION, "$PROTON_VERSION.wcp")
+    W.started(wine)
+    if (W.offered(context)) { Timber.i("%s", W.line(wine)); com.jrees.wowcompanion.DiagLog.event("graphics", W.line(wine)) }
+    // DXVK 3.2.1 (LabDxvk, test builds, Off by default): unpacked beside ours on its first start; else ours, as always
+    val D = com.jrees.wowcompanion.LabDxvk
+    val labDxvk = D.begin(context) && installDxvk(context, D.VERSION, D.ASSET, onStatus)
+    D.started(labDxvk)
+    val dxvk = D.version(labDxvk, DXVK_VERSION)
+    if (D.offered(context)) { Timber.i("%s", D.line(dxvk)); com.jrees.wowcompanion.DiagLog.event("graphics", D.line(dxvk)) }
+    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx, shaderDir, wine, dxvk)
+    val container = containerManager.getContainerById(wine.containerId)
     if (container == null) {
-        onStatus("Creating prefix environment (first boot)...")
-        containerManager.createContainer(CONTAINER_ID, config)
+        onStatus(if (wine.lab) "Setting up the new Proton (first start only)..." else "Creating prefix environment (first boot)...")
+        containerManager.createContainer(wine.containerId, config)
     } else {
         container.loadData(config)
         container.saveData()
     }
-    check(containerManager.hasContainer(CONTAINER_ID)) { "Container creation failed. Check system storage and logs." }
+    check(containerManager.hasContainer(wine.containerId)) { "Container creation failed. Check system storage and logs." }
     // Frame generation (board f-frame-gen): Settings' values with the player's own Lossless.dll; Off = armed false, nothing else
     com.jrees.wowcompanion.FrameGen.init(context)
-    containerManager.getContainerById(CONTAINER_ID)?.let { app.gamenative.utils.LsfgVkManager.applyDsForever(it); it.saveData() }
+    containerManager.getContainerById(wine.containerId)?.let { app.gamenative.utils.LsfgVkManager.applyDsForever(it); it.saveData() }
     // which Vulkan driver the game's own processes map (diagnostics only: /proc/<pid>/maps of our uid's processes, a few looks, then none)
     com.jrees.wowcompanion.GraphicsDriver.watch(driverLaunch, context.filesDir, keep = { com.jrees.wowcompanion.Settings.graphicsDriverRan = it },
         forMs = 300_000L, defaultState = { com.jrees.wowcompanion.Settings.graphicsDriverDefaultState = it })
     if (gpu.generic) perfStart(gpu, gfx)
-    return CONTAINER_ID
+    return wine.containerId
 }
 
 /**
@@ -1775,7 +1789,8 @@ private fun shaderCacheDir(context: Context, gpu: GpuProfile): String? = runCatc
     p.dir.path.takeIf { ' ' !in it }
 }.onFailure { Timber.w(it, "Shader cache folder: not made (Mesa's default folder)") }.getOrNull()
 
-private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice, shaderDir: String? = null): JSONObject {
+private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: String, gfx: VideoMemoryChoice, shaderDir: String?,
+                            wine: com.jrees.wowcompanion.LabWine.Pick, dxvk: String): JSONObject {
     val samsungEnv = if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) " FD_DEV_FEATURES=enable_tp_ubwc_flag_hint=1" else ""
     val envVars = "WRAPPER_MAX_IMAGE_COUNT=0 ZINK_DESCRIPTORS=lazy ZINK_DEBUG=compact,deck_emu MESA_SHADER_CACHE_DISABLE=false MESA_SHADER_CACHE_MAX_SIZE=512MB mesa_glthread=true WINEESYNC=0 MESA_VK_WSI_PRESENT_MODE=mailbox TU_DEBUG=${gpu.tuDebug} VKD3D_SHADER_MODEL=6_0 PULSE_LATENCY_MSEC=144$samsungEnv " +
         // b-dxvk-load-crash: DXVK's own warnings into a private log (the container's vars come after DXVKHelper's "none")
@@ -1785,17 +1800,17 @@ private fun containerConfig(gameRoot: File, gpu: GpuProfile, executablePath: Str
         // #56 G1: DXVK's DXGI memory report capped (DXVK_CONFIG; the container's vars come after DXVKHelper's, so this one counts)
         (if (gfx.env.isNotEmpty()) " " + gfx.env else "")
     return JSONObject().apply {
-        put("id", CONTAINER_ID)
-        put("name", "WoW Forever")
+        put("id", wine.containerId)
+        put("name", wine.containerName)
         put("screenSize", gpu.screenSize)
         put("envVars", envVars)
         put("graphicsDriver", "Wrapper")
         put("graphicsDriverVersion", gpu.driver)
         put("graphicsDriverConfig", "version=${gpu.driver},adrenotoolsTurnip=1,resourceType=buffer,bcnEmulation=${gfx.bcn},quality=${gfx.quality}")
         put("displayRenderer", "vulkan")
-        put("dxwrapper", "dxvk-$DXVK_VERSION-1")
-        put("dxwrapperConfig", "version=$DXVK_VERSION-1")
-        put("wineVersion", "$PROTON_VERSION-1")
+        put("dxwrapper", "dxvk-$dxvk-1")
+        put("dxwrapperConfig", "version=$dxvk-1")
+        put("wineVersion", wine.wineVersion)
         put("containerVariant", "bionic")
         // Sound path (the user's pick 2026-12-05, Settings > Performance > Memory): "pulseaudio" (Standard, the default and the driver
         // every container had before) or "gnaudio" (Direct: GNAudio, GameNative PR 2476); written every start so a switch goes both ways
@@ -1828,14 +1843,53 @@ private fun installBundledComponents(context: Context, onStatus: (String) -> Uni
         }
     }
 
-    val dxvkDir = File(ContentsManager.getContentTypeDir(context, ContentProfile.ContentType.CONTENT_TYPE_DXVK), DXVK_VERSION)
-    if (!File(dxvkDir, "profile.json").exists()) {
-        onStatus("Extracting DXVK ARM64...")
-        if (!extractBundledWcp(context, "dxvk-$DXVK_VERSION.wcp", dxvkDir)) Timber.e("Failed to extract DXVK")
-    }
+    if (!installDxvk(context, DXVK_VERSION, "dxvk-$DXVK_VERSION.wcp", onStatus)) Timber.e("Failed to extract DXVK")
 
     ImageFsInstaller.ensureBionicLib(context, ImageFs.find(context).rootDir)
     ContentsManager(context).syncContents()
+}
+
+/** DXVK [version] from this APK's [asset] into the contents' DXVK folder, once; true when it is there */
+private fun installDxvk(context: Context, version: String, asset: String, onStatus: (String) -> Unit): Boolean {
+    val dir = File(ContentsManager.getContentTypeDir(context, ContentProfile.ContentType.CONTENT_TYPE_DXVK), version)
+    if (File(dir, "profile.json").exists()) return true
+    onStatus("Extracting DXVK ARM64...")
+    val ok = extractBundledWcp(context, asset, dir) && File(dir, "profile.json").exists()
+    if (ok) ContentsManager(context).syncContents()
+    return ok
+}
+
+/**
+ * THE NEW PROTON (LabWine.ASSET, test builds only) unpacked into imagefs_shared/proton/<its versionName>, the same place and the same way
+ * as our own Proton ([installBundledComponents]), but into "<folder>.part" first and renamed only after its profile and wine launcher
+ * are there, with LabWine's stamp (the pinned file's hash): a stopped unpack never looks installed and a re-pinned file unpacks again.
+ * Our own Proton's folder is never touched. False = not usable this start (the caller runs our Proton).
+ */
+private fun installLabWine(context: Context, onStatus: (String) -> Unit): Boolean {
+    val W = com.jrees.wowcompanion.LabWine
+    val root = ImageFs.getSharedProtonDir(context)
+    val dir = File(root, W.FOLDER)
+    fun ready(d: File): Boolean = W.installed(File(d, "profile.json").isFile, File(d, "bin/wine").exists(),
+        runCatching { File(d, W.STAMP_FILE).readText() }.getOrNull())
+    if (ready(dir)) return true
+    if (!W.shipped(context)) { Timber.w("New Proton: %s is not in this APK", W.ASSET); return false }
+    onStatus("Unpacking the new Proton...")
+    val part = File(root, W.FOLDER + ".part")
+    part.deleteRecursively(); dir.deleteRecursively()
+    part.mkdirs()
+    val ok = runCatching {
+        extractBundledWcp(context, W.ASSET, part) && File(part, "profile.json").isFile && File(part, "bin/wine").exists() && run {
+            File(part, "bin").listFiles()?.forEach { it.setExecutable(true, false); it.setReadable(true, false) }
+            check(W.fixMouse(part)) { "its winex11.so is not the one the mouse fix was made for" }
+            File(part, W.STAMP_FILE).writeText(W.STAMP)
+            part.renameTo(dir)
+        }
+    }.getOrElse { Timber.w(it, "New Proton: unpack failed"); false }
+    if (!ok) part.deleteRecursively()
+    val done = ok && ready(dir)
+    Timber.i("New Proton: %s", if (done) "unpacked into ${dir.name}" else "NOT unpacked")
+    if (done) ContentsManager(context).syncContents()
+    return done
 }
 
 private fun installDriver(context: Context, driverName: String, assetZip: String, onStatus: (String) -> Unit) {

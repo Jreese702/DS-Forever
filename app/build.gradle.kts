@@ -19,6 +19,9 @@ val keystoreProperties: Properties? = if (keystorePropertiesFile.exists()) {
     }
 } else null
 
+// the test-build flag (dsforever's BuildConfig.TEST_BUILD reads the same property): feat/ntsync-test packs the lab Wine only then
+val dsfTestBuild = (findProperty("dsfTestBuild") as String?) == "true"
+
 android {
     namespace = "app.gamenative"
     compileSdk = 36
@@ -183,6 +186,9 @@ android {
         getByName("modern") {
             assets {
                 srcDirs("src/modern/assets", "src/main/assets")
+                // feat/ntsync-test: the new Proton switch's GameNative Proton (com.jrees.wowcompanion.LabWine) only in a TEST build
+                // (-PdsfTestBuild=true, tools/build_release.py --test-build); a release APK never carries it
+                if (dsfTestBuild) srcDir("src/labwine/assets")
             }
         }
     }
@@ -244,8 +250,37 @@ val checkTestDrivers = tasks.register("checkTestDrivers") {
     }
 }
 
+// feat/ntsync-test: the new Proton switch's GameNative Proton (tools/fetch_lab_wine.sh), test builds only, pinned in
+// tools/components-lab-wine.sha256. A wrong file stops a test build; a missing one only warns (the lab then has no W switch:
+// LabWine.shipped). A release build never reads it.
+val labWinePins = rootProject.file("tools/components-lab-wine.sha256")
+val labWineDir = file("src/labwine/assets/bundled_components")
+val checkLabWine = tasks.register("checkLabWine") {
+    val pins = labWinePins
+    val dir = labWineDir
+    val test = dsfTestBuild
+    inputs.file(pins)
+    doLast {
+        if (!test) return@doLast
+        val names = pins.readLines().filter { it.isNotBlank() }.map { it.substringAfter(' ').trim().removePrefix("*") }.toSet()
+        dir.listFiles()?.filter { it.name !in names }?.let { extra ->
+            require(extra.isEmpty()) { "Unexpected lab Wine files in ${dir.path}: ${extra.joinToString { it.name }}" }
+        }
+        for (line in pins.readLines().filter { it.isNotBlank() }) {
+            val expected = line.substringBefore(' ').lowercase()
+            val f = File(dir, line.substringAfter(' ').trim().removePrefix("*"))
+            if (!f.isFile) {
+                logger.warn("DS Forever: no lab Wine ${f.name} (no \"Proton: New (test)\" switch): run tools/fetch_lab_wine.sh")
+                continue
+            }
+            val actual = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+            require(actual == expected) { "${f.name} is $actual, not the pinned lab Wine $expected (tools/components-lab-wine.sha256)" }
+        }
+    }
+}
+
 tasks.configureEach {
-    if (name.startsWith("merge") && name.endsWith("Assets") && !name.contains("Test")) dependsOn(checkSessionBridge, checkTrimmedProton, checkTestDrivers)
+    if (name.startsWith("merge") && name.endsWith("Assets") && !name.contains("Test")) dependsOn(checkSessionBridge, checkTrimmedProton, checkTestDrivers, checkLabWine)
     if (name == "preModernReleaseBuild") {
         doFirst {
             require(listOf("WC_KEYSTORE", "WC_KEYSTORE_PASS", "WC_KEY_ALIAS", "WC_KEY_PASS").all {

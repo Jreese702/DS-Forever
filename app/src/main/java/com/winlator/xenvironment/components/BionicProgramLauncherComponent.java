@@ -112,20 +112,50 @@ public class BionicProgramLauncherComponent extends GuestProgramLauncherComponen
     @Override
     public void start() {
         synchronized (lock) {
-            stop();
-            if (wineInfo.isArm64EC())
-                extractEmulatorsDlls();
-            else
-                extractBox64Files();
-            if (preUnpack != null) preUnpack.run();
-            pid = execGuestProgram();
-            Log.d("BionicProgramLauncherComponent", "Process " + pid + " started");
-            PluviaApp.setKeepAlive(true);
+            synchronized (startState) { startingThread = Thread.currentThread(); }
+            try {
+                stop();
+                if (wineInfo.isArm64EC())
+                    extractEmulatorsDlls();
+                else
+                    extractBox64Files();
+                if (preUnpack != null) preUnpack.run();
+                pid = execGuestProgram();
+                Log.d("BionicProgramLauncherComponent", "Process " + pid + " started");
+                PluviaApp.setKeepAlive(true);
+            } finally {
+                java.util.List<BionicProgramLauncherComponent> stops;
+                synchronized (startState) {
+                    startingThread = null;
+                    stops = new java.util.ArrayList<>(deferredStops);
+                    deferredStops.clear();
+                }
+                for (BionicProgramLauncherComponent component : stops) {
+                    try {
+                        component.stop();
+                    } catch (RuntimeException e) {
+                        Log.e("BionicProgramLauncherComponent", "Deferred stop failed", e);
+                    }
+                }
+            }
         }
     }
 
+    // GameNative PR 2687: a stop asked while another thread still starts the game (unpacking, seconds long) no longer waits for it on the
+    // main thread ("stopped responding"): it is done as soon as that start ends
+    private static final Object startState = new Object();
+    private static Thread startingThread;
+    private static final java.util.List<BionicProgramLauncherComponent> deferredStops = new java.util.ArrayList<>();
+
     @Override
     public void stop() {
+        synchronized (startState) {
+            if (startingThread != null && startingThread != Thread.currentThread()) {
+                if (!deferredStops.contains(this)) deferredStops.add(this);
+                Log.w("BionicProgramLauncherComponent", "Stop requested while " + startingThread.getName() + " is starting the game; it stops once the start ends");
+                return;
+            }
+        }
         synchronized (lock) {
             if (pid != -1) {
                 Process.killProcess(pid);

@@ -83,24 +83,33 @@ object MachineIdentityApply {
         if (WindowsId.sanitize(mode) == WindowsId.ORIGINAL) null else name().takeIf { MachineIdentity.isValidHostname(it) }
 
     /**
+     * feat/ntsync-test: the game's containers - the main one and the Stutter lab's W arm's (GameNative's Wine in its own prefix,
+     * LabWine.CONTAINER_ID). Both get the same identity, so the game sees the same machine under either Wine.
+     */
+    @JvmStatic
+    fun isGameContainer(id: String?): Boolean = com.jrees.wowcompanion.LabWine.isGameContainer(id, MachineIdentity.WOW_CONTAINER_ID)
+
+    /**
      * Hostname for the shim, only for the WoW container; null otherwise (shim keeps old behaviour). The mode is the one this start's
      * [applyToContainer] applied (the registry and the shim always agree), else the setting.
      */
     @JvmStatic
     fun shimHostname(context: Context, container: Container?): String? {
-        if (container == null || container.id != MachineIdentity.WOW_CONTAINER_ID) return null
+        if (container == null || !isGameContainer(container.id)) return null
         return hostnameFor(appliedMode ?: chosenMode(context)) { identity(context).computerName }
     }
 
     /** Applies the chosen identity to the WoW container only; other containers stay as they are. */
     @JvmStatic
     fun applyToContainer(context: Context, container: Container?) {
-        if (container == null || container.id != MachineIdentity.WOW_CONTAINER_ID) return
+        if (container == null || !isGameContainer(container.id)) return
         val mode = chosenMode(context)
         appliedMode = mode
         val wineDir = File(container.rootDir, ".wine")
         val result = try {
-            val changed = if (mode == WindowsId.ORIGINAL) applyOriginal(wineDir, ContainerFiles.lowerDir(container))
+            // feat/ntsync-test: Original in the W arm's container = OUR prefix pack's values ([SHIPPED]), never GameNative's base
+            // (another MachineGuid / ProductId): the same "Original" machine as the main container's
+            val changed = if (mode == WindowsId.ORIGINAL) applyOriginal(wineDir, originalBase(container.id, ContainerFiles.lowerDir(container)))
                           else applyToPrefix(wineDir, identity(context))
             Timber.i("Windows ID %s applied to prefix, %d value(s) changed", WindowsId.label(mode), changed)
             WindowsId.result(changed)
@@ -153,6 +162,10 @@ object MachineIdentityApply {
             ?: SHIPPED[t.key to t.name]
         raw?.let { WineRegText.Edit(t.key, t.name, it) }
     }
+
+    /** the base whose values Original puts back: the container's own lower prefix, but none (= [SHIPPED]) in the W arm's (pure) */
+    @JvmStatic
+    fun originalBase(id: String?, lower: File?): File? = if (id == com.jrees.wowcompanion.LabWine.CONTAINER_ID) null else lower
 
     /**
      * ORIGINAL (v2.3.3's shared identity): [wineDir]/system.reg's identity values back to the base prefix's ([baseWine], the thin

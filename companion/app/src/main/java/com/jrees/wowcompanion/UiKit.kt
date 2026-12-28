@@ -623,7 +623,9 @@ object UiKit {
             return
         }
         val e = minOf(edge, r.width() / 2f, r.height() / 2f)
-        if (!(e > 0f)) return // an empty or inverted box: the tile loops below would never advance
+        // an empty, inverted or nearly flat box: the tile loops below would never advance, or run a million times (issue 153, a player's
+        // "stopped responding" on 1.0.66: the main thread 5 s in here, under the start screen's pop-up squeezed to a sliver)
+        if (!(e >= 1f)) return
         c.save()
         c.clipRect(r.left, r.top + e, r.right, r.bottom - e)
         var y = r.top + e

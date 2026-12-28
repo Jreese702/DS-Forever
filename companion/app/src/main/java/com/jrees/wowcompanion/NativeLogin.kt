@@ -545,7 +545,7 @@ object NativeLogin {
         // the HARD backstop (test10: in the world with "Sign-in didn't work" still up): the world is past the login screen, always
         markPastLogin("in the world")
         docAt = now                                     // issue 722: the documents flow ([worldTraffic] waits for them to stop too)
-        if (!reachedWorld) { reachedWorld = true; worldWord.reset() }
+        if (!reachedWorld) { reachedWorld = true; worldWord.reset(); LabWine.reached(); LabDxvk.reached() }
         worldWordSay(worldWord.doc(type, now))
         // a file the client read goes at the world, at once (a re-login file's return is worldBack's)
         if (active && consumed && !outOfWorld) { logEvent("login.txt: in the world, deleting"); clear() }

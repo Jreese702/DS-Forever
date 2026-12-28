@@ -486,7 +486,7 @@ public class ExternalController {
         }
         InputDevice device = event.getDevice();
         if (device == null) return 0.0f;        // #292 tests: a device gone (unplugged mid-event) has no range: centred, never a crash
-        InputDevice.MotionRange range = device.getMotionRange(axis, event.getSource());
+        InputDevice.MotionRange range = device != null ? device.getMotionRange(axis, event.getSource()) : null;   // GameNative PR 2687
         if (range != null) {
             float flat = range.getFlat();
             float value2 = historyPos < 0 ? event.getAxisValue(axis) : event.getHistoricalAxisValue(axis, historyPos);

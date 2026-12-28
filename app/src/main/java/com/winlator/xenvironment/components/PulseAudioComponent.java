@@ -110,9 +110,18 @@ public class PulseAudioComponent extends EnvironmentComponent {
         }
     }
 
+    /** GameNative PR 2687: a press while the session is already stopping is ignored, not a crash (RejectedExecutionException) */
+    private void execute(String action, Runnable task) {
+        try {
+            singleThreadExecutor.execute(task);
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            Timber.tag("PulseAudioComponent").w("Ignoring %s: the component is already stopped", action);
+        }
+    }
+
     @Override
     public void start() {
-        singleThreadExecutor.execute(() -> {
+        execute("start", () -> {
             Timber.tag("PulseAudioComponent").d("Starting...");
             killAllPulseAudioProcesses();
             startPulseAudio();
@@ -122,7 +131,7 @@ public class PulseAudioComponent extends EnvironmentComponent {
 
     @Override
     public void stop() {
-        singleThreadExecutor.execute(() -> {
+        execute("stop", () -> {
             Timber.tag("PulseAudioComponent").d("Stopping...");
             killAllPulseAudioProcesses();
             isPaused.set(false);
@@ -132,7 +141,7 @@ public class PulseAudioComponent extends EnvironmentComponent {
     }
 
     public void pause() {
-        singleThreadExecutor.execute(() -> {
+        execute("pause", () -> {
             if (!isPaused.get()) {
                 if (!isPauseResumeRunning.get()) {
                     isPauseResumeRunning.set(true);
@@ -152,7 +161,7 @@ public class PulseAudioComponent extends EnvironmentComponent {
     }
 
     public void resume() {
-        singleThreadExecutor.execute(() -> {
+        execute("resume", () -> {
             if (isPaused.get()) {
                 if (!isPauseResumeRunning.get()) {
                     isPauseResumeRunning.set(true);

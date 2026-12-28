@@ -20,6 +20,7 @@ object Settings {
     fun init(c: Context) {
         if (prefs == null) prefs = c.applicationContext.getSharedPreferences("settings", Context.MODE_PRIVATE)
         migrate()
+        LabDxvk.shipped(c); LabWine.shipped(c)                                          // read once: Settings' Proton row asks with no context
         // issue 56 (12-19): the Video memory cap back on once on the 12 GB Thors ([vramCapOnce]); the RAM is read first (idempotent)
         runCatching {
             if (prefs?.contains(VRAM_ONCE) == false) {
@@ -433,6 +434,22 @@ object Settings {
         get() = GraphicsDriver.resolve(prefs?.getString(GraphicsDriver.KEY, null), GraphicsDriver.duoDefault, graphicsDriverDefaultState,
             watching = GraphicsDriver.launched?.byDefault == true)
         set(v) { if (v != graphicsDriver || !graphicsDriverPicked) { prefs?.edit()?.putString(GraphicsDriver.KEY, v.id)?.apply(); changed() } }
+
+    /** THE NEW PROTON (LabWine; test builds that carry it, Off by default), from the next Play; its starts since the world was last reached */
+    var labWine: Boolean
+        get() = prefs?.getBoolean(LabWine.KEY, false) ?: false
+        set(v) { if (v != labWine) { prefs?.edit()?.putBoolean(LabWine.KEY, v)?.putInt(LabWine.KEY_TRIES, 0)?.apply(); changed() } }
+    var labWineTries: Int
+        get() = prefs?.getInt(LabWine.KEY_TRIES, 0) ?: 0
+        set(v) { prefs?.edit()?.putInt(LabWine.KEY_TRIES, v)?.commit() }
+
+    /** DXVK 3.2.1 (LabDxvk; test builds that carry it, Off by default), from the next Play */
+    var labDxvk: Boolean
+        get() = prefs?.getBoolean(LabDxvk.KEY, false) ?: false
+        set(v) { if (v != labDxvk) { prefs?.edit()?.putBoolean(LabDxvk.KEY, v)?.putInt(LabDxvk.KEY_TRIES, 0)?.apply(); changed() } }
+    var labDxvkTries: Int
+        get() = prefs?.getInt(LabDxvk.KEY_TRIES, 0) ?: 0
+        set(v) { prefs?.edit()?.putInt(LabDxvk.KEY_TRIES, v)?.commit() }
 
     /** the player picked a graphics driver (else the device's default applies) */
     val graphicsDriverPicked: Boolean get() = prefs?.contains(GraphicsDriver.KEY) == true

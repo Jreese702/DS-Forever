@@ -3514,6 +3514,7 @@ if WC.pad and type(WC.pad.secureRow) == "function" then
         if TB(function() return InCombatLockdown() end) == true then return end
         pcall(btn.SetAttribute, btn, "type", nil)
         pcall(btn.SetAttribute, btn, "item", nil)
+        pcall(btn.SetAttribute, btn, "unit", nil)
     end
     local function qiPre(btn)
         if qiArm then return end                        -- the tap's second edge: the first decided
@@ -3530,7 +3531,8 @@ if WC.pad and type(WC.pad.secureRow) == "function" then
             return GetItemCount(si.id)
         end) or 0
         if not si or have <= 0 then qiArm = { qid = p.id, why = "No item" }; return end
-        if not pcall(function() btn:SetAttribute("type", "item"); btn:SetAttribute("item", "item:" .. si.id) end) then
+        if not pcall(function() btn:SetAttribute("type", "item"); btn:SetAttribute("item", "item:" .. si.id)
+                btn:SetAttribute("unit", type(WC.place) == "table" and WC.place.unit(si.id) or nil) end) then      -- issue 758
             qiArm = { qid = p.id, why = "Refused" }; qiClear(btn); return
         end
         qiArm = { qid = p.id, item = si.id }
