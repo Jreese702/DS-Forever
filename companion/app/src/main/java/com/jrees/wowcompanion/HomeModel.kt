@@ -333,7 +333,7 @@ object HomeBKeep {
 
     /**
      * issue 765, B AFTER A ROOM (the user's pick 2026-12-26 "Short pause"; PadMap m255): B closed a room in a fight at [leftAt]. For
-     * [FOLLOW_MS] Home's own B leaves the big controller alone and follows the add-on's switch, which ignores B for 2 s: the picture and
+     * [FOLLOW_MS] Home's own B leaves the big controller alone and follows the add-on's switch, which ignores B for 1 s (m257): the picture and
      * the buttons never disagree
      */
     const val FOLLOW_MS = 4_000L

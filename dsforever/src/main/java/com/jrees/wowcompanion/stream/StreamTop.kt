@@ -1438,8 +1438,34 @@ class StreamTop(private val activity: Activity, private val shell: Shell) : Surf
             if (pad.key(e.keyCode, down)) sendPad()
             return true
         }
-        return false
+        return hardKey(e)
     }
+
+    /** the PC keys a connected keyboard holds down now */
+    private val hardHeld = HashSet<Int>()
+
+    /**
+     * A KEYBOARD CONNECTED TO THE HANDHELD while streaming (issue 766: "the keyboard did nothing at all ... it was connected to the Thor
+     * and I was streaming from the PC"): the Chat room's while it shows ([SetupBridge.roomKey]), else the PC's game gets the key. By the
+     * key's place (its scan code = the PC keyboard's), so the PC's own layout says which letter it is. StreamKeys' rule stays: Alt, the
+     * Windows and F keys are never sent. The key is never logged (a password may be typed)
+     */
+    private fun hardKey(e: KeyEvent): Boolean {
+        if (!com.jrees.wowcompanion.HardKeys.real(e.device)) return false
+        val x = e.scanCode + 8
+        val down = e.action == KeyEvent.ACTION_DOWN
+        if (!down && x in hardHeld) { hardHeld.remove(x); keys?.key(x, false); return true }
+        if (SetupBridge.roomKey(e)) return true
+        val k = keys ?: return false
+        val vk = XToVk.vk(x) ?: return false                  // the volume keys and such stay Android's
+        if (k.blocked(vk) || !down) return false
+        hardHeld.add(x)
+        k.key(x, true)
+        return true
+    }
+
+    /** the window lost the keys: what the keyboard held comes up on the PC (its release would never arrive here) */
+    fun hardRelease() { for (x in hardHeld.toList()) try { keys?.key(x, false) } catch (_: Throwable) {}; hardHeld.clear() }
 
     /** the bottom screen's Stream settings holds the pad now; on the change the PC's pad lets go (no press stays down there) */
     private fun bandHolds(): Boolean {

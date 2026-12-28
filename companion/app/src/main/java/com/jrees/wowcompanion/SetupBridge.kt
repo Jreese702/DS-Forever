@@ -113,6 +113,12 @@ object SetupBridge {
         return live
     }
 
+    /** issue 766: a connected keyboard's key goes past the Chat room first ([HardKeys]); set by the companion's host, main thread */
+    @Volatile var roomKeys: (android.view.KeyEvent) -> Boolean = { false }
+
+    /** every window's key path (the game's, the stream's, the bottom screen's): true = the Chat room took it. Never throws into it */
+    fun roomKey(e: android.view.KeyEvent): Boolean = try { HardKeys.real(e.device) && roomKeys(e) } catch (_: Throwable) { false }
+
     /**
      * THE DS MENU'S ZL / ZR (single screen mode, the 1536 pass 2): a room on the menu's stage owns the triggers now (they step room to
      * room from the app's own reader), so both are held back from the game - their keys (PopupHold.holdsKey's [trigger]) and their pull

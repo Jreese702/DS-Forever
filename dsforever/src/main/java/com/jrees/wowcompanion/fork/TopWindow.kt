@@ -256,6 +256,7 @@ internal class TopWindow(private val activity: Activity, private val screen: DsF
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         com.jrees.wowcompanion.PadDiag.bottomKey(event, typing)
         if (com.jrees.wowcompanion.StartKeys.route(event)) return true
+        if (com.jrees.wowcompanion.SetupBridge.roomKey(event)) return true          // issue 766: a connected keyboard, the Chat room
         return super.dispatchKeyEvent(event)
     }
 

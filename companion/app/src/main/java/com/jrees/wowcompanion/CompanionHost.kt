@@ -11,6 +11,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -4892,6 +4893,17 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // the launcher's key callback asks (main thread); the host only weakly (a static never keeps it: Weakly.kt)
         val me = java.lang.ref.WeakReference(this)
         SetupBridge.roomShoulders = { me.get()?.let { h -> !h.shell.hostGone() && DirectPad.healthy && h.roomTabsLive() } == true }
+        SetupBridge.roomKeys = { e -> me.get()?.let { h -> !h.shell.hostGone() && h.chatRoomKey(e) } == true }
+    }
+
+    /** issue 766: a connected keyboard's key: the Chat room's while it shows with nothing of ours over it, else the game's */
+    private fun chatRoomKey(e: KeyEvent): Boolean {
+        if (!::chatView.isInitialized) return false
+        val open = room == Room.CHAT && chatView.isShown &&
+            !(::interactView.isInitialized && interactView.visibility == View.VISIBLE) &&
+            !(::dialogView.isInitialized && dialogView.covers()) && !(::pauseView.isInitialized && pauseView.isOpen) &&
+            !(::radialView.isInitialized && radialView.isOpen)
+        return chatView.hardKey(e, open)
     }
 
     /** the guest id of the room whose tab row L / R step now, or null ([RoomTabsPad.idOf]: the room shown) */

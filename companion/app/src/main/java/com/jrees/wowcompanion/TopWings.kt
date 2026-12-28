@@ -108,6 +108,26 @@ object TopWings {
         if (first && dir > 0 && !shown) update("origin")
     }
 
+    private var bandW = 0
+    private var bandH = 0
+    /** the band's size where [bandOrigin] is read: another size = the pieces' boxes on it, so their ways and sizes, are worked out again */
+    fun bandSize(w: Int, h: Int) {
+        if (w == bandW && h == bandH) return
+        bandW = w; bandH = h; dirtyPaths = true
+    }
+
+    /** the band's whole rise (bottom px), known before its first frame: the ways are right from the start (they were built on a stock
+     *  value first, then again inside the first slide) */
+    fun bandTravel(px: Float) {
+        if (px > 1f && kotlin.math.abs(px - travel) > 0.5) { travel = px.toDouble(); dirtyPaths = true }
+    }
+
+    /** the pieces' ways worked out NOW, afresh at every fight's start, from the band as it stands at rest (HomeView, before the fight's look touches it) */
+    fun spots() {
+        if (!drawing() || ensureLayer() == null) return
+        dirtyPaths = !buildPaths(clock())
+    }
+
     // ---------------------------------------------------------------- the clock
 
     private var sigma = 0.0

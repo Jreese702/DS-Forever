@@ -49,6 +49,16 @@ class SocialRequestsTest {
         assertEquals(2, rows.map { it.id }.toSet().size)
     }
 
+    /** issue 764 (so20): the row says which kind of request it is; the sender's name stays hidden */
+    @Test fun aRequestSaysItsKind() {
+        val m = SocialModel()
+        m.apply(doc("me", JSONObject().put("view", "requests").put("rows", true).put("n", "Me").put("codes", so16)), 0L)
+        m.apply(doc("requests", JSONObject().put("n", 3).put("list", JSONArray().put(JSONObject().put("rk", 1).put("kind", "game"))
+            .put(JSONObject().put("rk", 2).put("kind", "bnet")).put(JSONObject().put("rk", 3)))), 0L)
+        assertEquals(listOf("In-game friend request", "Battle.net friend request", "Friend request"), m.rows(Tab.REQUESTS).map { it.label })
+        assertTrue(m.rows(Tab.REQUESTS).all { it.actName == null })
+    }
+
     @Test fun acceptAndDeclineOnARequestDeclineAskedFirst() {
         val m = model()
         val r = m.rows(Tab.REQUESTS)[0]
@@ -111,7 +121,7 @@ class SocialRequestsTest {
 
     @Test fun theWordsHaveEsAndFr() {
         val es = JSONObject(java.io.File(i18nDir(), "es.json").readText()); val fr = JSONObject(java.io.File(i18nDir(), "fr.json").readText())
-        for (w in listOf("Recent Allies", "Friend Requests", "Friend request", "No friend requests", "No recent allies",
+        for (w in listOf("Recent Allies", "Friend Requests", "Friend request", "In-game friend request", "Battle.net friend request", "No friend requests", "No recent allies",
                 "Decline this friend request?", "Today", "1 day ago", "Activity", "Last met", "Pinned", "Accept", "Decline", "Loading")) {
             assertTrue("es: $w", es.getJSONObject("plain").has(w)); assertTrue("fr: $w", fr.getJSONObject("plain").has(w))
         }

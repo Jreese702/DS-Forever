@@ -1871,6 +1871,9 @@ private fun installLabWine(context: Context, onStatus: (String) -> Unit): Boolea
     val dir = File(root, W.FOLDER)
     fun ready(d: File): Boolean = W.installed(File(d, "profile.json").isFile, File(d, "bin/wine").exists(),
         runCatching { File(d, W.STAMP_FILE).readText() }.getOrNull())
+    // test 1705 unpacked it as "11.0-3-arm64ec": ContentsManager names a Proton "proton-<its versionName>" and looks for that folder, so
+    // no container could be made ("Container creation failed"); that copy goes (about 300 MB)
+    File(root, W.FOLDER.removePrefix("proton-")).takeIf { it.isDirectory }?.deleteRecursively()
     if (ready(dir)) return true
     if (!W.shipped(context)) { Timber.w("New Proton: %s is not in this APK", W.ASSET); return false }
     onStatus("Unpacking the new Proton...")

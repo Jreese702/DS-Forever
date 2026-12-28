@@ -1868,6 +1868,49 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
      */
     fun ownsStart(): Boolean = board != Board.NONE
 
+    // ---------------------------------------------------------------- a connected keyboard (issue 766: HardKeys)
+
+    private val hard = HardKeys()
+    private var deadKey = 0           // an accent waiting for its letter (a layout's dead key)
+
+    /** a connected keyboard's key; [open] = the room shows with nothing over it. True = it was the room's, the game never gets it */
+    fun hardKey(e: KeyEvent, open: Boolean): Boolean {
+        val down = when (e.action) { KeyEvent.ACTION_DOWN -> true; KeyEvent.ACTION_UP -> false; else -> return false }
+        val typing = board == Board.KEYS
+        // while the game is not there to send to (its login screen: a password), no key is the room's
+        val act = hard.key(e.keyCode, down, e.repeatCount, e.unicodeChar, e.isShiftPressed, e.isCtrlPressed || e.isMetaPressed,
+            open && sendEnabled, typing)
+        if (act == HardKeys.Act.GAME) return false
+        if (act == HardKeys.Act.NOTHING) return true
+        if (linkOpen) setLinkPick(false)
+        if (keyboard.voiceShown) { if (act == HardKeys.Act.STOP) press("PAD2"); return true }       // the voice page: Esc is its B
+        when (act) {
+            HardKeys.Act.START -> { deadKey = 0; setBoard(Board.KEYS); pad.focus = Focus.Field }
+            HardKeys.Act.SEND -> if (typed.isBlank()) setBoard(Board.NONE) else keyboard.hardSend()
+            HardKeys.Act.STOP -> setBoard(Board.NONE)
+            HardKeys.Act.BACK -> keyboard.hardBack()
+            HardKeys.Act.DELETE -> keyboard.hardDelete()
+            HardKeys.Act.LEFT -> keyboard.hardMove(-1)
+            HardKeys.Act.RIGHT -> keyboard.hardMove(1)
+            HardKeys.Act.HOME -> keyboard.hardMove(Int.MIN_VALUE)
+            HardKeys.Act.END -> keyboard.hardMove(Int.MAX_VALUE)
+            HardKeys.Act.NEXT -> stepType(1)
+            HardKeys.Act.PREV -> stepType(-1)
+            HardKeys.Act.CHAR -> hardChar(e.unicodeChar)
+            else -> {}
+        }
+        showTyped()                    // the caret moves without a change of the words
+        afterAct()
+        return true
+    }
+
+    private fun hardChar(u: Int) {
+        if (u and android.view.KeyCharacterMap.COMBINING_ACCENT != 0) { deadKey = u and android.view.KeyCharacterMap.COMBINING_ACCENT_MASK; return }
+        val c = if (deadKey != 0) android.view.KeyCharacterMap.getDeadChar(deadKey, u).takeIf { it != 0 } ?: u else u
+        deadKey = 0
+        if (c in 32..0xFFFF) keyboard.hardChar(c.toChar())
+    }
+
     /** one controller key, from the addon's relay or from this window's own key events */
     /** issue 606's feature: a button let go (the direct route only): A's release types a held letter, or its accent picker is up */
     fun onPadUp(k: String) { if (board == Board.KEYS) { keyboard.release(k); invalidate() } }

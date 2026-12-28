@@ -125,6 +125,24 @@ class ChatKeyboard(c: Context, swap: Boolean = true, signIn: Boolean = false, vo
         return edit(keyOf(button)) { keys.press(button, it) }
     }
 
+    // issue 766: a connected keyboard's keys, with the same rules as the board's own (the caret, a selection, autocorrect, the limit)
+    fun hardChar(ch: Char) { pickGone(); edit(null) { keys.pressKey(ChatKeys.Key.Ch(ch), it).let { a -> if (a is ChatKeys.Act.Text) ChatKeys.Act.Text(it + ch) else a } } }
+    fun hardBack() { pickGone(); edit(ChatKeys.Key.Back) { keys.pressKey(ChatKeys.Key.Back, it) } }
+    fun hardDelete() {
+        pickGone()
+        val t = text(); caret.sync(t); fix = null
+        val before = caret.before(t); val after = caret.after(t)
+        if (caret.hasSel) put(before + after, before.length) else if (after.isNotEmpty()) put(before + after.drop(1), before.length)
+    }
+    /** the caret one step ([by] = -1 / 1), or to an end ([by] = Int.MIN_VALUE / MAX_VALUE) */
+    fun hardMove(by: Int) {
+        pickGone()
+        val t = text(); caret.sync(t)
+        placeCaret(when (by) { Int.MIN_VALUE -> 0; Int.MAX_VALUE -> t.length; else -> caret.at + by })
+    }
+    fun hardSend() { pickGone(); edit(ChatKeys.Key.Send) { keys.pressKey(ChatKeys.Key.Send, it) } }
+    private fun pickGone() { if (aHeld) finishHold(typeIt = true); if (keys.pick != null) keys.press("PAD2", text()) }
+
     /** the key a button presses (A: the cursor's), for the edit's own rules (a selection, autocorrect, its undo) */
     private fun keyOf(button: String): ChatKeys.Key? = when (button) {
         "PAD1" -> keys.key

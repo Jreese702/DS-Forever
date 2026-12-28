@@ -110,7 +110,7 @@ local WC = _G.WowCompanion
 if type(WC) ~= "table" or type(WC.S) ~= "function" or type(WC.send) ~= "function" then return end
 local S, SN, CALL = WC.S, WC.SN, WC.CALL
 
-local SOV = "so19"   -- so19: Recent Allies also lists the people of this session's groups (issue 755); so18: the game's social window opens only when it can be hidden (Interact i203; the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"); so17: Recent Allies no longer asks the game for fresh data (a protected call: the "blocked" dialog on test 1648); the 40 pick slots slide down a long list (swdn / swup on the two retired Who columns 34-35: no game action), Battle.net friends read up to 500 (a player with 207 lost 7); so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
+local SOV = "so20"   -- so20: a friend request says its kind, in-game or Battle.net (issue 764); so19: Recent Allies also lists the people of this session's groups (issue 755); so18: the game's social window opens only when it can be hidden (Interact i203; the user, 2026-12-22: "did you fix the top menus opening when touching the bottom buttons bug?"); so17: Recent Allies no longer asks the game for fresh data (a protected call: the "blocked" dialog on test 1648); the 40 pick slots slide down a long list (swdn / swup on the two retired Who columns 34-35: no game action), Battle.net friends read up to 500 (a player with 207 lost 7); so16: friend requests (Accept / Decline, anonymous rows) + Recent Allies, on four retired Who columns (issues 692 + 624); so15: Leave Group - the room code "leave" (appended: column 39) runs the game's own leave-party call while in a group (a player's report on 1.0.39); so14: the guild MOTD is not read during a fight or a chat messaging lockdown (this client BLOCKS GetMOTD then: ADDON_ACTION_BLOCKED, the user on 1.0.18-test6: "a ton of lua errors"); the last one read is kept; so13: a Battle.net friend is invited by their game account (C_BattleNet.InviteFriend); bump on every change; the app shows it, so a stale build is visible
 
 local MAX_GROUP = 40        -- a raid
 local MAX_FRIENDS = 100     -- the game's cap on character friends
@@ -633,7 +633,14 @@ local function readInvite(i, shape)
                 shape[k] = ok and type(v) or "threw"
             end
         end
+        -- so20 (issue 764, "Got friend request, but cannot see the name" ... "This was an in game friend request"): the game types the
+        -- sender's name as protected text for EVERY kind of request, so the kind is what can be said: sent to a character in this game
+        -- (the Title level) or to a Battle.net account
+        local lvl = TN(function() return info.friendLevel end)
+        local E = type(Enum) == "table" and Enum.BattleNetFriendLevel
+        local title = type(E) == "table" and E.Title or nil
         return { id = TN(function() return info.inviteID end), ts = TN(function() return info.creationTimestamp end),
+                 kind = lvl and title and (lvl == title and "game" or "bnet") or nil,
                  note = TS(function() return info.message end) or TS(function() return info.note end) }
     end
     if type(_G.BNGetFriendInviteInfo) == "function" then
@@ -668,7 +675,7 @@ local function collectRequests()
         if r and r.id then
             seen[r.id] = true
             if not rkOf[r.id] then reqSeq = reqSeq + 1; rkOf[r.id] = reqSeq end
-            local row = { rk = rkOf[r.id], note = cut(r.note, MAX_NOTE) }
+            local row = { rk = rkOf[r.id], kind = r.kind, note = cut(r.note, MAX_NOTE) }
             -- a time stamp in seconds since 1970 (anything else is not shown)
             if now and r.ts and r.ts > 1e9 and r.ts <= now + 86400 then row.days = math.max(0, math.floor((now - r.ts) / 86400)) end
             row._c = { req = r.id, rk = row.rk }

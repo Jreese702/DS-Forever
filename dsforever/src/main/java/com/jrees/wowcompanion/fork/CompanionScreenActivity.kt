@@ -150,6 +150,7 @@ class CompanionScreenActivity : Activity(), HostShell {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         com.jrees.wowcompanion.PadDiag.bottomKey(event, typing)
         if (com.jrees.wowcompanion.StartKeys.route(event)) return true
+        if (com.jrees.wowcompanion.SetupBridge.roomKey(event)) return true          // issue 766: a connected keyboard, the Chat room
         return super.dispatchKeyEvent(event)
     }
 

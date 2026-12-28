@@ -371,12 +371,18 @@ class HomeView(
         castView.onInfoShrink = { infoCheck() }                                 // feat/home-info-block: a cast / L+R makes the block small
         castView.onLine = { fightStrip.invalidate() }                           // the fight strip redraws on every cast / swing change
         infoCheck(instant = true)
-        // ARRIVING MID-FIGHT (the user, 2026-10-01: "going back home by what ever means, engages the combat transition at that time"):
-        // the takeover was already on while Home was hidden, so Home lands at its rest and the combat transition PLAYS from there
+        // ARRIVING MID-FIGHT (the user on test 1705, 2026-12-28: "the animation swoops into place very weirdly"): the page comes in from the
+        // top with the fight's layout already on it, one movement. Since 2026-10-01 Home landed at its rest and the grow PLAYED from there,
+        // under the page's own slide (roomMotionStart): two movements at once. And with In fights = Top screen the Wings took their way
+        // and their size from the band as it was THEN: its spot on a page still above the screen, its size still the room's (not laid
+        // again yet) - they swooped in from nowhere and stayed the wrong size for the whole fight ("the icons do not look right").
+        // So: laid at its rest and placed first (the band's true spot and size: wingsOrigin), then the fight's layout at once
         if (flow.takeover) {
             apply(flow.screen.copy(takeover = false), animate = false)
-            post { if (flow.takeover && isShown && shown?.takeover == false) { grewAt = System.currentTimeMillis(); apply(flow.screen, animate = true) } }
-        } else apply(flow.screen, animate = false)
+            if (width > 0 && frameH > 0f) placeFrame()
+            grewAt = System.currentTimeMillis()                                // as before: B's short grace after the grow
+        }
+        apply(flow.screen, animate = false)
     }
 
     /**
@@ -1147,7 +1153,7 @@ class HomeView(
         if (onBGameWindow?.invoke() == true) return
         if (flow.takeover) {
             val now = System.currentTimeMillis()
-            // issue 765: just after a room closed in this fight the add-on ignores B for 2 s; Home follows its switch ([roomFollow])
+            // issue 765: just after a room closed in this fight the add-on ignores B for 1 s; Home follows its switch ([roomFollow])
             if (fightNow && grow.fighting(now) && HomeBKeep.follows(roomLeftAt, now)) return
             // THE B RULE (the user, 2026-11-23: "our combat ruls where we press B and it grows back downwards"): In fights = Top screen
             // follows Grow's rules - B brings the band back down in a fight too (TopCombatBar.bShrinks), the add-on's secure B hands the
@@ -2914,6 +2920,9 @@ class HomeView(
     private fun wingsOrigin() {
         if (!lent(castView) || !castView.isAttachedToWindow) return
         castView.getLocationOnScreen(wingsLoc)
+        // the page itself on its way in or out (the rooms' motion): the spot where it lands
+        wingsLoc[0] -= Math.round(translationX); wingsLoc[1] -= Math.round(translationY)
+        TopWings.bandSize(castView.width, castView.height)
         val root = castView.rootView
         TopWings.bandOrigin(wingsLoc[0], wingsLoc[1], root.width, root.height)
     }
@@ -3430,6 +3439,8 @@ class HomeView(
             val nb = now[Part.BARS]; val tb = to[Part.BARS]
             if (nb != null && tb != null && nb.top > tb.top) { wingsRestTop = nb.top; wingsAwayTop = tb.top }
             wingsOrigin()
+            if (!wingsRestTop.isNaN()) TopWings.bandTravel(wingsRestTop - wingsAwayTop)
+            TopWings.spots()                                                   // before the band's line leaves it (fightLine, below)
         }
         if (sliding) TopWings.slide(away, clock)
         val appWings = sliding && TopWings.drawing()

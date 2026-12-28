@@ -1629,6 +1629,9 @@ fun XServerScreen(
                 // Let Compose focus system handle keyboard and gamepad navigation/selection while menu is visible.
                 false
             }
+        } else if (isPhysicalKeyboard && !isGamepad && com.jrees.wowcompanion.SetupBridge.roomKey(it.event)) {
+            // DS FOREVER (issue 766): a connected keyboard writes in the Chat room while it shows (HardKeys: Enter starts, Enter sends)
+            true
         } else if (isGamepad && com.jrees.wowcompanion.PopupHold.holdsKey(com.jrees.wowcompanion.SetupBridge.holdsGamePad(),
                 it.event.keyCode, it.event.action == KeyEvent.ACTION_DOWN, com.jrees.wowcompanion.SetupBridge.wheelHolds())) {
             // DS FOREVER (p-auth-keyboard, then the user before 1.0.7: "When clicking on the pop up boxes, it shouldn't send inputs to the

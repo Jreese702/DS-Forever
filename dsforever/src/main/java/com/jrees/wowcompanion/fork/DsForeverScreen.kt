@@ -2497,6 +2497,7 @@ private class HostPresentation(outer: Context, display: Display, private val onR
         // #84 / #147: a press that reaches the bottom window (it holds the focus) never reaches PadFeed or the game
         com.jrees.wowcompanion.PadDiag.bottomKey(event, typing)
         if (com.jrees.wowcompanion.StartKeys.route(event)) return true
+        if (com.jrees.wowcompanion.SetupBridge.roomKey(event)) return true          // issue 766: a connected keyboard, the Chat room
         return super.dispatchKeyEvent(event)
     }
 

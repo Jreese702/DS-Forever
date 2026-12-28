@@ -40,6 +40,11 @@ class StreamActivity : Activity(), StreamTop.Shell {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = top.key(event) || super.dispatchKeyEvent(event)
     override fun dispatchGenericMotionEvent(ev: MotionEvent): Boolean = top.motion(ev) || super.dispatchGenericMotionEvent(ev)
 
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) top.hardRelease()
+    }
+
     override fun back() {
         Streaming.backToChooser?.invoke(this)
         finish()

@@ -112,14 +112,17 @@ def fight_end(L):
     L.execute('COMBAT = false; fire("PLAYER_REGEN_ENABLED"); advance(1); NOW = NOW + 2; tick(0.1); tick(0.5); tick(1); advance(1)')
 
 
-# m255 (issue 765; the user's pick 2026-12-26 "Short pause"): for 2 s after B left a room in a fight a further B does nothing at all; the
+# m255 (issue 765; the user's pick 2026-12-26 "Short pause"): for 1 s (m257, the user 2026-12-28; it was 2) after B left a room in a fight a further B does nothing at all; the
 # hold clock's looks (0.2 s each, the "wchold" driver alone) end the pause
 def paused_b(L, tag):
     r = press(L, "PAD2")
     check(r['acts'] == [] and r['game'] == [] and r['pads'] == [], "%s B right after the room: nothing at all (the pause)" % tag, r)
-    L.execute("""for i = 1, 12 do NOW = NOW + 0.2; for _, d in ipairs(DRIVERS) do if d.st == "wchold" and d.f.a["state-wchold"] ~= "idle" then
-        d.f.a["state-wchold"] = "idle"; runSecure(compileSnippet(d.f.a["_onstate-wchold"], "self, stateid, newstate"), d.f, d.st, "idle") end end end""")
-    check(L.eval('WowCompanionFaceB.a["wc-bq"]') is None, "%s ... over after 2 s" % tag)
+    looks = """for i = 1, %d do NOW = NOW + 0.2; for _, d in ipairs(DRIVERS) do if d.st == "wchold" and d.f.a["state-wchold"] ~= "idle" then
+        d.f.a["state-wchold"] = "idle"; runSecure(compileSnippet(d.f.a["_onstate-wchold"], "self, stateid, newstate"), d.f, d.st, "idle") end end end"""
+    L.execute(looks % 4)
+    check(L.eval('WowCompanionFaceB.a["wc-bq"]') is not None, "%s ... still there at 0.8 s" % tag)
+    L.execute(looks % 1)
+    check(L.eval('WowCompanionFaceB.a["wc-bq"]') is None, "%s ... over after 1 s" % tag)
 
 
 def press(L, key, lt=False, rt=False):

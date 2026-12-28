@@ -68,9 +68,10 @@ local function proxy(raw)
 end
 INVITES = {
     proxy({ inviteID = %d, accountName = "PROTECTED", creationTimestamp = GetServerTime() - 3 * 86400 - 60, friendLevel = 1 }),
-    proxy({ inviteID = %d, accountName = "PROTECTED", creationTimestamp = GetServerTime() - 3600, message = "met you in Deadmines" }),
+    proxy({ inviteID = %d, accountName = "PROTECTED", creationTimestamp = GetServerTime() - 3600, message = "met you in Deadmines", friendLevel = 3 }),
 }
 C_BattleNet = setmetatable({}, { __index = function() return STUB end })
+Enum = setmetatable({ BattleNetFriendLevel = { BattleTag = 1, RealID = 2, Title = 3 } }, { __index = function() return STUB end })
 C_BattleNet.GetFriendInviteInfo = function(i) return INVITES[i] end
 C_BattleNet.AreTitleFriendsEnabled = function() return true end
 C_BattleNet.SendTitleFriendInviteByName = function(n) ADDED[#ADDED + 1] = n end
@@ -156,6 +157,7 @@ doc = (req[-1].get('s') if req else {}) or {}
 rows = doc.get('list') or []
 check(doc.get('n') == 2 and len(rows) == 2, "(2) two requests", doc)
 check(all('n' not in r and 'tag' not in r for r in rows), "(2) the rows are anonymous (no name, no tag)", rows)
+check([r.get('kind') for r in rows] == ["bnet", "game"], "(2) so20: the kind of each request (Battle.net, in-game)", rows)
 check([r.get('days') for r in rows] == [3, 0], "(2) days ago from the time stamp", [r.get('days') for r in rows])
 check(rows and 'note' not in rows[0] and rows[1].get('note') == "met you in Deadmines", "(2) the note only when a plain string", rows)
 check([r.get('slot') for r in rows] == [0, 1] and all(isinstance(r.get('rk'), int) for r in rows), "(2) slots and local row numbers", rows)

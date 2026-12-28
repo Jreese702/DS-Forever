@@ -31,7 +31,7 @@ object LabWine {
     /** the asset (app/src/labwine/assets/bundled_components/, test builds only) */
     const val ASSET = "proton-11.0-3-arm64ec.wcp"
     /** its profile.json's versionName: the folder it unpacks into (ContentsManager.getInstallDir: imagefs_shared/proton/<versionName>) */
-    const val FOLDER = "11.0-3-arm64ec"
+    const val FOLDER = "proton-11.0-3-arm64ec"
     /** the container's wineVersion: GameNative's entry name for that profile (type "Proton" + versionName + versionCode 1) */
     const val WINE_VERSION = "proton-11.0-3-arm64ec-1"
     const val CONTAINER_ID = "wow_forever_labw"

@@ -31,7 +31,7 @@ class LabWineTest {
     @Test fun onIsItsOwnContainer() {
         val p = main(true)
         assertEquals("wow_forever_labw", p.containerId); assertTrue("never the player's prefix", p.containerId != "wow_forever")
-        assertEquals("proton-11.0-3-arm64ec-1", p.wineVersion); assertEquals("11.0-3-arm64ec", p.folder); assertTrue(p.lab)
+        assertEquals("proton-11.0-3-arm64ec-1", p.wineVersion); assertEquals("proton-11.0-3-arm64ec", p.folder); assertTrue(p.lab)
         assertTrue(W.isGameContainer("wow_forever", "wow_forever")); assertTrue(W.isGameContainer("wow_forever_labw", "wow_forever"))
         assertFalse(W.isGameContainer("CUSTOM_GAME_1", "wow_forever")); assertFalse(W.isGameContainer(null, "wow_forever"))
     }
@@ -41,7 +41,7 @@ class LabWineTest {
         val m = re.find(W.WINE_VERSION)!!
         assertEquals(listOf("11.0", "3", "arm64ec", "1"), m.groupValues.drop(2))
         assertTrue(re.matches(W.WINE_VERSION.dropLast(2)))
-        assertEquals(W.WINE_VERSION, ("Proton-" + W.FOLDER + "-1").lowercase())
+        assertEquals("the folder carries the launcher's \"proton-\" (LabFoldersTest runs its lookup)", W.WINE_VERSION, W.FOLDER + "-1")
     }
 
     @Test fun theGateAndTheWayBack() {

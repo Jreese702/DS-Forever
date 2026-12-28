@@ -205,6 +205,10 @@ class SocialModel {
     private fun guildCan(k: String) = parts["guild"]?.optJSONObject("can")?.optBoolean(k, false) ?: false
 
     // ---------------------------------------------------------------- so16: friend requests + Recent Allies
+    /** so20 (issue 764): what a request's row can say without the hidden name: which kind it is (an older add-on sends none) */
+    private fun requestLabel(kind: String?): String = when (kind) {
+        "game" -> "In-game friend request"; "bnet" -> "Battle.net friend request"; else -> "Friend request"
+    }
     /** the friend requests waiting: the requests list's count, else the friends document's (any add-on since so2 sends it) */
     val requestCount: Int get() = parts["requests"]?.optInt("n", 0) ?: parts["friends"]?.optInt("req", 0) ?: 0
     /** the add-on can show the requests list (an older add-on has no `vreq` code: no Requests button) */
@@ -280,7 +284,7 @@ class SocialModel {
             }
             "requests" -> objs(s.optJSONArray("list")).map { q ->
                 val rk = if (q.has("rk")) q.optInt("rk") else null
-                Row(Tab.REQUESTS, "Friend request", null, slotOf(q), false, note = str(q, "note"), reqKey = rk, days = int(q, "days"))
+                Row(Tab.REQUESTS, requestLabel(str(q, "kind")), null, slotOf(q), false, note = str(q, "note"), reqKey = rk, days = int(q, "days"))
             }
             "allies" -> objs(s.optJSONArray("list")).map { a ->
                 Row(Tab.ALLIES, a.optString("n"), a.optString("n"), slotOf(a), a.optBoolean("on", false), level = int(a, "lvl"),
