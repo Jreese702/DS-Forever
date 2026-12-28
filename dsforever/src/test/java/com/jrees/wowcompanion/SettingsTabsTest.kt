@@ -75,7 +75,7 @@ class SettingsTabsTest {
             // the user, 2026-11-14 ("build it"): Windows ID under Game account
             G.ACCOUNT to listOf("Battle.net login", "Game account", "Windows ID", "Battle.net sign-in"),
             // the user's pick 2026-11-23 ("Both (Recommended)"): the opt-in test graphics driver, its own group under Account
-            G.GRAPHICS to listOf("Graphics driver", "Shader cache"),
+            G.GRAPHICS to listOf("Graphics driver", "Proton", "DXVK", "Shader cache"),
             G.HELP to listOf("Problem report", "Reload game UI", "Status"),
             // 2026-11-19: Reset to defaults, four buttons; Support the Project last, under them
             G.RESET to listOf("Reset settings", "Reset layouts", "Reset skills", "Reset everything"),
@@ -220,7 +220,11 @@ class SettingsTabsTest {
             // issue 715's follow-up (12-18): General > Graphics, Shader cache's Clear (inside the launcher)
             listOf("Shader cache") +
             // the owner, 2026-12-22 ("Yes, build it"): Bottom screen > Character
-            listOf("Character picture")
+            listOf("Character picture") +
+            // the owner, 2026-12-28 ("As a test switch", "DXVK 3.2.1 as an option"): General > Graphics, test builds that carry them only
+            listOf("Proton", "DXVK")
+        // neither is shown where this APK does not carry it
+        assertFalse(SettingsTabs.shown(B.PROTON)); assertFalse(SettingsTabs.shown(B.DXVK))
         val now = B.values().flatMap { it.rows }
         // split-hud (the user, 2026-11-17: "we need to split out the Buffs controller UI and XP bar"): one row is three
         val split = before - "Controller bars, buffs and XP" + listOf("Controller UI", "Buffs", "XP bar")
