@@ -134,10 +134,14 @@ class SingleHoldMergeTest {
             listOf(File(fork, "TopWindow.kt"), File(fork, "SingleSub.kt"))).filter { it.isFile }
         assertTrue("the mode's files found", files.size >= 8)
         for (f in files) {
-            val t = f.readText()
+            // a connected keyboard's keys for the Chat room (issue 766) are no pad reader: that one hook may pass, held to it below
+            val t = f.readText().replace("SetupBridge.roomKey(event)", "")
             for (w in listOf("HoldCast", "HoldRelease", "PopupHold", "holdsGamePad", "SetupBridge.room", "forcedMask"))
                 assertFalse("${f.name} reaches $w", t.contains(w))
         }
+        assertTrue("the keyboard hook asks for a real keyboard first", kt("SetupBridge.kt").contains("HardKeys.real(e.device) && roomKeys(e)"))
+        val real = kt("HardKeys.kt").substringAfter("fun real(d: InputDevice?)").substringBefore("\n    }")
+        for (w in listOf("SOURCE_GAMEPAD", "SOURCE_JOYSTICK")) assertTrue("a controller is never a keyboard ($w)", real.contains("!d.supportsSource(InputDevice.$w)"))
         // its windows never take the keys from the launcher's activity (the fire's edges are WinHandler's): never focusable but to type
         val top = File(fork, "TopWindow.kt").readText()
         assertTrue("the top window is not focusable", top.contains("FLAG_NOT_FOCUSABLE"))
