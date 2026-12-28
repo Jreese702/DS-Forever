@@ -326,11 +326,42 @@ check(L.eval('C_QuestLog.SetSelectedQuest ~= nil') and int(L.eval('SELECTS')) ==
 
 check(int(L.eval('SELECTS')) == 0 and int(L.eval('USES')) == 0, "nothing selected, nothing used", (L.eval('SELECTS'), L.eval('USES')))
 src = open(QUESTS, encoding='utf-8').read()
-check('local QV = "q87"' in src and "Does that mean there's no quest active for it?" in src and "q77 THE BAG ITEM'S QUESTS" in src and "q76 THE PLAYER'S OWN PICK IS TOLD" in src,
+check('local QV = "q88"' in src and "Does that mean there's no quest active for it?" in src and "q77 THE BAG ITEM'S QUESTS" in src and "q76 THE PLAYER'S OWN PICK IS TOLD" in src,
       "Quests.lua says q79 (quoting the user), q77's note kept")
 part = src[src.index("-- q77 THE BAG ITEM'S QUESTS"):src.index("WC.questieReset = function()")]
 for bad in ("SetCVar", "SetBinding", "CreateMacro", "EditMacro", "SelectQuestLogEntry", "UseQuestLogSpecialItem", "GetScreen"):
     check(bad not in part, "q77 reads only: no " + bad)
+
+# q88 (issue 767): the bags are asked for again when the log changed in a way that matters to them
+L = setup()
+L.execute('AGAIN = 0; WowCompanion.bagsAgain = function() AGAIN = AGAIN + 1 end; LOG = {}')
+
+
+def later(L):
+    L.execute('NOW = NOW + 1.5; runTimers(NOW)')
+    return L.eval('AGAIN')
+
+
+fire(L, "QUEST_LOG_UPDATE")
+first = later(L)
+check(status(L, '752, "Red Burlap Bandana", 0, 2') == "none=", "q88: before the log has loaded: none")
+L.execute('LOG = { {id = 153, title = "Red Leather Bandanas"} }; OBJ = { [153] = { { type = "item", text = "Red Burlap Bandana: 3/15" } } }')
+for _ in range(5):
+    fire(L, "QUEST_LOG_UPDATE")
+check(later(L) == first + 1, "q88: the log arrives (five events in a burst): the bags are asked for ONCE", L.eval('AGAIN'))
+check(status(L, '752, "Red Burlap Bandana", 0, 2').startswith("log=153|"), "q88: ... and the item now names its quest")
+L.execute('OBJ[153][1].text = "Red Burlap Bandana: 4/15"')
+fire(L, "QUEST_LOG_UPDATE")
+check(later(L) == first + 1, "q88: only a count changed: the bags are left alone (no work on every kill)", L.eval('AGAIN'))
+L.execute('FIGHT = true; LOG[2] = { id = 200, title = "More Bandanas" }')
+fire(L, "QUEST_ACCEPTED")
+check(later(L) == first + 1, "q88: in a fight: nothing", L.eval('AGAIN'))
+L.execute('FIGHT = false')
+fire(L, "PLAYER_REGEN_ENABLED")
+check(later(L) == first + 2, "q88: after it: once", L.eval('AGAIN'))
+L.execute('LOG[2] = nil')
+fire(L, "QUEST_TURNED_IN")
+check(later(L) == first + 3, "q88: a quest gone: asked again", L.eval('AGAIN'))
 
 print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
 sys.exit(1 if fails else 0)

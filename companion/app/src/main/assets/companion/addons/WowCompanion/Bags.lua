@@ -1415,6 +1415,7 @@ local function sendSoon(reason)
     -- from one loot all land together and must cost one collect, not five
     C_Timer.After(0, function() sendBags(reason) end)
 end
+WC.bagsAgain = sendSoon                 -- issue 767: Quests asks for the bags again when the log its items were matched to changed
 
 -- a controller press changes only the cursor / menu, not the bags: send the new ctl ALONE, a light "bagsctl" document (the bags
 -- lag, tracking 2026-10-22: re-encoding every slot of every bag on each press was most of it), once per frame however many presses

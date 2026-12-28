@@ -174,7 +174,7 @@ check(spk(Q)[33] == 1, '... and known once it is', spk(Q))
 Q = game(spoken=False)
 check(set(spk(Q).values()) == {None}, 'no Spoken: nothing said', spk(Q))
 check(press(Q, 33)[:2] == (False, 'Spoken is not loaded'), 'no Spoken: a press is refused')
-check('local QV = "q87"' in SRC['quests'], 'Quests.lua says q87')
+check('local QV = "q88"' in SRC['quests'], 'Quests.lua says q87')
 
 print("ALL PASS" if fails == 0 else ("%d FAILED" % fails))
 sys.exit(1 if fails else 0)
