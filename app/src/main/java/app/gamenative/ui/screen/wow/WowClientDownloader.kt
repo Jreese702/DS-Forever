@@ -243,7 +243,29 @@ object WowClientDownloader {
     }
 
     /** the staged files over the old ones, in order (the exe last: it makes the folder run this client) */
-    internal fun commit(moves: List<Pair<File, File>>) = moves.forEach { (t, d) -> WowSwitch.move(t, d) }
+    internal fun commit(moves: List<Pair<File, File>>, wait: (Long) -> Unit = { Thread.sleep(it) }, move: (File, File) -> Unit = WowSwitch::move) =
+        moves.forEach { (t, d) -> put(t, d, wait, move) }
+
+    /**
+     * ONE STAGED FILE OVER ITS PLACE (issue 773: a first install ended with "...Wow-ARM64.exe.download -> ...Wow-ARM64.exe", yet the exe
+     * stood in its place, whole): a move that says it failed is looked at. The staged file gone and its place holding a file of the same
+     * size and time = it was moved. The staged file still there = tried again, [MOVE_TRIES] in all. Anything else is the failure it says
+     */
+    private fun put(t: File, d: File, wait: (Long) -> Unit, move: (File, File) -> Unit) {
+        val size = t.length(); val time = t.lastModified()
+        for (n in 1..MOVE_TRIES) {
+            try { move(t, d); return } catch (e: IOException) {
+                Timber.w("commit: try $n of ${d.name}: ${e.javaClass.simpleName}")
+                if (!t.exists()) { if (size > 0 && d.length() == size && d.lastModified() == time) return else throw e }
+                if (n == MOVE_TRIES) throw e
+                wait(300L * n)
+            }
+        }
+    }
+    private const val MOVE_TRIES = 3
+    /** one install or update of the client at a time: a screen made anew while its first install still ran could start a second one, and
+     *  the two shared the staged files' names. The second waits, then finds them in place */
+    private val syncLock = Any()
 
     /** what [switchToLaunch] did */
     sealed class Switch {
@@ -479,7 +501,7 @@ object WowClientDownloader {
     /** an update's refusal when the patch server named no build config */
     const val NO_BUILD_CONFIG = "Blizzard's patch server returned no build"
 
-    private fun sync(gameRoot: File, target: VersionCheckResult, fresh: Boolean, onStatus: (String) -> Unit, stopped: () -> Boolean = { false }) {
+    private fun sync(gameRoot: File, target: VersionCheckResult, fresh: Boolean, onStatus: (String) -> Unit, stopped: () -> Boolean = { false }) = synchronized(syncLock) {
         if (stopped()) throw UpdateStopped()
         val cdn = Cdn(
             servers = CdnHttps.servers(target.remoteCdnServers?.split(' ').orEmpty(), target.remoteCdnHosts),

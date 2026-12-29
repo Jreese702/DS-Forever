@@ -27,7 +27,9 @@ object FigureRules {
      * names itself (TEXTURE), or the face's own shape (BONE: all of the undead men's and two of the night elf women's are in no build).
      */
     class Figure(val text: String, val files: List<FigureNeed>, val choices: List<Int>, val leftOut: List<Int>, val notes: List<String>,
-                 val plain: List<FigureNeed>) : Answer
+                 val plain: List<FigureNeed>,
+                 /** what of [files] the picture cannot be made without: all but what would be in [plain] if it were not here (issue 774) */
+                 val must: Set<FigureNeed> = files.toSet()) : Answer
     /** cannot be drawn (yet). [missing]: files that must be on the device before the rules can answer; empty = no download helps */
     class Refused(val why: String, val missing: List<FigureNeed> = emptyList()) : Answer
 
@@ -214,9 +216,10 @@ object FigureRules {
             layers.forEach { out.append(it).append('\n') }
             for ((t, f) in types.toSortedMap()) out.append("tex $t ${ref(f, FigureKind.TEXTURE)}\n")
             parts.forEach { out.append(it).append('\n') }
+            val must = files.keys.filter { it.kind != FigureKind.BONE }.toSet()
             for (f in own.sorted()) if (!has(f)) plain += FigureNeed(f, FigureKind.TEXTURE) else out.append("file $f ${ref(f, FigureKind.TEXTURE)}\n")
             out.append("turn ${look.turn}\n")
-            return Figure(out.toString(), files.keys.toList(), choices, leftOut, notes, plain)
+            return Figure(out.toString(), files.keys.toList(), choices, leftOut, notes, plain, must)
         }
 
         /** the model's facts, or null when it must come to the device first (all of those are named at once) */

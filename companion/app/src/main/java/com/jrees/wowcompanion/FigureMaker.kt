@@ -99,7 +99,9 @@ class FigureMaker(private val readTable: (Int) -> ByteArray?, private val readFi
         // a helm is left out: is it only not here, or can it never be drawn?
         val lacks = when (val all = FigureRules.dress(look, tables)) {
             is FigureRules.Refused -> all.missing                              // its model itself
-            is FigureRules.Figure -> if (all.leftOut.isEmpty()) all.files.filter { raw(it.file) == null } else emptyList()
+            // never what a picture does without: an undead man's own face shape is in no build of the game, and asking the servers for it
+            // ended the helm's download before it began (issue 774: "some art is not to be had yet. tries again", for good)
+            is FigureRules.Figure -> if (all.leftOut.isEmpty()) all.files.filter { it in all.must && raw(it.file) == null } else emptyList()
         }
         return FigureRules.Refused("slot ${a.leftOut.joinToString()} cannot be shown", (gone + lacks).distinct())
     }

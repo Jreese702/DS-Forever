@@ -305,5 +305,43 @@ check(nacks(W, 'make') == n + 1 and a.get('why') != 'already crafting',
 check(holder(W) == 'npc' and under(W) == 'professions', "[refused] Make Space is up for the refused craft", (holder(W), under(W)))
 check(crafts(W) == 1, "[refused] only the one (refused) CraftRecipe the player pressed for", crafts(W))
 
+# ---------------------------------------------------------------- 9. p35 (issue 771): COOKING A BAG FULL OF MEAT. The slots the reagents
+# leave count: one meat makes one meal, both stack to 20; 14 full stacks of meat and 2 free slots = all 280 at once ("on my pc I need as
+# little as 2 inventory spaces free to cook ~900 items"). Before: 280 meals "need" 14 slots, so Create All opened Make Space.
+COOK = '''C_TradeSkillUI.GetRecipeSchematic = function() return { outputItemID = 2301, quantityMin = 1, quantityMax = 1, reagentSlotSchematics = {
+    { reagentType = 1, required = true, quantityRequired = %d, reagents = { { itemID = 2672 } } } } } end
+C_TradeSkillUI.GetCraftableCount = function() return %d end'''
+
+
+def cook(stacks, junk, need, can):
+    """a kitchen: [stacks] of meat (their sizes), [junk] slots of other things, [need] meat a meal, [can] meals can be made"""
+    w = world()
+
+    w.execute(COOK % (need, can))
+    w.execute('for s = 1, 16 do BAGS[0][s] = nil end')
+    for k, n in enumerate(stacks):
+        w.execute('BAGS[0][%d] = { itemID = 2672, stackCount = %d, quality = 1, iconFileID = 1 }' % (k + 1, n))
+    for k in range(junk):
+        w.execute('BAGS[0][%d] = { itemID = 7300, stackCount = 1, quality = 1, iconFileID = 1 }' % (16 - k))
+    w.execute('fire("TRADE_SKILL_LIST_UPDATE"); fire("BAG_UPDATE_DELAYED"); advance(1)')
+    select_recipe(w)
+    rtap(w, "prof", slot(w, "profctl", "all"))
+    return w
+
+
+for stacks, junk, need, can, ok, short, what in (
+        ([20] * 14, 0, 1, 280, True, 0, "14 stacks of meat, 2 slots free: all 280 at once"),
+        ([20] * 14, 1, 1, 280, True, 0, "1 slot free is enough too: a stack of meat is gone when the first 20 meals are"),
+        ([20] * 14, 2, 1, 280, False, 1, "no slot free: Make Space, 1 slot"),
+        ([20] * 14, 1, 2, 140, True, 0, "2 meat a meal: 140 with 1 slot free"),
+        ([5], 14, 1, 5, True, 0, "a few in one free slot"),
+):
+    W = cook(stacks, junk, need, can)
+    a = ack(W, 'all')
+    if ok:
+        check(crafts(W) == 1 and a.get('ok') is True and a.get('n') == can, "[cook] " + what, (crafts(W), a))
+    else:
+        check(crafts(W) == 0 and a.get('why') == 'bags full' and a.get('need') == short, "[cook] " + what, (crafts(W), a))
+
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

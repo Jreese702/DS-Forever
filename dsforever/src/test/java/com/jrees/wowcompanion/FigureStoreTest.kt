@@ -341,6 +341,11 @@ class FigureStoreTest {
         val w = FigureRulesTest.World(); w.item(1, m = 700, t = 701); w.gear(700, 710); w.paint(701)
         val helm = bare.copy(worn = mapOf(1 to (1 to null)))
         assertEquals(listOf(710), (maker(Pen(), here = { it != 710 }, w = w).make(helm, emptyList()) as FigureMaker.No).missing.map { it.file })
+        // issue 774: an undead man's face shape (600 here) is in no build of the game. With the helm still to be downloaded it was asked for
+        // too, the servers did not know it, and nothing came ("some art is not to be had yet. tries again", for good)
+        assertEquals("the helm alone, never the face shape", listOf(710),
+            (maker(Pen(), here = { it != 710 && it != 600 }, w = w).make(helm, emptyList()) as FigureMaker.No).missing.map { it.file })
+        assertTrue("the helm here: drawn without the shape", maker(Pen(), here = { it != 600 }, w = w).make(helm, emptyList()) is FigureMaker.Made)
         w.item(2, m = 799); val n = maker(Pen(), w = w).make(bare.copy(worn = mapOf(1 to (2 to null))), emptyList()) as FigureMaker.No
         assertTrue(n.missing.isEmpty()); assertFalse(n.again)
     }
