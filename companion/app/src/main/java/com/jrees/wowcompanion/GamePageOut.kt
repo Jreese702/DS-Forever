@@ -106,6 +106,14 @@ object GamePageOut {
     /** the game's memory has moved by at most [STEADY_KB] over this long: no world is loading */
     const val STEADY_MS = 10_000L
     const val STEADY_KB = 64L * 1024
+    /**
+     * issue 56 / 769 (the user's pick 2026-12-29, "Clean up sooner": 33 of 74 closes on 12 GB Thors came in the first 2 minutes in the
+     * world, and players were in it before the 10 s were over, or as the pass had only looked): the big class's character select pass
+     * goes after this long. A world that loads all the same ends it at once ([climbing])
+     */
+    const val STEADY_BIG_MS = 3_000L
+    /** how long the game's memory must stand still at character select on a device of [totalMb] (pure) */
+    fun steadyMs(totalMb: Long): Long = if (big(totalMb)) STEADY_BIG_MS else STEADY_MS
     /** between the probe and the commit: what stays untouched this long is cold */
     const val CHARSELECT_WAIT_MS = 5_000L
     const val WORLD_WAIT_MS = 3_000L
@@ -196,7 +204,7 @@ object GamePageOut {
             rssKb < CHARSELECT_MIN_MB * 1024 -> Wait("small", "the game client's memory ${m(rssKb)} MB < $CHARSELECT_MIN_MB (not at character select yet)")
             rssKb >= AddonSilence.IN_WORLD_MB * 1024 ->
                 Wait("big", "the game client's memory ${m(rssKb)} MB >= ${AddonSilence.IN_WORLD_MB} (the world's size)")
-            !steady -> Wait("moving", "the game client's memory ${m(rssKb)} MB not steady for ${STEADY_MS / 1000} s (within ${STEADY_KB / 1024} MB)")
+            !steady -> Wait("moving", "the game client's memory ${m(rssKb)} MB not steady for ${steadyMs(totalMb) / 1000} s (within ${STEADY_KB / 1024} MB)")
             !signedIn && nowMs - startedAtMs < CHARSELECT_FALLBACK_MS ->
                 Wait("login", "not past the login screen yet (${(nowMs - startedAtMs).coerceAtLeast(0) / 1000} s since Play; " +
                     "the fallback at ${CHARSELECT_FALLBACK_MS / 1000} s)")
@@ -676,7 +684,7 @@ object GamePageOut {
     private var silent = false
     private var pid = 0
     private var pidScanAt = 0L
-    private val trend = Trend()
+    private var trend = Trend()
     // issue 56: the world-load hold ([worldHold]): the world's (re-)entry (uptime ms, 0 = not settled in the world), the game's memory
     // since then, the hold over for this entry
     private val worldTrend = Trend(HOLD_STEADY_MS, HOLD_STEADY_KB)
@@ -824,7 +832,7 @@ object GamePageOut {
         if (unsupported) return
         val started = GameLife.startedAtMs
         if (started != runKey) {                                       // a new game run
-            runKey = started; charselectDone = false; silent = false; pid = 0; pidScanAt = 0L; trend.reset(); checkBackKb = 0L
+            runKey = started; charselectDone = false; silent = false; pid = 0; pidScanAt = 0L; trend = Trend(steadyMs(DeviceTier.totalMb)); checkBackKb = 0L
             charselectSkipNoted = false; worldSkipNotedAt = 0L
             drop.reset(); waitKey = ""; waitWords = ""; waitSince = 0L; waitLines = 0; charselectSummaryNoted = false; worldWaitNotedAt = 0L
             pidWhy = "no game client process of ours yet"; diagPid = 0; diagWords = ""; threadWhy = ""

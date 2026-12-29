@@ -252,7 +252,7 @@ check(L.eval('#SPECS') == L.eval('N'), "... and it is not asked again every tick
 n = L.eval('(function() local n = 0; for _ in pairs(SLOTS.profctl) do n = n + 1 end return n end)()')
 check(n == 40, "the control row still has its 40 columns", n)
 check(L.eval('#TRACE') == 0, "no trace: no binding, macro, CVar or window call", L.eval('#TRACE'))
-check('local PV = "p34"' in SRC and '"Cancel the craft"' in SRC, "the version note quotes the user")
+check('local PV = "p35"' in SRC and '"Cancel the craft"' in SRC, "the version note quotes the user")
 
 print("%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

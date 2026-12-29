@@ -1276,6 +1276,7 @@ class InteractView(context: Context) : View(context) {
                 if (moved || tabTouch.differs(t.id)) tellTab(t)
             }
             hit.startsWith("sel:ahrow ") || hit.startsWith("sel:taxi ") -> selected = hit.substring(4)
+            hit.startsWith("tier:") -> hit.substring(5).split('|').let { p -> send(AhList.CMD, p[1].toInt(), pick = p[0].toInt()) }
             hit.startsWith("bk:") -> bankTap(hit.substring(3))
             hit.startsWith("sel:loot ") -> { selected = hit.substring(4); look(selected!!) }
             hit.startsWith("lt:card ") -> {
@@ -3992,6 +3993,9 @@ class InteractView(context: Context) : View(context) {
                 val np = UiKit.numberPaint(26f, if (mine) Theme.dim else Color.WHITE).apply { textAlign = Paint.Align.RIGHT }
                 c.drawText(Tr.t(t.optInt("count", 0).toString()), row.right - 16f, row.centerY() - (np.ascent() + np.descent()) / 2f, np)
                 if (mine) c.drawText(Tr.t("yours"), row.centerX() + 10f, row.centerY() + 8f, UiKit.bodyPaint(20f, Theme.dim))
+                // Interact i210 (issue 772, "I would like to just click on a stack (or multiple)"): a finger on a tier = all up to that price
+                val tierCell = AhList.cell(-1, act?.let { slotOf(it, "list") } ?: -1, t.optInt("i"))
+                if (!mine && item.has("tier") && tierCell >= 0) hits.add(RectF(row.left, row.top, row.right, min(row.bottom, mk.bottom)) to "tier:${t.optInt("i")}|$tierCell")
                 // the cursor: the tier the quantity starts from (the cheapest that is not yours)
                 if (!mine && !focused) { UiKit.focus(c, row); focused = true }
             }
