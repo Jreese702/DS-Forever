@@ -181,6 +181,16 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private var hasState = false
     /** false while a window owns the pad (hudS.bu = 0): the game collapses its HUD and ignores LT/RT/LB/RB */
     private var barsUsable = true
+    /**
+     * A FIGHT'S BUTTONS LOOK THE SAME WHEREVER IT STARTED (the user on test 1706, 2026-12-28: "it like uses just blatantly different icons
+     * without the glyphs. I dont understand why you arent just using the same shit"): Home shows the fight now. A window of the game open
+     * behind a room (every room opens one) keeps [barsUsable] false, and the band - so the top screen's pieces too - drew the game's
+     * collapsed look: smaller, no glyphs, no holds, no trigger layers. In a fight every key is our router's whatever window is open
+     * (PadMap m134), so the collapsed look is wrong then: [collapsed] is false while this holds.
+     */
+    var fightLook = false
+        set(v) { if (field != v) { field = v; setLayer(computeLayer()); invalidate() } }
+    private fun collapsed(): Boolean = !barsUsable && !fightLook
     /** set for the duration of one onDraw from [barsUsable] */
     private var drawCollapsed = false
     /** the right stick's eighth (0 = top, clockwise), -1 at rest: the radial's pointed-at place */
@@ -2415,7 +2425,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
     private fun computeLayer(): Int {
         // a window (NPC dialog, bags, any menu) owns the pad: the game ignores the modifiers
         // (holdbindings.lua IsLeft/RightModifierDown, targeting) and shows the base bar collapsed
-        if (!barsUsable) return N
+        if (collapsed()) return N
         // hold to talk's pop-up: LB / RB are its chat tabs, not the band's shoulder layers
         if (talkPanel != null) return N
         val swap = hud?.swapT == true
@@ -2895,7 +2905,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         CastDiag.note(grey, if (lastRxMs == 0L) -1L else now - lastRxMs, h.ok, empty, barsUsable, diagEOff(h), diagUOff())
         if (grey) c.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), pGrey)
 
-        drawCollapsed = !barsUsable
+        drawCollapsed = collapsed()
         if (layout != Layout.FULL) {
             val nb = drawBand(c, h, now)
             if (grey) c.restore()
@@ -4126,7 +4136,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val stale = CastStale.stale(now, lastRxMs, lastBeatMs)
         val empty = h.layers.all { l -> l.all { it == null || it.empty } }
         val grey = stale || (!h.ok && empty)
-        drawCollapsed = !barsUsable
+        drawCollapsed = collapsed()
         var next = Long.MAX_VALUE
         val save = c.save()
         try {
@@ -4166,8 +4176,8 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val cx = if (left) TRIG_X * ps else width - TRIG_X * ps
         val on = chordIconsOn()
         chipRect.set(cx - hw, cy - hh, cx + hw, cy + hh)
-        if (left) triggerOrIcon(c, "${padSet()}_ltrigger", barsUsable && padLt, 255, if ((on and ClassChord.ICON_ZL) != 0) chordIcon(true) else null)
-        else triggerOrIcon(c, "${padSet()}_rtrigger", barsUsable && padRt, 255, if ((on and ClassChord.ICON_ZR) != 0) chordIcon(false) else null)
+        if (left) triggerOrIcon(c, "${padSet()}_ltrigger", !collapsed() && padLt, 255, if ((on and ClassChord.ICON_ZL) != 0) chordIcon(true) else null)
+        else triggerOrIcon(c, "${padSet()}_rtrigger", !collapsed() && padRt, 255, if ((on and ClassChord.ICON_ZR) != 0) chordIcon(false) else null)
     }
 
     /**
@@ -4249,7 +4259,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
         val restA = ((1f - k) * 255f).toInt(); val midA = (k * 255f).toInt()
         // under the bumpers (fading out while both are held)
         if (restA > 0) {
-            val litL = barsUsable && padLt; val litR = barsUsable && padRt
+            val litL = !collapsed() && padLt; val litR = !collapsed() && padRt
             val on = chordIconsOn()
             chipRect.set(TRIG_X * ps - hw, cy - hh, TRIG_X * ps + hw, cy + hh)
             triggerOrIcon(c, gl, litL, restA, if ((on and ClassChord.ICON_ZL) != 0) chordIcon(true) else null)
@@ -4295,7 +4305,7 @@ class CastView(context: Context, private val onCast: (String) -> Unit) : View(co
 
     /** start the fade the moment the pair changes (called from the pad callback and from the draw) */
     private fun noteJoin(now: Long) {
-        val both = barsUsable && padLt && padRt
+        val both = !collapsed() && padLt && padRt
         if (both == joinTarget) return
         joinFrom = joinValue(now)
         joinTarget = both; joinAtMs = now

@@ -22,7 +22,7 @@ class PreGameGraphicsTest {
         val s = PreGameGraphics.State(limit = 60, render = 720, lowMem = true, smart = false, limitAside = false)
         assertEquals(listOf(PreGameGraphics.Item.LIMIT, PreGameGraphics.Item.RENDER, PreGameGraphics.Item.LOWMEM, PreGameGraphics.Item.SMART), G.items(s))
         assertEquals("not installed: no Smart graphics button", listOf(PreGameGraphics.Item.LIMIT, PreGameGraphics.Item.RENDER, PreGameGraphics.Item.LOWMEM), G.items(s.copy(smart = null)))
-        assertEquals(listOf("Frame limit", "Render size", "Low-memory graphics", "Smart graphics"), PreGameGraphics.Item.values().map { it.label })
+        assertEquals(listOf("Frame limit", "Render size", "Low-memory graphics", "Smart graphics", "Proton", "DXVK"), PreGameGraphics.Item.values().map { it.label })
         assertEquals("the Settings rows' own names", PerformanceTileModel.RENDER_LABEL, PreGameGraphics.Item.RENDER.label)
         assertEquals(PerformanceTileModel.SG_MODE, PreGameGraphics.Item.SMART.label)
     }
@@ -37,6 +37,17 @@ class PreGameGraphicsTest {
         assertEquals("smart mode on: the frame limit's button stays, the line says it is set aside",
             "Frame limit: set aside while smart mode is on", G.note(s.copy(smart = true, limitAside = true)))
         assertTrue(PreGameGraphics.Item.LIMIT in G.items(s.copy(smart = true, limitAside = true)))
+    }
+
+    /** the user, 2026-12-28, locked out by the new Proton: "I cant change it back because those settings are only in game lol" */
+    @Test fun theTestSwitchesAreThereBeforePlayOnlyWhereOffered() {
+        val s = PreGameGraphics.State(limit = 60, render = 720, lowMem = true, smart = true, limitAside = false)
+        assertFalse("a published build", PreGameGraphics.Item.PROTON in G.items(s) || PreGameGraphics.Item.DXVK in G.items(s))
+        val t = s.copy(proton = true, dxvk = false)
+        assertEquals(PreGameGraphics.Item.values().toList(), G.items(t))
+        assertEquals("New (test)", G.value(PreGameGraphics.Item.PROTON, t)); assertEquals("Standard", G.value(PreGameGraphics.Item.PROTON, t.copy(proton = false)))
+        assertEquals("3.2.1 (test)", G.value(PreGameGraphics.Item.DXVK, t.copy(dxvk = true))); assertEquals("Standard", G.value(PreGameGraphics.Item.DXVK, t))
+        assertTrue("ids below Use recommended settings", StartMenu.G0 + PreGameGraphics.Item.values().size <= StartMenu.REC)
     }
 
     @Test fun aPressStepsToTheNextValue() {

@@ -1512,24 +1512,34 @@ private fun prepareLaunch(context: Context, gameRoot: File, detected: GpuProfile
     // start; it cannot be unpacked, or its last starts never reached the world = this start runs our own Proton and container, as always
     val W = com.jrees.wowcompanion.LabWine
     val lab = W.begin(context) && installLabWine(context, onStatus)
-    val wine = W.pick(lab, CONTAINER_ID, CONTAINER_NAME, "$PROTON_VERSION-1", PROTON_VERSION, "$PROTON_VERSION.wcp")
-    W.started(wine)
-    if (W.offered(context)) { Timber.i("%s", W.line(wine)); com.jrees.wowcompanion.DiagLog.event("graphics", W.line(wine)) }
+    var wine = W.pick(lab, CONTAINER_ID, CONTAINER_NAME, "$PROTON_VERSION-1", PROTON_VERSION, "$PROTON_VERSION.wcp")
     // DXVK 3.2.1 (LabDxvk, test builds, Off by default): unpacked beside ours on its first start; else ours, as always
     val D = com.jrees.wowcompanion.LabDxvk
     val labDxvk = D.begin(context) && installDxvk(context, D.VERSION, D.ASSET, onStatus)
     D.started(labDxvk)
     val dxvk = D.version(labDxvk, DXVK_VERSION)
     if (D.offered(context)) { Timber.i("%s", D.line(dxvk)); com.jrees.wowcompanion.DiagLog.event("graphics", D.line(dxvk)) }
-    val config = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx, shaderDir, wine, dxvk)
-    val container = containerManager.getContainerById(wine.containerId)
-    if (container == null) {
-        onStatus(if (wine.lab) "Setting up the new Proton (first start only)..." else "Creating prefix environment (first boot)...")
-        containerManager.createContainer(wine.containerId, config)
-    } else {
-        container.loadData(config)
-        container.saveData()
+    fun configFor() = containerConfig(wineRoot, gpu, "G:\\${product.flavorDir}\\${arm64Exe.name}", gfx, shaderDir, wine, dxvk)
+    fun makeContainer() {
+        val config = configFor()
+        val container = containerManager.getContainerById(wine.containerId)
+        if (container == null) {
+            onStatus(if (wine.lab) "Setting up the new Proton (first start only)..." else "Creating prefix environment (first boot)...")
+            containerManager.createContainer(wine.containerId, config)
+        } else {
+            container.loadData(config)
+            container.saveData()
+        }
     }
+    // the new Proton's container cannot be made (test 1705: every Play failed, and its switch was only in the game): off, and this same
+    // start goes on with our own Proton and container
+    if (wine.lab) {
+        val made = runCatching { makeContainer() }.onFailure { Timber.w(it, "New Proton: its container") }.isSuccess && containerManager.hasContainer(wine.containerId)
+        if (!made) { W.giveUp("its container could not be made"); wine = W.pick(false, CONTAINER_ID, CONTAINER_NAME, "$PROTON_VERSION-1", PROTON_VERSION, "$PROTON_VERSION.wcp") }
+    }
+    if (!wine.lab) makeContainer()
+    W.started(wine)
+    if (W.offered(context)) { Timber.i("%s", W.line(wine)); com.jrees.wowcompanion.DiagLog.event("graphics", W.line(wine)) }
     check(containerManager.hasContainer(wine.containerId)) { "Container creation failed. Check system storage and logs." }
     // Frame generation (board f-frame-gen): Settings' values with the player's own Lossless.dll; Off = armed false, nothing else
     com.jrees.wowcompanion.FrameGen.init(context)

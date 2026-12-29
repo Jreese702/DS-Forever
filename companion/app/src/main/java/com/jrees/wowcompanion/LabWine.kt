@@ -82,6 +82,12 @@ object LabWine {
         return go
     }
 
+    /** this start could not even make its container: off at once, no second try (the start goes on with our own Proton) */
+    fun giveUp(why: String) {
+        Settings.labWine = false; Settings.labWineTries = 0
+        DiagLog.event("graphics", "new Proton: $why: switched off, our own Proton for this start")
+    }
+
     /** what the running game started with (null = no start in this run) */
     @Volatile var launched: Boolean? = null
         private set

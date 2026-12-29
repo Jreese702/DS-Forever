@@ -15,6 +15,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowLooper
 import org.robolectric.shadows.ShadowSystemClock
@@ -23,11 +24,14 @@ import java.time.Duration
 /**
  * A FIGHT THAT STARTS IN A ROOM, In fights = Top screen (the user on test 1705, 2026-12-28: "the animation swoops into place very weirdly and
  * the icons do not look right"; "Blurry or wrong size"): back Home the top screen's pieces have the very places, sizes and ways of a
- * fight that starts on Home, although the page itself is still sliding in, and they stand at their spots at once (no way up played)
+ * fight that starts on Home, although the page itself is still sliding in. And (test 1706: "it like uses just blatantly different icons
+ * without the glyphs"; "it also just appeared when pressiing b, it didnt animate up") they rise from the band once the page has landed, and
+ * look the same whatever game window is still open behind the room
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w1240dp-h1080dp-mdpi")
 @LooperMode(LooperMode.Mode.PAUSED)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WingsRoomFightTest {
     private val app get() = RuntimeEnvironment.getApplication()
     private val W = 1240
@@ -116,6 +120,7 @@ class WingsRoomFightTest {
         return "at ${loc.toList()} ${p.cast.width}x${p.cast.height} ${p.cast.layout} castTop ${c("castTop")} line ${c("bottomLine")} chip $b way $way; ${start(p.home)}"
     }
     private val notes = ArrayList<String>()
+    private fun rise(): List<Double> = List(60) { settle(1); sigma() }
     private fun sigma(): Double = TopWings.sigmaAt(android.view.animation.AnimationUtils.currentAnimationTimeMillis())
 
     @Test fun aFightFromARoomLooksLikeOneFromHome() {
@@ -124,6 +129,7 @@ class WingsRoomFightTest {
         notes += "A rest: " + band(a)
         fight(a.home, true)
         notes += "A fight: " + band(a)
+        val riseHome = rise()
         settle()
         assertTrue(a.home.fightShown())
         val normal = ways()
@@ -142,16 +148,64 @@ class WingsRoomFightTest {
         notes += "B borrowed: " + band(b)
         b.home.land()
         b.home.translationY = -H.toFloat()
-        ShadowLooper.idleMainLooper()
+        var moving = true
+        b.home.arriving = { moving }
+        ShadowLooper.idleMainLooper(); lay(b.home)
+        settle(10)
+        assertEquals("the band waits at its rest while the page comes in", 0.0, sigma(), 0.5)
+        b.home.translationY = 0f; moving = false
+        b.home.fightRise()                                                    // CompanionHost.roomMotionEnd
+        assertTrue("it starts at the band, not at its spot", sigma() < 40.0)
+        val seen = rise()
         val total = TopWings::class.java.getDeclaredField("totalMs").apply { isAccessible = true }.getDouble(TopWings)
-        assertEquals("at their spots at once: no way up under the page's own slide", total, sigma(), 0.5)
-        lay(b.home); settle(20)
-        b.home.translationY = 0f
-        settle(20); lay(b.home)
+        // (Robolectric runs the band's animator in one step; the pieces' own clock past the seam runs by frames in both)
+        for (n in seen.indices) assertEquals("frame $n: the very motion of a fight on Home\n$riseHome\n$seen", riseHome[n], seen[n], 17.0)
+        assertTrue("on its way for some frames: $seen", seen.count { it > 1.0 && it < total - 1.0 } >= 3)
+        assertEquals("and stands at its spot", total, sigma(), 0.5)
+        lay(b.home)
         val fromRoom = ways()
         notes += "B landed: " + band(b)
         assertEquals("the same start\n" + notes.joinToString("\n"), startA, start(b.home))
         assertEquals(normal.keys, fromRoom.keys)
         for ((k, want) in normal) for (i in want.indices) assertEquals("$k value $i: $want / ${fromRoom[k]}\n${notes.joinToString("\n")}", want[i], fromRoom[k]!![i], 1.5f)
+    }
+
+    /** the pieces as the top screen draws them, the game's window open behind the room ([usable] false) or not */
+    private fun picture(p: Page, usable: Boolean): android.graphics.Bitmap {
+        p.cast.update(JSONObject().put("hudS", JSONObject().put("g", 500.0).put("c", true).put("bu", if (usable) 1 else 0)))
+        settle(80)
+        val out = android.graphics.Bitmap.createBitmap(900, 900, android.graphics.Bitmap.Config.ARGB_8888)
+        val c = android.graphics.Canvas(out)
+        for ((n, pc) in WingsPlan.Piece.values().withIndex()) {
+            val src = android.graphics.RectF(); if (!p.cast.wingSrc(pc, src)) continue
+            val x = (n % 3) * 300f; val y = (n / 3) * 300f; val k = minOf(290f / src.width(), 290f / src.height())
+            p.cast.drawWing(c, pc, android.graphics.RectF(x, y, x + src.width() * k, y + src.height() * k), 1_000_000L)
+        }
+        return out
+    }
+
+    @Test fun theSameButtonsWithAGameWindowStillOpen() {
+        val p = page()
+        val out = picture(p, usable = false)
+        fight(p.home, true); settle()
+        val open = picture(p, usable = false); val shut = picture(p, usable = true)
+        assertTrue("the same picture", open.sameAs(shut))
+        assertTrue("out of a fight the game's own collapsed look stays", !out.sameAs(shut))
+    }
+
+    @Test fun bRightAfterTheRoomNeverLeavesItAtRest() {
+        val p = page()
+        p.home.giveBack(); p.home.visibility = View.GONE
+        lay(p.room); lay(p.cast); fight(p.home, true); settle(10)
+        p.home.visibility = View.VISIBLE
+        p.home.arriving = { true }                                            // a motion whose end never comes
+        p.home.borrow(); p.home.land(); lay(p.home)
+        ShadowLooper.idleMainLooper(700, java.util.concurrent.TimeUnit.MILLISECONDS); settle()
+        assertTrue(p.home.fightShown())
+        assertTrue("the fight's page all the same", sigma() > 100.0)
+        // another room opened before the page landed: nothing plays there
+        p.home.giveBack(); p.home.visibility = View.GONE; lay(p.room); lay(p.cast)
+        p.home.visibility = View.VISIBLE; p.home.borrow(); p.home.giveBack(); p.home.visibility = View.GONE
+        settle(); p.home.fightRise()
     }
 }

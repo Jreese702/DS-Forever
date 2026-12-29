@@ -165,7 +165,6 @@ object StartMenu {
      * ([PreGameGraphics.note]: the frame limit set aside while smart mode is on, else "From the next game start")
      */
     private fun drawGraphics(c: Canvas, area: RectF, pressed: Int, hits: ArrayList<Pair<RectF, Int>>, menuButton: RectF) {
-        val bh = StartView.BUTTON_H; val gap = StartView.GAP
         fun down(id: Int) = if (pressed == id) UiKit.Button.DOWN else UiKit.Button.UP
         UiKit.button(c, menuButton, "X", StartView.GLYPH_B, down(CLOSE))
         hits += RectF(menuButton) to CLOSE
@@ -176,6 +175,10 @@ object StartMenu {
         val confirm = PreGameGraphics.confirm()
         val undo = confirm != null
         val lineH = if (confirm != null) LINE_H * 1.6f else LINE_H
+        // a test build's third row (Proton, DXVK): tighter gaps and lower buttons when the full sizes have no room, as the region list
+        val full = PAD * 2 + TITLE_H + StartView.BUTTON_H * (rows + 1) + StartView.GAP * (rows + 1) + lineH
+        val gap = if (full > area.height()) GAP_TIGHT else StartView.GAP
+        val bh = if (full > area.height()) minOf(StartView.BUTTON_H, (area.height() - PAD * 2 - TITLE_H - lineH - gap * (rows + 1)) / (rows + 1)) else StartView.BUTTON_H
         val height = PAD * 2 + TITLE_H + bh + gap + bh * rows + gap * (rows - 1) + gap + lineH
         val top = (area.centerY() - height / 2f).coerceAtLeast(area.top)
         val panel = RectF(area.left, top, area.right, top + height)
@@ -436,6 +439,8 @@ object StartMenu {
     private const val TITLE_SIZE = 52f
     private const val TITLE_H = 90f
     private const val LINE_H = 70f
+    /** the Graphics section's gap when its rows are lowered to fit */
+    private const val GAP_TIGHT = 14f
     /** the confirm line's smallest size (two lines in the section) */
     private const val LINE_SMALL = 20f
     private const val FORGET_ARM_MS = 4000L

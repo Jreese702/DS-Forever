@@ -371,18 +371,32 @@ class HomeView(
         castView.onInfoShrink = { infoCheck() }                                 // feat/home-info-block: a cast / L+R makes the block small
         castView.onLine = { fightStrip.invalidate() }                           // the fight strip redraws on every cast / swing change
         infoCheck(instant = true)
-        // ARRIVING MID-FIGHT (the user on test 1705, 2026-12-28: "the animation swoops into place very weirdly"): the page comes in from the
-        // top with the fight's layout already on it, one movement. Since 2026-10-01 Home landed at its rest and the grow PLAYED from there,
-        // under the page's own slide (roomMotionStart): two movements at once. And with In fights = Top screen the Wings took their way
-        // and their size from the band as it was THEN: its spot on a page still above the screen, its size still the room's (not laid
-        // again yet) - they swooped in from nowhere and stayed the wrong size for the whole fight ("the icons do not look right").
-        // So: laid at its rest and placed first (the band's true spot and size: wingsOrigin), then the fight's layout at once
-        if (flow.takeover) {
-            apply(flow.screen.copy(takeover = false), animate = false)
-            if (width > 0 && frameH > 0f) placeFrame()
-            grewAt = System.currentTimeMillis()                                // as before: B's short grace after the grow
+        // ARRIVING MID-FIGHT: Home comes in at its rest and, once the page has LANDED, the fight's own motion plays, the very one a fight
+        // on Home has ([fightRise]). Until test 1705 it played under the page's own slide, from a wrong spot and size ("the animation swoops
+        // into place very weirdly"); 1706 laid the fight at once ("it also just appeared when pressiing b, it didnt animate up")
+        riseDue = flow.takeover
+        removeCallbacks(riseLate)
+        if (riseDue) {
+            post { if (arriving?.invoke() != true) fightRise() }                // no page motion (motions off, the first show)
+            postDelayed(riseLate, RISE_LATE_MS)                                 // never left at rest
         }
         apply(flow.screen, animate = false)
+    }
+
+    /** Home arrived in a fight and waits at its rest for the page's own motion to land */
+    private var riseDue = false
+    /** the host: Home's page (or the chat's glide over it) is still on its way in */
+    var arriving: (() -> Boolean)? = null
+    private val riseLate = Runnable { fightRise() }
+    private val RISE_LATE_MS = 600L
+    /** the page landed (the host's motions' ends, [borrow]'s own checks): the fight's motion, as a fight that starts on Home plays it */
+    fun fightRise() {
+        if (!riseDue || !lent(castView)) return
+        riseDue = false
+        removeCallbacks(riseLate)
+        if (!flow.takeover) return
+        grewAt = System.currentTimeMillis()
+        apply(flow.screen, animate = isShown)
     }
 
     /**
@@ -392,6 +406,7 @@ class HomeView(
      */
     fun giveBack(keepMap: Boolean = false) {
         holdCancel()                                                      // a hold under way never opens edit mode on a hidden Home
+        riseDue = false; removeCallbacks(riseLate)
         editAwayPark()
         watchB(false)
         setMapPage(HomeMapPages.Page.QUESTS); mapView.worldDone()                 // 2026-11-17: the map controls' sticks, the world's art
@@ -409,6 +424,7 @@ class HomeView(
         }
         if (lent(castView)) {
             castView.away = false                                        // (Top screen's fight: the Cast room draws it again)
+            castView.fightLook = false
             castView.lineAway = false; fightStrip.on = false; castView.onLine = null   // (the fight strip's line: back on the band)
             castView.layout = CastView.Layout.FULL; castView.bottomLine = false; castView.onPadButtons = null
             castView.onClassRadial = null; castView.onClassStick = null; classLayerShow(false)   // the Cast room draws its own radial
@@ -3311,7 +3327,8 @@ class HomeView(
         apply(s, animate = slide && isShown)
     }
 
-    private fun apply(s: HomeScreen, animate: Boolean) {
+    private fun apply(asked: HomeScreen, animate: Boolean) {
+        val s = if (riseDue && asked.takeover) asked.copy(takeover = false) else asked       // at rest until the page has landed ([fightRise])
         val before = shown
         shown = s
         val open = s.full != null && !s.takeover
@@ -3377,6 +3394,8 @@ class HomeView(
             // they get pressed but dimmed when they arent"): Cast's trigger strip under the diamonds (cast 197ec48, DIAMONDS only)
             castView.triggerStrip = true
         }
+        // the full look through the whole arrival too: the pieces rise as they stand
+        if (lent(castView)) castView.fightLook = s.takeover || riseDue || (partyOnHere() && fightShown())      // (Party mode's fight has no takeover)
         partyStripSync(s)
         castStripGate()
         if (lent(mapView)) {

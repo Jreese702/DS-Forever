@@ -59,6 +59,7 @@ class PreGameGraphicsRoomTest {
         FrameGen.init(app)
         app.getSharedPreferences("framegen", android.content.Context.MODE_PRIVATE).edit().clear().commit()
         smartFresh()
+        lab(false)
         SmartGraphics.launched = null
         rootBefore = rootField.get(null)
         System.getenv("GRAPHICS_ART_ROOT")?.let { root -> rootField.set(null, File(root)) }
@@ -73,6 +74,8 @@ class PreGameGraphicsRoomTest {
         RecommendedSettings.reset(); SmartGraphicsMenu.reset(); SmartPresets.reset()
         FrameGen.dllFile()?.delete()
         StartMenu.open = false; StartMenu.canForget = { false }
+        LabWine.testBuild = testBuildBefore
+        for (o in listOf(LabWine, LabDxvk)) o.javaClass.getDeclaredField("shippedMemo").apply { isAccessible = true }.set(null, null)
         smartFresh(); SmartGraphics.launched = null
         SetupBridge.publish(null)
         Tr.setChoice(app, "auto")
@@ -84,6 +87,13 @@ class PreGameGraphicsRoomTest {
 
     /** Smart Graphics found in charge at the last start (a copy in the game): the next start's rule shows its button */
     private fun smartInstalled(on: Boolean) { SmartGraphics.launched = on }
+
+    private val testBuildBefore = LabWine.testBuild
+    /** a test build that carries both files, or a published one */
+    private fun lab(on: Boolean) {
+        LabWine.testBuild = { on }
+        for (o in listOf(LabWine, LabDxvk)) o.javaClass.getDeclaredField("shippedMemo").apply { isAccessible = true }.set(null, on)
+    }
 
     private fun area(): Pair<RectF, RectF> {
         val footY = 1080f - ChooserPanel.MARGIN - ChooserPanel.BUTTON_H
@@ -131,7 +141,7 @@ class PreGameGraphicsRoomTest {
         assertEquals(listOf(PreGameGraphics.Item.LIMIT, PreGameGraphics.Item.RENDER, PreGameGraphics.Item.LOWMEM).map { g(it) },
             menu(null).map { it.second }.filter { it in StartMenu.G0 until StartMenu.G0 + PreGameGraphics.Item.values().size })
         smartInstalled(true)
-        assertEquals(PreGameGraphics.Item.values().map { g(it) }, menu(null).map { it.second }.filter { it in StartMenu.G0 until StartMenu.G0 + PreGameGraphics.Item.values().size })
+        assertEquals(PreGameGraphics.Item.values().take(4).map { g(it) }, menu(null).map { it.second }.filter { it in StartMenu.G0 until StartMenu.G0 + PreGameGraphics.Item.values().size })
         assertTrue("B: back to the Menu", StartMenu.back())
         assertFalse(StartMenu.graphicsOpen); assertTrue(StartMenu.open)
         assertEquals(StartMenu.GRAPHICS, StartMenu.takeCursor()); assertNull(StartMenu.takeCursor())
@@ -139,6 +149,30 @@ class PreGameGraphicsRoomTest {
         StartMenu.press(StartMenu.GRAPHICS)
         StartMenu.open = false
         assertFalse("the Menu shut shuts the section", StartMenu.graphicsOpen)
+    }
+
+    /** the user, 2026-12-28: locked out of the game by the new Proton, its switch only in the game */
+    @Test fun aTestBuildsSwitchesAreHereAndFit() {
+        lab(true)
+        StartMenu.open = true
+        StartMenu.press(StartMenu.GRAPHICS)
+        for (smart in listOf(false, true)) {
+            if (smart) smartInstalled(true)
+            for (rec in listOf(false, true)) {
+                if (rec) StartMenu.press(StartMenu.REC)
+                val hits = menu("graphics_lab_smart_${smart}_rec_$rec")               // (inside the page, nothing overlapping: menu's own checks)
+                for (i in listOf(PreGameGraphics.Item.PROTON, PreGameGraphics.Item.DXVK))
+                    assertTrue("$i: a finger's size", hits.single { it.second == g(i) }.first.height() >= 84f)
+                if (rec) StartMenu.press(StartMenu.REC_UNDO)
+            }
+        }
+        Settings.labWine = true; Settings.labWineTries = 2
+        StartMenu.press(g(PreGameGraphics.Item.PROTON))
+        assertFalse(Settings.labWine); assertEquals(0, Settings.labWineTries)
+        StartMenu.press(g(PreGameGraphics.Item.DXVK))
+        assertTrue(Settings.labDxvk); assertFalse("one switch at a time", Settings.labWine)
+        StartMenu.press(g(PreGameGraphics.Item.DXVK))
+        assertFalse(Settings.labDxvk)
     }
 
     @Test fun eachPressWritesSettingsPerformancesOwnStore() {

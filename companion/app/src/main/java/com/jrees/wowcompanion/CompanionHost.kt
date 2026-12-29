@@ -1200,6 +1200,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         // THE ROOM'S COMBAT CUE (Home; the user: "I want the room that I am in to flash red"): over every room, under the bar and every
         // overlay; it takes no touch
         roomCue = RoomCombatCue(this)
+        homeView.arriving = { roomAnim != null || chatGlideAnim != null }
         content.addView(roomCue, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             .apply { bottomMargin = Strip.TRACKS })                          // P4: the room's frame (Home's reaches lower with the track hidden: trackSync)
         // the user's decision 1 (2026-11-11): the game menu open at the pull keeps the game's pad, the bottom screen locked until it closes
@@ -7368,6 +7369,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
             if (v !== shownView) v.visibility = View.GONE
         }
         roomAnimViews = emptyList()
+        if (room == Room.HOME) homeView.fightRise()                       // landed in a fight: its motion now, as on Home
     }
 
     /** [opening]: from the pane's box ([pane], Home's px) to the frame over Home's [picture]; else from the frame onto the pane */
@@ -7466,6 +7468,7 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
         chatView.translationX = 0f; chatView.translationY = 0f
         homeView.alpha = 1f
         chatView.visibility = if (room == Room.CHAT) View.VISIBLE else View.GONE
+        if (room == Room.HOME) homeView.fightRise()
     }
 
     /** the pane's picture hands over to the room between these two points of the glide's way (0 = the pane's box, 1 = the frame) */
