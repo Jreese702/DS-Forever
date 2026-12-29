@@ -61,4 +61,16 @@ class GamePageOutBigTest {
         assertTrue("passLimit = limit" in gpo)
         assertTrue("if (run.phase == Phase.WORLD) passLimit.done(now, ps.pagedKb, ps.backKb + checkBackKb)" in gpo)
     }
+
+    /** issue 769: the player was in the world before the game's memory had stood still for 10 s, so nothing was cleaned up */
+    @Test fun theBigClassGoesAfterThreeSeconds() {
+        assertEquals(3_000L, GamePageOut.steadyMs(11_265)); assertEquals(3_000L, GamePageOut.steadyMs(15_255))
+        assertEquals("the 8 GB class as it was", 10_000L, GamePageOut.steadyMs(7_400))
+        val t = GamePageOut.Trend(GamePageOut.steadyMs(11_265))
+        t.add(0, 2_100_000); t.add(2_000, 2_110_000); assertFalse(t.steady(2_000))
+        t.add(3_000, 2_110_000); assertTrue(t.steady(3_000))
+        t.add(4_000, 2_300_000); assertFalse("a world loading", t.steady(4_000))
+        assertTrue("not steady for 3 s" in GamePageOut.charselectWait(5_000_000, 11_265, 1, 60_000, true, 2_000_000, false)!!.words)
+        assertTrue("not steady for 10 s" in GamePageOut.charselectWait(1_000_000, 7_400, 1, 60_000, true, 2_000_000, false)!!.words)
+    }
 }
