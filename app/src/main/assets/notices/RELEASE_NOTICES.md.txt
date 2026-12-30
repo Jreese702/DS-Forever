@@ -127,7 +127,7 @@ Polestar, Spoken and Manners pins were brought up to date by PR 628 by divinesit
 | Spoken Places (was Zones) | places-audio/v2.1.0 | SpokenPlacesAudio-2.1.0.zip | 456,216,109 | dc61d74619f40d7f91fa2ab8e547046a43dadac82d6095e07dd82ea335196e4b | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Readables (was Books) | readables-audio/v2.3.0 | SpokenReadablesAudio-2.3.0.zip | 475,448,118 | 7ef8d681a54b8b36c3096763795d45ec85f086df1135a70668f9fe7695bebbfa | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
 | Spoken Bosses (new, opt-in) | bosses-audio/v1.0.0 | SpokenBossesAudio-1.0.0.zip | 157,070,901 | 9d023d923bbf7894d0f92fec025ff99bbfb64cba42b86d1659874f422e1e71d6 | github.com/rusty-key/spoken-wow releases | MIT (Rusty Key) |
-| Manners (was v1.16.3) | v1.17.0 | Manners-v1.17.0.zip | 18,183,933 | 7db00ba6902b752d96d14730ef22b106d8f8c43cb8253f292cbafc81877fb4b7 | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
+| Manners (was v1.17.0) | v1.17.3 | Manners-v1.17.3.zip | 19,601,747 | f28ba0075def0f3f08287f080b0683a7ffad9a9db2f056d6aaead2041a4b74ab | github.com/fpsacha/Manners releases (was CurseForge's CDN) | MIT (Sacha); bundled Ace3, LibStub, LibDataBroker, LibDBIcon, LibRangeCheck, LibSharedMedia (LGPL-2.1), and since 1.15.19 four fonts (Cinzel, Alegreya, MedievalSharp, IM Fell English; SIL OFL 1.1, each licence beside it in its Fonts folder), listed in its THIRD-PARTY-NOTICES.md |
 | Forever Loot Sparkles (optional, off; was v2.2.0) | v2.3.0 | ForeverLootSparkles-v2.3.0-forever.zip | 28,689 | 456214d0ae4a70d8a898c3140ba49c321795c09ca0ddc0f53aaf5260587340f9 | github.com/svengabr/ForeverLootSparkles releases | GPL-3.0-or-later (Sven, "conoar" on CurseForge; LICENSE is the GPL-3.0 text) |
 | Forever Smart Graphics (TEST BUILDS ONLY; was v1.1.0) | v1.1.1 | ForeverSmartGraphics-v1.1.1.zip | 223,284 | bf4394cf607390c0fb35afa887c43a269f90572488d501c4242026346801d505 | github.com/racha/forever-smart-graphics releases | MIT (HouseLegend) |
 | LevelSmith (optional, off; was 1.17.2) | 1.21.2 | LevelSmith-DSForever-1.21.2.zip | 152,984 | b1300cf41da8b59f9c8e63c47d5cab5a73d448c2f69912db38f059db0b175775 | github.com/tsnider92/LevelSmith releases | All rights reserved (Pythagorean): download for your own play, no redistribution; fetched from the author's release on the player's Install, never in the APK |
@@ -153,6 +153,10 @@ C:/dsf-work/thirdparty-review/fsg-1.1.0/REVIEW.md, on the build PC).
 
 Manners' GitHub v1.11.0 asset digest equals the old CurseForge pin's (20dc080b...), so the source move keeps the
 same publisher.
+
+Manners v1.17.3 (2026-12-30, test 1710; was v1.17.0; the owner's pick): GitHub's size and digest from the GitHub API, recomputed
+from one download of the pinned zip, and the package compared with the one before: the same six folders, saved variables and
+licences, no new CVar, binding or macro write, and every name DS Forever uses still there. It adds icon frames for its looks.
 
 Polestar v0.5.1, Manners v1.17.0 and Forever Loot Sparkles v2.3.0 (2026-12-25, test 1701; were v0.5.0.3, v1.16.3 and v2.2.0; the owner's pick): GitHub's sizes and
 digests from the GitHub API, each recomputed from one download of the pinned zip, and each package compared with the one before. The same

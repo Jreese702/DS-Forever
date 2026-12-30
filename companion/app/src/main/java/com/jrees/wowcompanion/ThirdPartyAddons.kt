@@ -290,11 +290,13 @@ object ThirdPartyAddons {
      * v1.17.0 since test 1701 (2026-12-25; the owner's pick): the same six folders and saved variables, every name above still there
      * (moduleWelcome1125 too), no new CVar or macro writes. The key a player gave Manners is now lent per action bar page by a secure
      * frame of its own (SetBindingClick): only keys assigned to Manners, as before. It unpacks to 119 MB.
+     * v1.17.3 since test 1710 (2026-12-30; the owner's pick): the same six folders and saved variables, every name above still there,
+     * no new CVar, binding or macro writes (every such line the same). New icon frames for its looks. It unpacks to 125 MB.
      */
     val MANNERS = Addon(
         id = "manners", title = "Manners", what = "On Smart Y: buffs other players back, and those missing your buff",
-        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.17.0",
-        core = Pkg("v1.17.0", "Manners-v1.17.0.zip", 18_183_933L, "7db00ba6902b752d96d14730ef22b106d8f8c43cb8253f292cbafc81877fb4b7",
+        by = "Sacha", license = "MIT", repo = "fpsacha/Manners", version = "1.17.3",
+        core = Pkg("v1.17.3", "Manners-v1.17.3.zip", 19_601_747L, "f28ba0075def0f3f08287f080b0683a7ffad9a9db2f056d6aaead2041a4b74ab",
             listOf("Manners", "Manners_Achievements", "Manners_Combat", "Manners_MyBuffs", "Manners_Pets", "Manners_Services"),
             follow = follow("v", "Manners-v")),
         space = Regex("""Manners(_\w+)?"""), scan = listOf("Manners"), needs = quoted("MannersPrompt", "macrotext"))
