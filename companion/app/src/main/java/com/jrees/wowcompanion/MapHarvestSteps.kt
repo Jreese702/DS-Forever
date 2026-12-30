@@ -50,9 +50,17 @@ object MapHarvestSteps {
     /** the worldmap recipe's map rects (zones and continents; the terrain step keeps the zone-sized ones) */
     fun zoneRects(job: ArtHarvest.Job): Map<Int, MapHarvest.Rect> = rects(job)
 
-    private fun rects(job: ArtHarvest.Job): Map<Int, MapHarvest.Rect> {
+    /** the continent map [uiMap] lies on, from the same recipe, read once (issue 778: [MapAsks]); null = none (a dungeon) */
+    fun continentOf(ctx: android.content.Context, uiMap: Int): Int? = (contOf ?: runCatching {
+        rects(ctx.assets.open("harvest/worldmap.json").use { JSONObject(it.readBytes().toString(Charsets.UTF_8)) }).mapValues { it.value.c }
+    }.getOrElse { emptyMap() }.also { contOf = it })[uiMap]
+    @Volatile private var contOf: Map<Int, Int>? = null
+
+    private fun rects(job: ArtHarvest.Job): Map<Int, MapHarvest.Rect> = rects(job.recipe("worldmap"))
+
+    private fun rects(recipe: JSONObject): Map<Int, MapHarvest.Rect> {
         val out = LinkedHashMap<Int, MapHarvest.Rect>()
-        val o = job.recipe("worldmap").optJSONObject("rects") ?: return out
+        val o = recipe.optJSONObject("rects") ?: return out
         for (k in o.keys()) {
             val a = o.optJSONArray(k) ?: continue
             if (a.length() < 5) continue

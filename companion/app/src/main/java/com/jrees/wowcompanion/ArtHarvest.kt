@@ -613,6 +613,71 @@ object ArtHarvest {
         } finally { asksOn = false }
     }
 
+    // ------------------------------------------------------------------ Home's map around the player (the 16 GB Thor Max only, issue 778)
+
+    private fun mapsDue(ctx: Context): Boolean = runCatching { MapAsks.dueNow(ctx, root(ctx)) }.getOrDefault(false)
+
+    /**
+     * HOME'S MAP PICTURES AROUND THE PLAYER (issue 778, the owner's pick 2026-12-29, "Build nearby while playing"; [MapAsks]): [asksPass]'s
+     * twin - the same thread, gate and stops ([asksBeside] at each picture) and the same relief after it. Each picture is written as it
+     * is made, in the minimap step's own files, so a stop loses nothing. False = the open failed or nothing was made.
+     */
+    private fun mapPass(ctx: Context): Boolean {
+        val dir = root(ctx)
+        val at = MapAsks.target(ctx) ?: return false
+        val t0 = System.currentTimeMillis()
+        MapAsks.passAt = t0
+        GameFiles.activeBuild(GameFiles.gameRoot(ctx))?.second?.let { MapAsks.noteBuild(it) }
+        val want = MapAsks.batch(at.x, at.y, MapAsks.known(dir, at.c))
+        if (want.isEmpty()) return true
+        val why = "${want.size} pictures, ${DeviceTier.model()}, ${GameLife.minutes(GameLife.calmMs(t0))} after the world or a loading screen"
+        Log.i(TAG, "harvest: map pictures around the player build beside the game ($why); every other step waits for the game to close")
+        MemWatch.note("art beside the game: map pictures start ($why)")
+        var n = 0
+        asksOn = true
+        try {
+            GameFiles.onTables = { checkStop() }
+            val game = try { GameFiles.open(ctx) } finally { GameFiles.onTables = null }
+            if (game == null) {
+                IconAsks.failedFor = GameLife.startedAtMs
+                Log.w(TAG, "harvest: map pictures beside the game: ${GameFiles.lastWhy ?: "the game files could not be read"}; they wait for the game to close")
+                return false
+            }
+            openedFiles = true
+            game.besideGame = { LauncherHooks.gameUp() && !PlayGate.streamingNow() }
+            game.use { g ->
+                val job = Job(ctx, g, dir, "minimap", { _, _ -> })
+                val wdt = g.db2(MapHarvest.DB_MAP)?.rows()?.firstOrNull { it.id == at.c }?.let { g.read(it.int(MapHarvest.MAP_WDT)) }
+                val maid = wdt?.let { MapHarvest.maidMinimap(it) }
+                if (maid == null) {
+                    IconAsks.failedFor = GameLife.startedAtMs
+                    Log.w(TAG, "harvest: map pictures beside the game: continent ${at.c} did not read (${g.lastReadWhy}); they wait for the game to close")
+                    return false
+                }
+                // the step's own list of what it made for this build: it goes on from here once the game is closed
+                val made = job.file("minimap/made.txt")
+                if (runCatching { made.useLines { it.firstOrNull() } }.getOrNull() != g.buildKey) made.writeText(g.buildKey + "\n")
+                tolerant { g.prefetch(want.mapNotNull { maid[it] }, letGo = { letGoAsked() }) }
+                for (k in want) {
+                    checkpoint()
+                    val b = maid[k]?.let { g.blp(it) }
+                    if (b == null) { MapAsks.noteMissing(at.c, k); continue }
+                    b.setHasAlpha(false)
+                    val name = "${at.c}/${MapHarvest.colOf(k)}_${MapHarvest.rowOf(k)}"
+                    job.writeWebp("minimap/$name.webp", b, 82); b.recycle()
+                    made.appendText(name + "\n"); n++
+                }
+            }
+            val l = "art beside the game: map pictures, $n of ${want.size} in ${System.currentTimeMillis() - t0} ms"
+            Log.i(TAG, "harvest: $l; the rest waits for the game to close")
+            MemWatch.note(l)
+            return n > 0
+        } finally {
+            asksOn = false
+            if (n > 0) android.os.Handler(android.os.Looper.getMainLooper()).post { MinimapTiles.refresh() }
+        }
+    }
+
     /**
      * [f]'s failure is not the step's (a prefetch only speeds the reads up: before, runCatching) - but the run's own stops (the pause
      * for the game, the update, a required step due: InterruptedException) still stop it (memory relief 2: runCatching swallowed
@@ -694,7 +759,7 @@ object ArtHarvest {
                         try {
                             // test build 1489 (#361): a required step asked for in game (a new icon) waits for the close too
                             // issue 654: on the 16 GB Thor Max icons asked for in game go back in too ([asksPass]), in small batches
-                            while (PlayGate.gameActiveNow() && !stopping && !besideDue(besideLeft) && !asksDue(app)) Thread.sleep(3_000)
+                            while (PlayGate.gameActiveNow() && !stopping && !besideDue(besideLeft) && !asksDue(app) && !mapsDue(app)) Thread.sleep(3_000)
                         } finally { parkedForGame = false }
                         if (!stopping && !yieldBg && PlayGate.gameActiveNow()) { Log.i(TAG, "harvest: back to the art beside the game"); continue }
                         Log.i(TAG, "harvest: the game is closed, the background art goes on")
@@ -790,6 +855,8 @@ object ArtHarvest {
             if (beside != null && besideDue(true)) throw PausedForGame(if (besidePass(ctx, beside)) "${beside.id} (built beside the game)" else null)
             // issue 654 (the owner's ruling 2026-12-02): on the 16 GB Thor Max the icons asked for in game, a small batch ([asksPass])
             if (asksDue(ctx)) throw PausedForGame(if (asksPass(ctx)) "asked icons (built beside the game)" else null)
+            // issue 778 (the owner's pick 2026-12-29): on the same Thors Home's map pictures around the player ([mapPass])
+            if (mapsDue(ctx)) throw PausedForGame(if (mapPass(ctx)) "map pictures around the player (built beside the game)" else null)
             throw PausedForGame()
         }
         // a CDN hiccup while it fetches the build's tables passes: tried again (HarvestRetry) before the art says it failed
