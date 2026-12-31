@@ -111,25 +111,23 @@ class ChatChecklistTest {
         assertEquals(2, n)
     }
 
-    /** the review (2026-11-16): Home's pane keeps its 40 SHOWN lines, so hidden experience / reputation lines push no whisper out */
-    @Test fun homesTailKeepsItsShownLinesWhateverIsHidden() {
-        ChatFilter.init(store)
-        ChatFilter.character("Korvash-Realm")
-        ChatFilter.toggle("xp")
-        val tail = HomeChatTail(keep = 3, counts = { ChatFilter.shows(it.ch, it.chan) })
-        val lines = org.json.JSONArray()
+    /** issue 775: a busy channel (or hidden experience lines) pushes no whisper, say or party line out of Home's chat or the Chat room */
+    @Test fun aBusyChannelPushesNoWhisperOut() {
+        val tail = HomeChatTail(keep = 12)
         var i = 0
-        fun add(ch: String, text: String) { lines.put(org.json.JSONObject().put("i", ++i).put("ch", ch).put("text", text)) }
-        add("say", "s0"); add("whisper", "w1"); add("say", "s1"); add("party", "p1")
-        repeat(20) { add("xp", "xp$it") }
-        tail.update(org.json.JSONObject().put("s", 7L).put("lines", lines))
-        assertEquals("the newest 3 shown lines stay", listOf("w1", "s1", "p1"), tail.all.filter { ChatFilter.shows(it.ch) }.map { it.text })
-        assertEquals("never more than keep x 4 lines in all: the oldest hidden ones went", 12, tail.all.size)
-        assertEquals("xp11", tail.all.first { it.ch == "xp" }.text)
-        // with nothing hidden it keeps its last [keep] lines, as before
+        fun send(vararg l: Pair<String, String>) = org.json.JSONArray().also { a ->
+            for ((ch, text) in l) a.put(org.json.JSONObject().put("i", ++i).put("ch", ch).put("chan", if (ch == "channel") "Trade - City" else "").put("text", text))
+        }.let { tail.update(org.json.JSONObject().put("s", 7L).put("lines", it)) }
+        send("say" to "s0", "whisper" to "w1", "whisper" to "w2", "party" to "p1")
+        repeat(100) { send("channel" to "t$it") }
+        assertEquals(12, tail.all.size)
+        assertEquals(listOf("s0", "w1", "w2", "p1"), tail.all.filter { it.ch != "channel" }.map { it.text })
+        assertEquals("the newest of the busy channel stay, in order", (92..99).map { "t$it" }, tail.all.filter { it.ch == "channel" }.map { it.text })
+        // one channel alone: its last [keep] lines
         val plain = HomeChatTail(keep = 3)
-        plain.update(org.json.JSONObject().put("s", 7L).put("lines", lines))
-        assertEquals(listOf("xp17", "xp18", "xp19"), plain.all.map { it.text })
+        plain.update(org.json.JSONObject().put("s", 7L).put("lines", org.json.JSONArray().apply { for (k in 1..9) put(org.json.JSONObject().put("i", k).put("ch", "say").put("text", "a$k")) }))
+        assertEquals(listOf("a7", "a8", "a9"), plain.all.map { it.text })
+        assertEquals("Home keeps as many lines as the Chat room", 500, ChatSinceLogin.KEEP)
     }
 
     // ---------------------------------------------------------------- the game's edit box header

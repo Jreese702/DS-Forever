@@ -11,6 +11,11 @@ package com.jrees.wowcompanion
  * sessions up to the old character's last padmap. Legacy lines (s = 0) go at a switch. The UI thread only. Pure.
  */
 class ChatSinceLogin<L> {
+    companion object {
+        /** how many lines the Chat room and Home's pane keep */
+        const val KEEP = 500
+    }
+
     /** the lines shown, oldest first; change them only through [add], [removeAt], [clear] and [loggedOut] */
     val lines = ArrayList<L>()
     private val sessions = ArrayList<Long>()          // each line's session, in step with [lines]
@@ -32,6 +37,25 @@ class ChatSinceLogin<L> {
     fun removeAt(i: Int): L { sessions.removeAt(i); return lines.removeAt(i) }
 
     fun clear() { lines.clear(); sessions.clear() }
+
+    /**
+     * Issue 775 (a player: "sometimes a chat's text will disappear when I back out of the chat room"): at most [keep] lines, and the
+     * line that goes is the oldest of the channel with the MOST lines ([keyOf]), so a busy trade channel never pushes a whisper or the
+     * party's lines out. The Chat room and Home's pane keep the same lines by it. Returns the lines that went
+     */
+    fun trim(keep: Int, keyOf: (L) -> String): List<L> {
+        if (lines.size <= keep) return emptyList()
+        val gone = ArrayList<L>()
+        val n = HashMap<String, Int>()
+        for (l in lines) n.merge(keyOf(l), 1, Int::plus)
+        while (lines.size > keep) {
+            val most = n.values.maxOrNull() ?: break
+            val at = lines.indexOfFirst { n[keyOf(it)] == most }
+            n.merge(keyOf(lines[at]), -1, Int::plus)
+            gone += removeAt(at)
+        }
+        return gone
+    }
 
     /** the game's logout ("bye") or a client restart (the log truncated): everything goes. True when lines went */
     fun loggedOut(): Boolean {

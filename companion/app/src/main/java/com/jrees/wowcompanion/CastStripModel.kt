@@ -251,6 +251,18 @@ object CastStripModel {
         if (ask == 2) return 2 to bar.coerceIn(1, n)
         return 1 to (if (page == 2) bar.coerceIn(1, n) % n + 1 else bar.coerceIn(1, n))
     }
+    /** issue 770 (a player: the second bar sometimes does not come in a fight): what the page showed last, for the problem report -
+     *  [tab] the Home tab laid, [laid] the More bars on it, [noRoom] the placed ones it had no room for; [changes] = times it changed */
+    @Volatile var barsSaid = ""; private set
+    private var barsChanges = 0
+    fun barsLaid(tab: HomeTab, laid: Collection<Int>, noRoom: Collection<Int>) {
+        val s = "now ${tab.word}: " + (if (laid.isEmpty()) "none" else laid.joinToString("+")) + (if (noRoom.isEmpty()) "" else ", no room for ${noRoom.joinToString("+")}")
+        if (s != barsSaid) { barsSaid = s; barsChanges++ }
+    }
+    fun reportLine(l: HomeLayout): String = "Tap-to-cast bars: more bars ${l.moreBars}, the add-on has them ${if (Live.bar?.xl == true) "yes" else "no"}" +
+        (2..BARS).filter { l.moreBars >= it - 1 }.joinToString("") { b -> "; bar $b: " + HomeTab.values().joinToString(", ") { t -> "${t.word} ${l.forTab(t).xdock(b).name}" } } +
+        "; $barsSaid (changed ${barsChanges}x)"
+
     /** the Controller room's bar view of bar [b] (1: "castbar") and back */
     fun xView(b: Int): String = if (b <= 1) "castbar" else "castbar$b"
     fun barOfView(v: String?): Int = when (v) { "castbar2" -> 2; "castbar3" -> 3; else -> 1 }

@@ -11,6 +11,13 @@ class PartyTapsTest {
     private val cfg = PartyModelTest.cfg()
     private val book = listOf("spells" to 3, "spells" to 9)
 
+    /** PadMap m259 (issue 768): LB held, a member tapped = LB's own cell; none from an older add-on */
+    @Test fun lbHeldTapsTheMembersOwnCell() {
+        val c = cfg.copy(pad = cfg.pad.copy(now = listOf(8, 9, 37, 38, 39)))
+        assertEquals(listOf("party" to 8), PartyTaps.now(c, 0)); assertEquals(listOf("party" to 37), PartyTaps.now(c, 2))
+        assertEquals(listOf("party" to 39), PartyTaps.now(c, 4)); assertNull(PartyTaps.now(c, 5)); assertNull(PartyTaps.now(cfg, 0))
+    }
+
     @Test fun cellsFromThePad() {
         // m129: a plate's tap is always its pick cell (the add-on's snippet: off Target, another member the pick, the picked one Touch)
         assertEquals(listOf("party" to 2), PartyTaps.choose(cfg, 2))

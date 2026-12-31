@@ -189,18 +189,19 @@ class PartyShotsTest {
     }
 
     /** P4 / P4Y / P4S: the Controller room on its Party mode tab (the room's 1240 x 935 above the bar) */
-    private fun tab(name: String, ppos: Int, smartY: Boolean, yc: Boolean, pfocus: String = "diam", pright: Int = 0, pset: Int = 1): Bitmap {
+    private fun tab(name: String, ppos: Int, smartY: Boolean, yc: Boolean, pfocus: String = "diam", pright: Int = 0, pset: Int = 1, ptouch: Int = 1, touch: Boolean = false): Bitmap {
         val live = PartyModel.live
         var cfg = JSONObject(cfgJson)
         if (smartY) cfg.getJSONObject("c").getJSONObject("sy").put("on", true)
         if (yc) cfg.getJSONObject("c").put("yc", JSONObject("""{"id":331,"n":"Healing Wave","i":136052}"""))
+        if (touch) cfg.getJSONObject("c").put("touch", JSONObject("""{"id":8004,"n":"Lesser Healing Wave","i":136043,"k":true}"""))
         live.onCfg(PartyModel.parseCfg(cfg)!!, true)
         live.onParty(PartyModel.parseParty(party(3, true, 1))!!, true, 0L)
         GameUi.init(RuntimeEnvironment.getApplication())                  // party_design.md B: the tab shows while Party mode is allowed
         GameUi.setSwitch(GameUi.SW_PMODE, true)
         val v = ControllerView(RuntimeEnvironment.getApplication(), onPadCells = { true })
         v.onPadTabCtl(PadMapModel.parseCtl(JSONObject("""{"type":"padtabctl","c":{"on":true,"view":"party","focus":"buttons","tcur":5,
-            "ppos":$ppos,"pfocus":"$pfocus","pright":$pright,"pset":$pset}}"""))!!)
+            "ppos":$ppos,"pfocus":"$pfocus","pright":$pright,"pset":$pset,"ptouch":$ptouch}}"""))!!)
         val (bmp, c) = page()
         draw(c, v, 0f, 0f, 1240f, 935f)
         save(bmp, name)
@@ -233,6 +234,8 @@ class PartyShotsTest {
         tab("controller_party_tab_y.png", 6, smartY = false, yc = true)
         tab("controller_party_tab_y_smart.png", 6, smartY = true, yc = false, pfocus = "right", pright = 0)
         tab("controller_party_tab_touch.png", 8, smartY = false, yc = false, pfocus = "touch")
+        tab("controller_party_tab_touch_spell.png", 8, smartY = false, yc = false, pfocus = "touch", touch = true)
+        tab("controller_party_tab_touch_hold.png", 8, smartY = false, yc = false, pfocus = "touch", ptouch = 2)
         tab("controller_party_tab_zl.png", 5, smartY = false, yc = false, pset = 2)
         tab("controller_party_tab_reserved.png", 3, smartY = false, yc = false)
     }

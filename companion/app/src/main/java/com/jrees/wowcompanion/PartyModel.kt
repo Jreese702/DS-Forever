@@ -101,6 +101,8 @@ object PartyModel {
         /** PadMap m157: [mhold] = MENU HOLD (a wheel opened by a hold takes the pad's presses while Party mode is on), [pmenu] = the
          *  pet's menu read (the hold on the pet's plate); null = an older add-on: no such action */
         val mhold: Int? = null, val pmenu: Int? = null,
+        /** PadMap m259: LB held, a tap on you / party1..4 (the Touch action at once); empty = an older add-on */
+        val now: List<Int> = emptyList(),
     )
 
     data class Cfg(
@@ -181,7 +183,8 @@ object PartyModel {
         val pt = po?.optJSONObject("ptab")
         val pad = Pad(po?.str("row"), po?.int("pick"), po?.int("on"), po?.int("off"), po?.int("focus"), po?.int("menu"),
             po?.int("resend"), po?.int("pbsel"), ops?.int("remove"), ops?.int("up"), ops?.int("down"), ops?.int("add"), po?.int("mdone"),
-            pt?.str("row"), pt?.int("tab"), pt?.int("slot0"), pt?.int("none"), po?.int("mhold"), po?.int("pmenu"))
+            pt?.str("row"), pt?.int("tab"), pt?.int("slot0"), pt?.int("none"), po?.int("mhold"), po?.int("pmenu"),
+            po?.optJSONArray("now")?.let { a -> (0 until a.length()).map { a.optInt(it, -1) } }?.takeIf { l -> l.size == 5 && l.all { it >= 0 } }.orEmpty())
         Cfg(msg.optString("v", ""), slots, spell(c.optJSONObject("yc")), spell(c.optJSONObject("touch")), spells(c.optJSONArray("spells")),
             sy, pad, spell(c.optJSONObject("b")), ButtonModes.parse(c.optJSONObject("bd")))
     }.getOrNull()

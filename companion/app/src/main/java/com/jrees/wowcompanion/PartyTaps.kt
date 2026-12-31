@@ -27,6 +27,10 @@ object PartyTaps {
         return one(at(p.row, p.pick, i))
     }
 
+    /** PadMap m259 (issue 768; the user, 2026-12-31: "for the LB touch cast we should just borrow what ever the touch input is that gets
+     *  set for party mode"): LB held, member [i] (0 = you, 1..4) tapped: the Touch action on it at once, Party mode on or off */
+    fun now(cfg: PartyModel.Cfg?, i: Int): PartyCells? = cfg?.pad?.let { p -> one(at(p.row, p.now.getOrNull(i))) }
+
     /** the (-) tag: Party mode ON (absolute) */
     fun on(cfg: PartyModel.Cfg?): PartyCells? = cfg?.pad?.let { one(at(it.row, it.on)) }
     /** Home's red disc / leaving Home: Party mode OFF (absolute) */

@@ -45,7 +45,7 @@ class AhTiersShotsTest {
     private fun page(au: JSONObject, cur: String?): JSONObject {
         au.put("tab", "browse").put("money", 6_167_086L).put("cats", JSONArray()).put("search", JSONObject().put("text", "meat"))
         val nav = JSONObject().put("on", cur != null).put("n", 1).apply { if (cur != null) put("cur", cur) }
-        return JSONObject().put("type", "interact").put("iv", "i211").put("auction", au).put("mode", true)
+        return JSONObject().put("type", "interact").put("iv", "i212").put("auction", au).put("mode", true)
             .put("_gt", gameNow()).put("nav", nav).put("pad", JSONObject())
     }
 

@@ -12,6 +12,9 @@ object InteractRows {
         // Interact i179: the mailbox's tabs and Open All are reserved on isell for the session (right after a busy AH every iact column
         // was taken or resting: the user's "The mailbox open all button stays gray")
         "mailtab", "mailopenall" -> "isell"
+        // Interact i212 (issue 782): one item's mail; letters 41-50 on the other row
+        "mailonly" -> if (cmd == "mailonly hi") "ipick" else "isell"
+        "bklook" -> "ipick"                                // Interact i212 (issue 781): a finger's bank slot, its description
         // Interact i180: the letters' two shared cells (a letter's number by the iqty cell first: MailRow)
         "mailrow" -> "isell"
         // Interact i189 (fix/hold-delete-anim): Make Space's fire-at-fill switch, tapped by a TEST build only (MakeSpaceFill)

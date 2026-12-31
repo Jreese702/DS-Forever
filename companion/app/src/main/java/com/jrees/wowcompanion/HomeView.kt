@@ -68,7 +68,7 @@ class HomeView(
     private val auras = HomeAuras()
     private val quests = HomeQuests()
     // the checklist's hidden lines push nothing out; issue 693: what the chat tab open shows (All: the checklist)
-    private val chat = HomeChatTail(counts = { chatView.tabShows(it.ch, it.chan, it.person, it.bounce) })
+    private val chat = HomeChatTail()
     private var pad: JSONObject? = null
     /** the small map's zone band: the game minimap's text (the subzone, else the zone) and the zone's PvP type when sent */
     private var zoneText = ""
@@ -2874,6 +2874,7 @@ class HomeView(
             for (b in 2..CastStripModel.BARS) r.boxes[HomeLayoutSolver.xPart(b)]?.let { x ->
                 xstrip(b).side = if (x.w > w / 2f + 1f) CastStripModel.Side.BOTH else if (x.cx < w / 2f) CastStripModel.Side.LEFT else CastStripModel.Side.RIGHT }
             laidXUnlaid = r.xUnlaid
+            if (renderLook == null && edit == null) CastStripModel.barsLaid(tabNow(s), (2..CastStripModel.BARS).filter { r.boxes[HomeLayoutSolver.xPart(it)] != null }, r.xUnlaid)
             laidPartyInMap = l.party.column == HomeModule.MAP
         }
         val out = LinkedHashMap<Part, RectF>()

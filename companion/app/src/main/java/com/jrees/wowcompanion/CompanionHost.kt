@@ -1675,6 +1675,16 @@ class CompanionHost(base: Context, private val shell: HostShell) : ContextWrappe
                 p.copy(cx = p.cx + (a[0] - b[0]), top = p.top + if (p.classic) 0 else a[1] - b[1])
             }
         }
+        // issue 768 (the user, 2026-12-31): LB held and a finger on a member = Party mode's Touch action on that member
+        lbView.canTap = { i -> PartyTaps.now(PartyModel.live.cfg, i) != null }
+        lbView.onTap = { i ->
+            val cells = PartyTaps.now(PartyModel.live.cfg, i)
+            if (cells == null || !PartyModel.live.tapsAllowed(SystemClock.uptimeMillis())) Log.i("WCHOME", "LB: tap on $i refused (the roster just changed, or no cell)")
+            else {
+                val sent = TapBridge.taps(this, questsPad, cells) { why -> Log.i("WCHOME", "LB: tap on $i not sent: $why") }
+                Log.i("WCHOME", "LB: tap on $i ${if (sent) "sent" else "not sent"} (alone: ${LbMap.tap}, quick tap: ${LbMap.tapWindow ?: "not said"})")
+            }
+        }
         // fix/lbrb-wheels: the FRIENDLY bumper alone (RB while the game swaps its target bumpers), and again when the swap changes
         castView.onShoulders = { lb, rb -> shLb = lb; shRb = rb; lbAloneNow = LbPartyView.friendlyAlone(lb, rb, castView.swapTargets()); lbEval() }
         castView.onSwapTargets = { sw -> lbAloneNow = LbPartyView.friendlyAlone(shLb, shRb, sw); lbEval() }

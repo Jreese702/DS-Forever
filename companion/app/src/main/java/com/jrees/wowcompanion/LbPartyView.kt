@@ -16,7 +16,8 @@ import org.json.JSONObject
  * This is the default controller behavior for selecting a party member to target. We are just visualizing it. This should shift over
  * from party mode if its on.").
  *
- * The game does the targeting (its own LB + A / D-pad bindings); nothing here presses anything. Which button is whose comes from the
+ * The game does the buttons' targeting (its own LB + A / D-pad bindings). A FINGER on a bar does Party mode's Touch action on that
+ * member at once ([onTap], issue 768; its picture stands at the bar's right end). Which button is whose comes from the
  * game's own bindings ([LbMap], PadMap m104's "lbmap"; the user: "read it from the game"). Shown while LB alone is held on Home (CastView's
  * controller reader); Home's panels slide aside as for a wheel (the host's [onSlide]); a press of a mapped button lights its bar.
  * 1.0.19 (the user: "the "L target" text needs to be removed ... at the very top above the player it should show what I am currently soft
@@ -30,6 +31,35 @@ class LbPartyView(context: Context) : View(context) {
     /** fix/menus-fit: where the picture stands on Home as laid now (HomeView.lbPlace, moved into this view's coordinates by the host);
      *  null = the old fixed place (the page's middle, under 1516's top) */
     var place: (() -> LbFit.Place?)? = null
+
+    /** issue 768: a finger on member [i]'s bar (0 = you, 1..4) while LB is held */
+    var onTap: (Int) -> Unit = {}
+    /** whether a bar takes a finger now (the add-on has LB's cells: PartyTaps.now) */
+    var canTap: (Int) -> Boolean = { false }
+    /** the bars as last drawn, by the member's index */
+    private val hits = HashMap<Int, RectF>()
+    private var downI = -1
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downI = if (!held) -1 else hits.entries.firstOrNull { it.value.contains(e.x, e.y) && canTap(it.key) }?.key ?: -1
+                if (downI < 0) return false                              // anywhere else: Home's, as before
+                invalidate()
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val i = downI; downI = -1
+                if (i >= 0 && hits[i]?.contains(e.x, e.y) == true) {
+                    pressedAt[UNITS[i]] = SystemClock.uptimeMillis()
+                    onTap(i)
+                }
+                invalidate()
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> { downI = -1; invalidate() }
+        }
+        return true
+    }
 
     private var held = false
     private var changedAt = 0L
@@ -53,6 +83,7 @@ class LbPartyView(context: Context) : View(context) {
 
     /** fix/lb-home-only: Home is no longer in front (a room, an Interact window, a wheel...): gone at once, no fade back */
     fun drop() {
+        downI = -1
         held = false; fromT = 0f; changedAt = SystemClock.uptimeMillis()
         visibility = GONE
     }
@@ -97,6 +128,7 @@ class LbPartyView(context: Context) : View(context) {
         val s = pl.k
         val boxes = LbFit.bars(pl)
         fun rf(b: LbFit.Box) = RectF(b.l, b.t, b.r, b.b)
+        hits.clear()
         // YOU, with the A glyph, then the four as the game binds them: Up, Left + Right side by side, Down
         bar(c, rf(boxes.getValue("PAD1")), member("player"), "player", LbMap.keyOf("player") ?: "PAD1", a, now, s)
         for (key in listOf("PADDUP", "PADDLEFT", "PADDRIGHT", "PADDDOWN")) {
@@ -110,13 +142,17 @@ class LbPartyView(context: Context) : View(context) {
     /** one member's bar: the button's glyph at its left, the name in the class colour, the level / dead / offline (m129: no health or
      *  mana on the bottom); lit while its press shows */
     private fun bar(c: Canvas, r: RectF, m: PartyModel.Member?, unit: String?, key: String, a: Int, now: Long, s: Float, glyph: Boolean = true) {
-        val pressed = unit != null && (pressedAt[unit]?.let { now - it < PRESS_MS } ?: false)
+        val i = if (m == null) -1 else UNITS.indexOf(unit)
+        val tap = i >= 0 && canTap(i)
+        if (tap) hits[i] = r
+        val pressed = unit != null && (pressedAt[unit]?.let { now - it < PRESS_MS } ?: false) || i >= 0 && downI == i
         UiKit.pressed(c, r, pressed) {
             UiKit.module(c, r, a)
             val gx = r.left + 52f * s; val cy = r.centerY()
             // a player's report (the D-pad by each name, while LB + Up / Down cycles there): the glyph only for a key the game binds
             if (glyph) UiKit.pad(c, glyphOf(key), gx, cy, 64f * s, if (m != null || unit == "player") a else a / 2)
-            val x0 = r.left + 96f * s; val x1 = r.right - 22f * s
+            val x0 = r.left + 96f * s; val x1 = r.right - (if (tap) 72f else 22f) * s
+            if (tap) tapArt(c, r.right - 42f * s, cy, s, a)
             if (m == null) {
                 c.drawText(Tr.t(if (unit == null) "Not bound" else "Empty"), x0, cy + 8f * s, pSmall.apply { alpha = a / 2; textSize = 24f * s })
                 return@pressed
@@ -133,6 +169,15 @@ class LbPartyView(context: Context) : View(context) {
         if (pressed) UiKit.focus(c, r)
     }
 
+    /** what a finger does here: Party mode's Touch action (its spell, or the target ring) */
+    private fun tapArt(c: Canvas, cx: Float, cy: Float, s: Float, a: Int) {
+        val t = PartyModel.live.cfg?.touch
+        val n = c.saveLayerAlpha(cx - 60f * s, cy - 48f * s, cx + 42f * s, cy + 48f * s, a)
+        if (t == null) PartyArt.targetRing(c, cx, cy, 19f * s)
+        else UiKit.spell(c, Icons.get(t.i), cx - 23f * s, cy - 23f * s, 46f * s, if (t.k) UiKit.Spell.KNOWN else UiKit.Spell.LEVEL)
+        c.restoreToCount(n)
+    }
+
     private fun classColour(m: PartyModel.Member): Int {
         m.col?.let { s -> runCatching { return (s.toLong(16) or 0xFF000000L).toInt() } }
         return Theme.classColourOf(m.c)
@@ -140,6 +185,7 @@ class LbPartyView(context: Context) : View(context) {
 
     companion object {
         const val PRESS_MS = 220L
+        private val UNITS = listOf("player", "party1", "party2", "party3", "party4")
         /** 1.0.19: the column's bar width, and how far Home's sides move for it (the column with a margin, half each side) */
         const val COL_W = 300f
         const val SIDE_PX = 340f
@@ -205,7 +251,12 @@ object LbMap {
     @Volatile var swap: Boolean? = null
         private set
 
+    /** PadMap m259: the game's quick-tap window for a modifier button, ms (null = not said) */
+    @Volatile var tapWindow: Int? = null
+        private set
+
     fun update(d: JSONObject) {
+        tapWindow = if (d.has("tapw")) d.optInt("tapw") else null
         swap = if (d.has("swap")) d.optBoolean("swap", false) else null
         tap = d.optString("tap", "").ifEmpty { null }
         tapName = d.optString("tapn", "").ifEmpty { null }

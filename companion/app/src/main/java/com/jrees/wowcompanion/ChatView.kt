@@ -763,10 +763,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
             if (fresh.isEmpty()) return
         }
 
-        while (history.size > KEEP) {
-            val gone = book.removeAt(0)
-            if (gone === selected) select(null)
-        }
+        for (gone in book.trim(KEEP) { ChatFilter.keyOf(it.ch, it.chan) }) if (gone === selected) select(null)
 
         // A dot on the funnel means "something for you arrived where you were not looking". Only whispers and group chat earn one.
         val looking = isShown
@@ -2699,7 +2696,7 @@ class ChatView(c: Context, @Suppress("UNUSED_PARAMETER") onSend: (String) -> Uni
 
     private companion object {
 
-        const val KEEP = 500
+        const val KEEP = ChatSinceLogin.KEEP
 
         /** letters still on their way when the room is left: less than this lands in front of the controller's release, more stays here */
         const val LEAVE_MS = 700L

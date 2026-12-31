@@ -34,6 +34,20 @@ object MailRow {
         }
     }
 
+    /**
+     * Issue 782 (Interact i212): the press that lists only the letters with letter [i]'s item, its number first; [on] = one item's letters
+     * are on show: the press shows every letter again (any number). Null = no cell for it (an older add-on, or a letter past the first 80)
+     */
+    fun only(act: org.json.JSONObject?, i: Int, on: Boolean): AhList.Press? {
+        val lo = act?.optInt("only", -1) ?: -1; val hi = act?.optInt("onlyHi", -1) ?: -1
+        return when {
+            lo >= 0 && on -> AhList.Press("mailonly pick", lo, 1)
+            i in 1..MOST && lo >= 0 -> AhList.Press("mailonly pick", lo, i)
+            i in MOST + 1..2 * MOST && hi >= 0 -> AhList.Press("mailonly hi", hi, i - MOST)
+            else -> null
+        }
+    }
+
     /** whether the command waiting for the game's answer is a press on letter [cmd] */
     fun waiting(pending: String?, cmd: String?): Boolean =
         pending != null && cmd != null && (pending == cmd || ((pending == LO || pending == HI) && cmd.startsWith("mail ")))
