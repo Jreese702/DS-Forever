@@ -95,6 +95,7 @@ class InteractView(context: Context) : View(context) {
     private var contentA = 0f
     private var contentB = 0f
     private var viewA = RectF()
+    private var tiersOf = 0; private var tiersQty = 0        // the price tiers shown: whose, and the quantity they were scrolled to
     private var viewB = RectF()
 
     private var pendingCmd: String? = null
@@ -1019,7 +1020,8 @@ class InteractView(context: Context) : View(context) {
             Kind.AUCTION -> {
                 val au = d.optJSONObject("auction")
                 for (cat in arr(au, "cats")) out.add(Entry("ahcat ${cat.optString("i")}", slotOf(cat), cat, K_AH))
-                for (r in arr(au, "results")) out.add(Entry("ahres ${r.optInt("i")}", slotOf(r), r, K_AH))
+                val rowCol = au?.optJSONObject("act")?.let { slotOf(it, "rowCell") } ?: -1        // Interact i211: the shared row cell
+                for (r in arr(au, "results")) out.add(Entry("ahres ${r.optInt("i")}", AhList.resultCell(slotOf(r), rowCol, r.optInt("i")), r, K_AH))
                 // Interact i174: a listing's own cell (an older add-on), else the AH's one listing cell (AhList)
                 val listCol = au?.optJSONObject("act")?.let { slotOf(it, "list") } ?: -1
                 au?.optJSONObject("item")?.let { it ->
@@ -1147,6 +1149,16 @@ class InteractView(context: Context) : View(context) {
             val own = arr(au?.optJSONObject("item"), "rows").firstOrNull { "ahrow ${it.optInt("i")}" == cmd }?.let { slotOf(it) } ?: -1
             val p = AhList.press(cmd, own, au?.optJSONObject("act")?.let { slotOf(it, "list") } ?: -1)
             if (p != null && p.cmd != cmd) return send(p.cmd, p.slot, pick = p.pick)
+        }
+        // Interact i211 (issue 772): an AH command or result with no cell of its own (right after the mailbox) on the shared cells, its number first
+        if (kind == Kind.AUCTION) {
+            val au = doc?.optJSONObject("auction"); val a = au?.optJSONObject("act")
+            val n = AhList.number(slot)
+            if (n > 0) return send(AhList.DO, a?.let { slotOf(it, "doCell") } ?: -1, pick = n)
+            if (cmd.startsWith("ahres ")) {
+                val own = arr(au, "results").firstOrNull { "ahres ${it.optInt("i")}" == cmd }?.let { slotOf(it) } ?: -1
+                AhList.result(cmd, own, a?.let { slotOf(it, "rowCell") } ?: -1)?.let { return send(it.cmd, it.slot, pick = it.pick) }
+            }
         }
         // Interact i180: a letter with no cell of its own is pressed on the mailbox's letter cell, its number first (MailRow)
         if (kind == Kind.MAIL && cmd.startsWith("mail ")) {
@@ -3630,7 +3642,8 @@ class InteractView(context: Context) : View(context) {
                 if (o.has("icon")) shown.put("icon", o.optInt("icon"))
                 BagsView.drawSlot(c, rr, shown, bagPaints, selected = cell.cmd == chosen)
                 hits.add(hr to when {
-                    o.optBoolean("locked") -> "why:That item is locked"; s0 >= 0 -> "act:${cell.cmd}|$s0"; else -> "why:The game gave this no tap cell" })
+                    o.optBoolean("locked") -> "why:That item is locked"; s0 >= 0 -> "act:${cell.cmd}|$s0"
+                    else -> InteractRows.second(o)?.let { "bag2:${it.first}|${it.second}|${cell.cmd}" } ?: "why:The game gave this no tap cell" })
                 if (cur == cell.cmd) curBox = rr
             }
         }
@@ -3981,25 +3994,40 @@ class InteractView(context: Context) : View(context) {
             val mk = RectF(bf.right + 12f, ry0, rx1, by1)
             UiKit.ahPanel(c, mk, "ah_bg_market")
             UiKit.ahHeader(c, mk.left + 10f, mk.right - 10f, mk.top + 30f, listOf("Unit Price" to mk.left + 24f, "Available" to -(mk.right - 24f)))
-            c.save(); c.clipRect(mk.left, mk.top + 58f, mk.right, mk.bottom - 4f)
-            var focused = false
+            // issue 772 ("you are not allowed to scroll in the product price page"): the tiers scroll under a finger; another item starts at
+            // the top, and a new quantity (X / Y held) brings the last price it reaches into view
+            val view = RectF(mk.left, mk.top + 58f, mk.right, mk.bottom - 4f)
+            val take = AhTiers.take(rows.map { it.optInt("count", 0) }, rows.map { it.optBoolean("mine") }, q)
+            val last = take.indexOfLast { it > 0 }
+            viewA = view; contentA = rows.size * 64f + 8f
+            if (tiersOf != item.optInt("id")) { tiersOf = item.optInt("id"); tiersQty = q; scrollA = 0f }
+            if (rows.isNotEmpty() && tiersQty != q) { tiersQty = q; scrollA = AhTiers.show(scrollA, last * 64f, 64f + 8f, view.height()) }
+            if (rows.isNotEmpty()) scrollA = scrollA.coerceIn(0f, max(0f, contentA - view.height()))
+            c.save(); c.clipRect(view)
+            var chosen: RectF? = null
             for ((k, t) in rows.withIndex()) {
-                val ry = mk.top + 62f + k * 64f
-                if (ry > mk.bottom) break
+                val ry = view.top + 4f + k * 64f - scrollA
                 val row = RectF(mk.left + 8f, ry, mk.right - 8f, ry + 60f)
+                // what the quantity takes ("make it visually more clear when multiple stacks of items are selected"): one gold box round it
+                if (take[k] > 0) chosen = chosen?.apply { bottom = row.bottom } ?: RectF(row)
+                if (row.bottom < view.top || row.top > view.bottom) continue
                 val mine = t.optBoolean("mine")
                 UiKit.ahRowGround(c, row, k % 2 == 1)
+                if (take[k] > 0) { pFill.style = Paint.Style.FILL; pFill.color = Color.argb(56, 255, 209, 0); c.drawRect(row, pFill) }
                 UiKit.money(c, t.optLong("price", 0), row.left + 16f, row.centerY(), 26f, if (mine) Theme.dim else Theme.text)
                 val np = UiKit.numberPaint(26f, if (mine) Theme.dim else Color.WHITE).apply { textAlign = Paint.Align.RIGHT }
-                c.drawText(Tr.t(t.optInt("count", 0).toString()), row.right - 16f, row.centerY() - (np.ascent() + np.descent()) / 2f, np)
+                val n = t.optInt("count", 0)
+                c.drawText(Tr.t(if (take[k] in 1 until n && q > 1) "${take[k]} / $n" else n.toString()), row.right - 16f, row.centerY() - (np.ascent() + np.descent()) / 2f, np)
                 if (mine) c.drawText(Tr.t("yours"), row.centerX() + 10f, row.centerY() + 8f, UiKit.bodyPaint(20f, Theme.dim))
                 // Interact i210 (issue 772, "I would like to just click on a stack (or multiple)"): a finger on a tier = all up to that price
                 val tierCell = AhList.cell(-1, act?.let { slotOf(it, "list") } ?: -1, t.optInt("i"))
-                if (!mine && item.has("tier") && tierCell >= 0) hits.add(RectF(row.left, row.top, row.right, min(row.bottom, mk.bottom)) to "tier:${t.optInt("i")}|$tierCell")
-                // the cursor: the tier the quantity starts from (the cheapest that is not yours)
-                if (!mine && !focused) { UiKit.focus(c, row); focused = true }
+                if (!mine && item.has("tier") && tierCell >= 0) hits.add(RectF(row.left, max(row.top, view.top), row.right, min(row.bottom, view.bottom)) to "tier:${t.optInt("i")}|$tierCell")
             }
+            // the cursor: from the cheapest that is not yours to the last tier the quantity reaches
+            chosen?.let { UiKit.focus(c, it) }
             c.restore()
+            if (contentA > view.height() + 2f) UiKit.scrollBar(c, RectF(view.right - 9f, view.top, view.right - 1f, view.bottom),
+                scrollA / contentA, min(1f, (scrollA + view.height()) / contentA))
             val be = entry("ahbuy")
             val ok = be != null && be.slot >= 0 && avail > 0 && total <= purse
             val hx = UiKit.hints(c, bx - 280f, cy, "rev_minus" to "Favorite", UiKit.backGlyph() to "Back")

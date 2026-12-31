@@ -116,5 +116,73 @@ W.eval('hwTap')("iact", W.eval('WowCompanion.pad.slotFor')("iact", "ahlist"))
 check(qty(W) == n, "no row named: nothing changes", qty(W))
 check(int(W.eval('BUYS')) == 0, "nothing was bought or armed by any of it", W.eval('BUYS'))
 
+# i211: the game's tiers out of order (the player's picture: 3s 24c, 3s 83c, 3s 25c)
+W.execute('TIERS = { { quantity = 192, unitPrice = 324 }, { quantity = 1910, unitPrice = 383 }, { quantity = 33, unitPrice = 325 }, { quantity = 5, unitPrice = 300, containsOwnerItem = true } }')
+W.execute('fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2672); advance(1)')
+rows = last(W)['item']['rows']
+check([int(r['price']) for r in rows] == [300, 324, 325, 383] and [int(r['i']) for r in rows] == [1, 2, 3, 4], "the tiers by price, numbered as shown", rows)
+tier(W, 3)
+check(qty(W) == 225, "a finger on the third row: the 192 and the 33, not the dear 1910", qty(W))
+# a purchase: the tiers asked for again, one again, said
+W.execute('ASKED = 0; C_AuctionHouse.SendSearchQuery = function() ASKED = ASKED + 1 end')
+W.execute('GetMoney = function() return 10000000 end')
+W.execute('__IN.ACT.ahbuy(); fire("COMMODITY_PRICE_UPDATED", 324, 72933); __IN.ACT.ahbuy()')
+check(int(W.eval('BUYS')) == 2 and int(W.eval('ASKED')) == 0, "Buy Now and its confirm: the game's two calls", (W.eval('BUYS'), W.eval('ASKED')))
+W.execute('fire("COMMODITY_PURCHASE_SUCCEEDED"); advance(0.5)')
+au = last(W)
+check(int(W.eval('ASKED')) == 1 and int(au.get('qty')) == 1 and (au.get('buyMsg') or {}).get('words') == 'Bought' and not au.get('buy'),
+      "bought: the list asked for again, the quantity at one", (W.eval('ASKED'), au.get('qty'), au.get('buyMsg')))
+# the throttle busy at that moment: asked once it is ready
+W.execute('READY = false; C_AuctionHouse.IsThrottledMessageSystemReady = function() return READY end')
+W.execute('fire("COMMODITY_PURCHASE_SUCCEEDED"); advance(0.5)')
+check(int(W.eval('ASKED')) == 1, "the auction house busy: not asked yet", W.eval('ASKED'))
+W.execute('READY = true; fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY"); advance(0.5)')
+check(int(W.eval('ASKED')) == 2, "asked as soon as it is ready", W.eval('ASKED'))
+
+# i211: opened right after a window that used up the rows (issue 772: "the game gave this no tap cell")
+L, errs2 = boot_world(pre=PRE)
+L.execute('__IN.ACT.trust(); advance(1); __IN.N.setMode(true); advance(1)')
+L.execute("""local p = WowCompanion.pad
+for _, ns in ipairs({ "iact", "ibuy", "ipick" }) do
+    for k = 1, 40 do p.slotFor(ns, "old " .. k) end
+    local keep = {}
+    for key in pairs(p.ns[ns].byKey) do if not key:match("^old") then keep[key] = true end end
+    p.retain(ns, keep)
+end""")
+L.execute('AuctionHouseFrame:Show(); fire("AUCTION_HOUSE_SHOW"); __IN.ACT.ahsearch(); fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(1)')
+au = last(L)
+act = au['act']
+check(au['results'][0].get('slot') is None, "the rows are resting: a result has no cell of its own", au['results'][0])
+check(0 <= int(act.get('rowCell', -1)) < 40 and 0 <= int(act.get('doCell', -1)) < 40, "the two shared cells are there", act)
+none = [k for k in ('browse', 'sell', 'owned', 'back', 'buy', 'less', 'more', 'reset', 'favs', 'search', 'edit_text', 'filters_on', 'filters_off') if act.get(k) is None]
+check(not none and int(act['search']) == 109, "every button can be pressed: its cell or its number", (none, act))
+
+
+def numbered(n, cmd):
+    slot = L.eval('WowCompanion.pad.slotFor')
+    L.eval('hwTap')("iqty", slot("iqty", "qty %d" % n))
+    L.eval('hwTap')("isell", slot("isell", cmd))
+    L.execute('advance(0.5)')
+
+
+L.execute('SEARCHED = 0; C_AuctionHouse.SendBrowseQuery = function() SEARCHED = SEARCHED + 1 end')
+numbered(int(act['search']) - 100, 'ahdo')
+check(int(L.eval('SEARCHED')) == 1, "Search by its number searches, once", L.eval('SEARCHED'))
+L.execute('fire("AUCTION_HOUSE_BROWSE_RESULTS_UPDATED"); advance(0.5)')
+numbered(1, 'ahpick')
+L.execute('fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2672); advance(0.5)')
+check((last(L).get('item') or {}).get('commodity'), "the first result by its number opens", last(L).get('item'))
+numbered(3, 'ahpick')
+check(qty(L) == 530, "with the item open the same cell is a price tier", qty(L))
+n = int(L.eval('BUYS'))
+L.eval('hwTap')("isell", L.eval('WowCompanion.pad.slotFor')("isell", "ahdo"))
+L.execute('advance(4)')
+check(int(L.eval('BUYS')) == n and last(L).get('item'), "no number named: nothing happens")
+numbered(int(act['back']) - 100 if int(act['back']) > 100 else 4, 'ahdo')
+check(not last(L).get('item'), "Back by its number: the results again")
+cmds = [L.eval('__IN.AH and __IN.AH.CMDS[%d]' % k) for k in range(1, 41)] if L.eval('__IN.AH ~= nil') else []
+if cmds:
+    check(len(set(cmds)) == 40 and None not in cmds, "forty numbers, forty commands", cmds)
+
 print("\n%d passed, %d failed" % (passes, fails))
 sys.exit(1 if fails else 0)

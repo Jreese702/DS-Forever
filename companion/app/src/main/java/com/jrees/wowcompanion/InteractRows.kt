@@ -6,7 +6,7 @@ object InteractRows {
         "opt", "take", "turnin", "pick", "trhead", "ahcat", "ahsfold" -> "ipick"
         "qfdel" -> "ipick"                                 // Interact i176: a quest log full row's abandon (a finger's 1 s hold)
         "buy", "train", "pet", "mail", "ahres", "ahrow", "taxi", "bkdo", "loot" -> "ibuy"
-        "sell", "mailtake", "mailmoney", "mailall", "bkpick", "bkput", "lootdelc", "lootdelr", "maildetach", "ahsitem", "ahfav" -> "isell"
+        "sell", "mailtake", "mailmoney", "mailall", "bkpick", "bkput", "lootdelc", "lootdelr", "maildetach", "ahsitem", "ahfav", "ahdo", "ahpick" -> "isell"
         // Interact i171: the AH Sell form's 14 cells live on isell (iact ran out of columns: the confirm's Post and Reset drew grey)
         "ahsqty", "ahsedit", "ahsdur", "ahsbo", "ahspost" -> "isell"
         // Interact i179: the mailbox's tabs and Open All are reserved on isell for the session (right after a busy AH every iact column
