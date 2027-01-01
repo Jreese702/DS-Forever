@@ -133,21 +133,22 @@ class PartyTabPage(
             else { UiKit.pad(c, g[0], r.centerX() - 32f, r.centerY(), 52f, 150); UiKit.pad(c, g[1], r.centerX() + 32f, r.centerY(), 52f, 150) }
             if (i == 2) lock(c, r)
         }
-        // THE TOUCH ROW: Touch (the finger, then its action), Hold (the player menu, locked)
+        // THE TOUCH ROW (the user, 2026-12-31: "right now it looks weird and is unclear what its purpose is"): each tile says in words
+        // what the finger does and, larger, what happens: "Tap a member" / Target or the spell, "Hold a member" / the menu (locked)
         for (i in 0..1) {
             val r = touchR(i)
             UiKit.choice(c, r, "", false)
-            PartyArt.gauntlet(c, r.left + 36f, r.centerY(), 46f)
-            val ix = r.left + 72f; val iy = r.centerY() - 26f
+            val ix = r.left + 14f; val iy = r.centerY() - 26f
+            fitLine(c, if (i == 0) TAP_WORD else HOLD_WORD, ix + 66f, r.top + 28f, r.right - ix - 92f, TextPaint(UiKit.bodyPaint(23f, Theme.gold)), 23f, 15f)
             val pn = TextPaint(UiKit.bodyPaint(25f, Theme.text))            // on the dark tile (UiKit.choice), as the set plates
             if (i == 0) {
                 val t = cfg?.touch
                 UiKit.spell(c, icon(t), ix, iy, 52f, if (t != null && !t.k) UiKit.Spell.LEVEL else UiKit.Spell.KNOWN)
                 if (t == null) PartyArt.targetRing(c, ix + 26f, r.centerY(), 18f)
-                fitLine(c, t?.n ?: "Target", ix + 64f, r.centerY() + 9f, r.right - ix - 70f, pn, 25f, 18f)
+                fitLine(c, t?.n ?: "Target", ix + 66f, r.top + 58f, r.right - ix - 76f, pn, 25f, 18f)
             } else {
                 UiKit.spell(c, UiKit.tex("fixed_inspect"), ix, iy, 52f, UiKit.Spell.LEVEL)
-                fitLine(c, "Menu", ix + 64f, r.centerY() + 9f, r.right - ix - 70f, pn, 25f, 18f)
+                fitLine(c, "Player menu", ix + 66f, r.top + 58f, r.right - ix - 96f, pn, 25f, 18f)
                 lock(c, r)
             }
         }
@@ -218,9 +219,10 @@ class PartyTabPage(
     }
 
     private fun fitLine(c: Canvas, s: String, x: Float, y: Float, room: Float, p: TextPaint, size: Float, min: Float) {
+        val say = Tr.t(s)                                               // the words as shown are what must fit
         p.textSize = size
-        while (p.textSize > min && p.measureText(s) > room) p.textSize -= 1f
-        c.drawText(Tr.t(TextUtils.ellipsize(s, p, room, TextUtils.TruncateAt.END).toString()), x, y, p)
+        while (p.textSize > min && p.measureText(say) > room) p.textSize -= 1f
+        c.drawText(TextUtils.ellipsize(say, p, room, TextUtils.TruncateAt.END).toString(), x, y, p)
     }
 
     private fun title(c: Canvas, iconArt: () -> Unit, name: String, sub: String) {
@@ -235,7 +237,7 @@ class PartyTabPage(
 
     /** the place's words: "ZL + A", "D-pad Up", "Touch" ... */
     private fun placeWord(s: Int, p: Int, touch: Boolean): String {
-        if (touch) return "Touch"
+        if (touch) return TAP_WORD
         val trig = when (s) { 2 -> Glyphs.name("ltrigger") + " + "; 3 -> Glyphs.name("rtrigger") + " + "; else -> "" }
         return when (p) {
             1 -> "D-pad Left"; 2 -> "D-pad Up"; 3 -> "D-pad Right"; 4 -> "D-pad Down"
@@ -255,12 +257,12 @@ class PartyTabPage(
         val holdTile = touch && ctlHolds(ctl) && ctl!!.ptouch == 2
         val ink = UiKit.inkPaint(27f)
         val slot = curSlot(ctl)
-        val word = if (holdTile) "Hold" else placeWord(s, p, touch)
+        val word = if (holdTile) HOLD_WORD else placeWord(s, p, touch)
         // a locked place: its title and what it does, Change disabled
         if (slot == null) {
             val what = when {
                 holdTile -> "Player menu"
-                touch -> "Touch"
+                touch -> "Target"
                 PartyModel.movesPick(p) -> "Moves the pick"
                 p == 7 -> "Party mode off"
                 else -> "Nothing (both held)"
@@ -273,7 +275,7 @@ class PartyTabPage(
         title(c, {
             UiKit.spell(c, icon(sp) ?: if (slot == "yc") UiKit.tex("fixed_inspect") else null, 820f, 206f, 96f, UiKit.Spell.KNOWN)
             if (sp == null && slot == "touch") PartyArt.targetRing(c, 868f, 254f, 30f)
-        }, word, "In Party mode")
+        }, word, if (slot == "touch") "On the bottom screen" else "In Party mode")
         if (slot == "yc" && cfg.sy.on) { drawSmartY(c, ctl, cfg); return }
         if (slot == "yc") {
             // Y (two parts as today): out of combat Inspect; in combat the chosen spell (crossed swords); ONE red Change (the In combat action)
@@ -291,6 +293,14 @@ class PartyTabPage(
         UiKit.spell(c, icon(sp), 838f, 422f, 58f, if (sp != null && !sp.k) UiKit.Spell.LEVEL else UiKit.Spell.KNOWN)
         if (sp == null && slot == "touch") PartyArt.targetRing(c, 867f, 451f, 21f)
         c.drawText(Tr.t(sp?.n ?: if (slot == "touch") "Target" else "Empty"), 910f, 461f, ink)
+        if (slot == "touch") {
+            // when the tap does it: Party mode's picked member, and any member while LB is held (issue 768)
+            section(c, "When", 556f)
+            var y = 598f
+            for (l in listOf(Tr.t("In Party mode: tap the member you picked."),
+                Tr.t("%s held: tap any member.").replace("%s", LbPartyView.bumperWord(LbMap.swap == true))))
+                for (row in wrap(l, ink, 390f)) { c.drawText(row, 790f, y, ink); y += 36f }
+        }
         if (slot == "b" && sp != null) {
             // PadMap m242: B's Back as set on B's page in the Controller room (one choice, fights and Party mode): read only here
             section(c, "Back", 556f)
@@ -298,6 +308,13 @@ class PartyTabPage(
             c.drawText(Tr.t(if (cfg.bDt) "Double tap" else "Hold"), 910f, 637f, ink)
         }
         button(c, "Change", true)
+    }
+
+    private fun wrap(s: String, p: Paint, w: Float): List<String> {
+        val out = ArrayList<String>(); var l = ""
+        for (x in s.split(' ')) { val t = if (l.isEmpty()) x else "$l $x"; if (l.isNotEmpty() && p.measureText(t) > w) { out += l; l = x } else l = t }
+        if (l.isNotEmpty()) out += l
+        return out
     }
 
     private fun button(c: Canvas, label: String, enabled: Boolean) =
@@ -480,6 +497,8 @@ class PartyTabPage(
     }
 
     companion object {
+        const val TAP_WORD = "Tap a member"
+        const val HOLD_WORD = "Hold a member"
         /** m232: a finger on B - its binding is chosen with the controller (A on B on this tab); its hold is always Back */
         val B_BY_PAD: String get() = Glyphs.say("Choose %s's spell with the controller: hold %s is Back", "b", "b")
         /** PadMap m242: B's Back on a double tap (set on B's page in the Controller room's In combat tab) */

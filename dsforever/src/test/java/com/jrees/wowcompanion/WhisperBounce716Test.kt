@@ -119,7 +119,7 @@ class WhisperBounce716Test {
     // ---------------------------------------------------------------- Home's tail keeps the flag
 
     @Test fun homesTailKeepsTheBounceFlag() {
-        val tail = HomeChatTail(keep = 3, counts = { it.bounce || false })
+        val tail = HomeChatTail(keep = 3)
         val lines = JSONArray()
             .put(JSONObject().put("i", 1).put("ch", "system").put("text", "x").put("bounce", true))
             .put(JSONObject().put("i", 2).put("ch", "system").put("text", "y"))
@@ -151,7 +151,6 @@ class WhisperBounce716Test {
         assertTrue(body(cv, "private fun lineShows(").contains("l.bounce"))
         val hv = read("HomeView.kt")
         assertTrue(hv.contains("chatView.tabShows(l.ch, l.chan, l.person, l.bounce)"))
-        assertTrue(hv.contains("chatView.tabShows(it.ch, it.chan, it.person, it.bounce)"))
         assertTrue(body(hv, "fun onBounce()").contains("NoticeModel.bounce("))
         val heard = body(read("ChatStream.kt"), "private fun hear(h: Heard) {")
         assertTrue(heard.lines()[1].trim().startsWith("if (h.op == \"bounce\") return"))

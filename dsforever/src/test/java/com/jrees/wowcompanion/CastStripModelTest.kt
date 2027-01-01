@@ -330,6 +330,15 @@ class CastStripModelTest {
     }
 
     /** the scroll never moves the bar: the side is set in Settings only; cb5: no pages are left (no flip, no dots) */
+    /** issue 770: the problem report says where the More bars stand and what the page showed last */
+    @Test fun theReportSaysWhereTheMoreBarsStand() {
+        val l = HomeLayout().withMoreBars(1)
+        CastStripModel.barsLaid(HomeTab.COMBAT, listOf(2), emptyList()); CastStripModel.barsLaid(HomeTab.COMBAT, emptyList(), listOf(2))
+        val s = CastStripModel.reportLine(l)
+        assertTrue(s, s.contains("more bars 1,") && s.contains("bar 2: Out of combat OFF, In combat WITH, Party mode OFF") && !s.contains("bar 3"))
+        assertTrue(s, s.contains("now In combat: none, no room for 2"))
+    }
+
     @Test fun theScrollNeverChangesTheSideAndThePagesAreGone() {
         val p = Prefs(hashMapOf("castBarSide" to "LEFT"))
         HomeSettings.startForTest(p)

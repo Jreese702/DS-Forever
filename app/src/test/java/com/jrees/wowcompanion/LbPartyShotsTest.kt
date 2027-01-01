@@ -41,6 +41,12 @@ class LbPartyShotsTest {
         File(o, "$name.png").outputStream().use { s -> b.compress(Bitmap.CompressFormat.PNG, 100, s) }
     }
 
+    /** the live party is shared by every test in this process: left as found */
+    @org.junit.After fun forget() {
+        for ((name, v) in listOf("party" to null, "cfg" to null, "lastBox" to null, "currentParty" to false, "currentCfg" to false, "box" to 1))
+            PartyModel.State::class.java.getDeclaredField(name).apply { isAccessible = true }.set(PartyModel.live, v)
+    }
+
     @Test
     fun lbPicture() {
         artRoot()
@@ -61,5 +67,25 @@ class LbPartyShotsTest {
         shot(v, "lb_open")
         v.buttons(1 shl PadInput.SLOT_DPAD_UP)
         shot(v, "lb_press_up")
+        // issue 768: a finger on a bar while LB is held = Party mode's Touch action on that member; the empty place and Home stay Home's
+        v.canTap = { true }
+        ShadowSystemClock.advanceBy(Duration.ofMillis(400))
+        shot(v, "lb_touch_target")
+        PartyModel.live.onCfg(PartyModel.parseCfg(JSONObject("""{"type":"partycfg","v":"m259","c":{"slots":{},"touch":{"id":8004,"n":"Lesser Healing Wave","i":136043,"k":true},
+            "spells":[],"sy":{"on":false,"list":[],"known":[],"pick":{}},"pad":{"row":"party","pick":0,"now":[8,9,37,38,39]}}}"""))!!, true)
+        shot(v, "lb_touch_spell")
+        val got = ArrayList<Int>()
+        v.onTap = { got += it }
+        fun ev(a: Int, b: LbFit.Box) = android.view.MotionEvent.obtain(0L, 0L, a, (b.l + b.r) / 2f, (b.t + b.b) / 2f, 0).let { e -> v.onTouchEvent(e).also { e.recycle() } }
+        fun tap(b: LbFit.Box) = ev(android.view.MotionEvent.ACTION_DOWN, b).also { if (it) ev(android.view.MotionEvent.ACTION_UP, b) }
+        val bars = LbFit.bars(LbFit.Place(620f, maxOf(236f, UiKit.pauseBarsBottom + 16f), 1f, 340f, 340f))
+        org.junit.Assert.assertTrue(tap(bars.getValue("PADDRIGHT"))); org.junit.Assert.assertTrue(tap(bars.getValue("PAD1")))
+        org.junit.Assert.assertFalse("the empty place", tap(bars.getValue("PADDLEFT")))
+        org.junit.Assert.assertFalse("Home beside the bars", tap(LbFit.Box(10f, 900f, 60f, 950f)))
+        org.junit.Assert.assertEquals(listOf(2, 0), got)
+        v.lb(false)
+        org.junit.Assert.assertFalse("LB let go", tap(bars.getValue("PADDRIGHT")))
+        v.lb(true); v.canTap = { false }; ShadowSystemClock.advanceBy(Duration.ofMillis(500)); shot(v, "lb_old_addon")
+        org.junit.Assert.assertFalse("no cells", tap(bars.getValue("PADDRIGHT")))
     }
 }

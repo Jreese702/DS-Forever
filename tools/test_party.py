@@ -921,6 +921,22 @@ check(got == [("target", None, "party2")] and W6.eval('PADA("wc-box")') == 3 and
 W6.eval('WowCompanion.padMap.party.put')("touch", 8004)
 got, pb = tap6(2)
 check(got == [("spell", "Lesser Healing Wave", "party2")], "m129: Touch = Lesser Healing Wave: the picked plate's tap casts it on party2", got)
+# m259 LB HELD, A TAP ON A MEMBER (issue 768): the Touch action at once on the row's last five cells, the pick stays
+box0 = W6.eval('PADA("wc-box")')
+got, pb = tap6(9)
+check(got == [("spell", "Lesser Healing Wave", "party1")] and W6.eval('PADA("wc-box")') == box0 and pb and pb[-1]['b']['k'] == 'lb',
+      "m259: LB's cell for party1 (not the pick): the Touch spell on party1 at once, the pick stays, k lb", (got, W6.eval('PADA("wc-box")'), pb and pb[-1]['b']))
+W6.eval('WowCompanion.padMap.party.put')("touch", False)
+got, pb = tap6(37)
+check(got == [("target", None, "party2")] and pb and pb[-1]['b']['k'] == 'lb', "m259: ... Touch = Target: LB's cell for party2 targets", got)
+W6.eval('WowCompanion.padMap.party.put')("touch", 8004)
+W6.execute('PADSET_OFF = WowCompanion.pad.rows.party.cells[11]; doClick(PADSET_OFF, "LeftButton", true); doClick(PADSET_OFF, "LeftButton", false); advance(0.3)')
+got, pb = tap6(8)
+check(got == [("spell", "Lesser Healing Wave", "player")], "m259: Party mode OFF: LB's cell for you still casts the Touch spell", got)
+check(all(cell(c).a['wc-now'] is True and cell(c).a['wc-pu'] == U[i] and len(cell(c).wraps['OnClick']) == 1 for i, c in enumerate((8, 9, 37, 38, 39)))
+      and all(cell(c).a['wc-now'] is None for c in range(6)), "m259: LB's five cells: you, party1..4, wrapped once; the plates' own are not LB's")
+W6.execute('local c = WowCompanion.pad.rows.party.cells[10]; doClick(c, "LeftButton", true); doClick(c, "LeftButton", false); advance(0.3)')
+tap6(2)
 W6.execute('COMBAT = true')
 got, pb = tap6(0)
 check(got == [("target", None, "player")] and W6.eval('PADA("wc-box")') == 1 and W6.eval('PADA("wc-u")') == "player" and W6.eval('#VIOL') == 0,
@@ -1010,9 +1026,9 @@ check(W6.eval('PADA("wc-party")') is True, "a tap on party col 10: Party mode ON
 W6.execute('local c = WowCompanion.pad.rows.party.cells[11]; doClick(c, "LeftButton", true); doClick(c, "LeftButton", false); advance(0.3)')
 check(W6.eval('PADA("wc-party")') is None, "a tap on party col 11: Party mode OFF")
 n0 = nsent(W6)
-W6.execute('local c = WowCompanion.pad.rows.party.cells[37]; doClick(c, "LeftButton", true); doClick(c, "LeftButton", false)')
+W6.execute('WowCompanion.pad.rows.party.onClick(40)')        # m259: the row has no spare column left
 ack = docs(W6, n0, 'partyack')
-check(len(ack) == 1 and ack[0]['ok'] is False and ack[0]['why'] == 'unknown column', "a spare column (37) is refused: unknown column", ack)
+check(len(ack) == 1 and ack[0]['ok'] is False and ack[0]['why'] == 'unknown column', "a column past the row (40) is refused: unknown column", ack)
 # m157 (the user on build 1462: "pressing B in a player inspect radial opened from party mode does not close the radial as it should."):
 # col 6 = MENU HOLD, the hold's wheel takes the pad's presses while Party mode is on; col 7 = the pet's menu read ("holding on the pet
 # bar does not open the pet inspect")
@@ -1359,7 +1375,7 @@ C_KEYS = {"slots", "yc", "touch", "spells", "sy", "pad"}
 check(set(c) == {"type", "v", "c"} and set(c['c']) <= C_KEYS and {"slots", "spells", "sy", "pad"} <= set(c['c']), "partycfg: c{slots yc? touch? spells sy pad}",
       sorted(c['c']))
 check(c['c']['pad'] == {"row": "party", "pick": 0, "on": 10, "off": 11, "focus": 12, "menu": 17, "resend": 22, "pbsel": 23,
-                        "pbops": {"remove": 31, "up": 32, "down": 33, "add": 34}, "mdone": 35, "mhold": 6, "pmenu": 7,
+                        "pbops": {"remove": 31, "up": 32, "down": 33, "add": 34}, "mdone": 35, "mhold": 6, "pmenu": 7, "now": [8, 9, 37, 38, 39],
                         "ptab": {"row": "padtab", "tab": 26, "slot0": 27, "none": 37}}, "partycfg.pad = the contract's column map", c['c']['pad'])
 check(set(c['c']['sy']) <= {"on", "list", "known", "pick"} and c['c']['sy']['on'] is False and c['c']['sy']['list'] == [],
       "sy: on (Smart Y off), list (EMPTY at first), known, pick", c['c']['sy'])
@@ -1912,7 +1928,7 @@ FX.execute('hit(7); advance(0.6)')
 keep("partybox_off", FX, n0, 'partybox')
 keep("party_three_off", FX, n0, 'party')
 # the answers: RESEND, a spare column (op cell), a stale TSP tap (op touch why target), a setting in a fight (why combat), a slot set
-for name, lua in (("partyack_resend", tap_party(22)), ("partyack_cell", tap_party(37)),
+for name, lua in (("partyack_resend", tap_party(22)), ("partyack_cell", "WowCompanion.pad.rows.party.onClick(40)"),
                   ("partyack_combat", 'COMBAT = true; WowCompanion.padMap.party.put("a", 331); COMBAT = false'),
                   ("partyack_slot_ok", 'WowCompanion.padMap.party.put("a", 331)')):
     n0 = nsent(FX)
