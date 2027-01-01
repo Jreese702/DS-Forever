@@ -32,11 +32,11 @@ class LbPartyShotsTest {
     }
 
     private fun shot(v: LbPartyView, name: String) {
-        val o = out ?: return
         val b = Bitmap.createBitmap(1240, 1080, Bitmap.Config.ARGB_8888)
         val c = Canvas(b)
         c.drawColor(Color.rgb(20, 24, 32))
         v.draw(c)
+        val o = out ?: return                                            // drawn either way: a finger only finds bars that were drawn
         o.mkdirs()
         File(o, "$name.png").outputStream().use { s -> b.compress(Bitmap.CompressFormat.PNG, 100, s) }
     }
